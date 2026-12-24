@@ -145,7 +145,7 @@ impl TensorLayout {
             e.1 += sp.byte_len;
         }
         let mut v: Vec<(TensorDtype, usize, u64)> = map.into_iter().map(|(d, (c, b))| (d, c, b)).collect();
-        v.sort_by(|a, b| b.2.cmp(&a.2));
+        v.sort_by_key(|a| std::cmp::Reverse(a.2));
         v
     }
 }
@@ -233,8 +233,8 @@ fn skip_gguf_val<R: Read + Seek>(r: &mut R, vtype: u32, depth: usize) -> Option<
     match vtype {
         0 | 1 | 7 => skip_gguf_bytes(r, 1),
         2 | 3 => skip_gguf_bytes(r, 2),
-        4 | 5 | 6 => skip_gguf_bytes(r, 4),
-        10 | 11 | 12 => skip_gguf_bytes(r, 8),
+        4..=6 => skip_gguf_bytes(r, 4),
+        10..=12 => skip_gguf_bytes(r, 8),
         8 => {
             let len = read_u64(r)?;
             if len > MAX_GGUF_STR { return None; }
@@ -247,8 +247,8 @@ fn skip_gguf_val<R: Read + Seek>(r: &mut R, vtype: u32, depth: usize) -> Option<
             match et {
                 0 | 1 | 7 => skip_gguf_bytes(r, cnt),
                 2 | 3 => skip_gguf_bytes(r, cnt.checked_mul(2)?),
-                4 | 5 | 6 => skip_gguf_bytes(r, cnt.checked_mul(4)?),
-                10 | 11 | 12 => skip_gguf_bytes(r, cnt.checked_mul(8)?),
+                4..=6 => skip_gguf_bytes(r, cnt.checked_mul(4)?),
+                10..=12 => skip_gguf_bytes(r, cnt.checked_mul(8)?),
                 _ => {
                     for _ in 0..cnt { skip_gguf_val(r, et, depth + 1)?; }
                     Some(())

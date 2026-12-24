@@ -1,0 +1,41 @@
+name: ci
+on:
+  pull_request:
+    branches: ['**']
+  push:
+    branches: [main, dev]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} clippy + test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libzstd (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+      - name: Install libzstd (macOS)
+        if: runner.os == 'macOS'
+        run: brew install zstd
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Enforce 540-line cap
+        run: |
+          for f in crates/*/src/*.rs; do
+            n=$(wc -l < "$f")
+            if [ "$n" -gt 540 ]; then
+              echo "::error file=$f::$f has $n lines (max 540)"
+              exit 1
+            fi
+          done
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings

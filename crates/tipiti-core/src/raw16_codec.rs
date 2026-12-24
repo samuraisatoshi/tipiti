@@ -176,7 +176,7 @@ fn enc_ksplit(z: &[u32], zstd_level: i32) -> Option<Vec<u8>> {
     let mut q8 = Vec::with_capacity(z.len());
     let mut esc = Vec::new();
     let mask = if k > 0 { (1u32 << k) - 1 } else { 0 };
-    let mut bw = BitW::with_capacity(if k > 0 { (z.len() * k as usize + 7) / 8 } else { 0 });
+    let mut bw = BitW::with_capacity(if k > 0 { (z.len() * k as usize).div_ceil(8) } else { 0 });
     for &v in z {
         let q = v >> k;
         if q >= 255 { q8.push(255); esc.extend_from_slice(&(q - 255).to_le_bytes()); } else { q8.push(q as u8); }
@@ -214,7 +214,7 @@ fn dec_ksplit(blob: &[u8], w: usize, h: usize) -> Result<Vec<u32>, String> {
     } else if f_e == 1 { zstd_ffi::decompress(&blob[end_q..end_e], esc_bytes)? }
     else if le == esc_bytes { blob[end_q..end_e].to_vec() }
     else { return Err("ksplit escape length mismatch".into()); };
-    let rem_exp = if k > 0 { (n.checked_mul(k as usize).ok_or("rem overflow")? + 7) / 8 } else { 0 };
+    let rem_exp = if k > 0 { n.checked_mul(k as usize).ok_or("rem overflow")?.div_ceil(8) } else { 0 };
     if lr != rem_exp { return Err("ksplit remainder length mismatch".into()); }
     let mut br = BitR::new(&blob[end_e..end_r]);
     let (mut z, mut ei, max_q) = (Vec::with_capacity(n), 0usize, u32::MAX >> k);
@@ -341,7 +341,7 @@ fn split_planes(mode: Raw16Mode, w: usize, h: usize, px: &[u8]) -> (Vec<Vec<i32>
 
 /// Compresses a 16-bit RAW frame; returns None if MDL does not beat raw size.
 pub fn encode_raw16_frame(mode: Raw16Mode, w: u32, h: u32, header_prefix: &[u8], pixels: &[u8], zstd_level: i32) -> Option<Vec<u8>> {
-    if w < 1 || h < 1 || (mode.is_bayer() && (w < 2 || h < 2 || w % 2 != 0 || h % 2 != 0)) { return None; }
+    if w < 1 || h < 1 || (mode.is_bayer() && (w < 2 || h < 2 || !w.is_multiple_of(2) || !h.is_multiple_of(2))) { return None; }
     let (wu, hu) = (w as usize, h as usize);
     if pixels.len() != wu.checked_mul(hu)?.checked_mul(mode.bytes_per_pixel())? { return None; }
     let hdr_len = u32::try_from(header_prefix.len()).ok()?;
@@ -410,7 +410,7 @@ pub fn decode_raw16_frame(payload: &[u8], expected_raw_len: usize) -> Result<Vec
                 write_u16(pix, r1 + c0, g1 + dg, be)?; write_u16(pix, r1 + c0 + 2, b, be)?;
             }
         },
-        Raw16Mode::Gray16Le | Raw16Mode::Gray16Be => for i in 0..w * h { write_u16(pix, i * 2, planes[0][i], be)?; },
+        Raw16Mode::Gray16Le | Raw16Mode::Gray16Be => for (i, &v) in planes[0].iter().enumerate() { write_u16(pix, i * 2, v, be)?; },
     }
     Ok(out)
 }
@@ -453,7 +453,7 @@ mod tests {
             let enc = encode_raw16_frame(mode, w, h, b"", &px, 3).expect("should compress");
             assert_eq!(decode_raw16_frame(&enc, px.len()).expect("decode ok"), px, "{}", mode.label());
         }
-        assert!(encode_raw16_frame(Raw16Mode::Bayer16Le, 3, 4, b"", &vec![0u8; 24], 3).is_none());
+        assert!(encode_raw16_frame(Raw16Mode::Bayer16Le, 3, 4, b"", &[0u8; 24], 3).is_none());
         // Direct k-split and Rice escape round-trip checks.
         let z: Vec<u32> = (0..4100u32).map(|i| if i % 19 == 0 { 9000 + i } else { i % 120 }).collect();
         assert_eq!(dec_ksplit(&enc_ksplit(&z, 3).unwrap(), 100, 41).unwrap(), z);

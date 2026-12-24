@@ -62,8 +62,8 @@ fn join_byte_shuffle(planes: &[Vec<u8>], n: usize, stride: usize) -> Result<Vec<
     let mut out = vec![0u8; n * stride];
     for i in 0..n {
         let base = i * stride;
-        for k in 0..stride {
-            out[base + k] = planes[k][i];
+        for (k, plane) in planes.iter().enumerate() {
+            out[base + k] = plane[i];
         }
     }
     Ok(out)
@@ -73,7 +73,7 @@ fn split_bf16(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 2;
     let mut exp = Vec::with_capacity(n);
     let mut rest = Vec::with_capacity(n);
-    for c in body.chunks_exact(2) {
+    for c in body.as_chunks::<2>().0 {
         let r = u16::from_le_bytes([c[0], c[1]]).rotate_left(1);
         exp.push((r >> 8) as u8);
         rest.push(r as u8);
@@ -99,7 +99,7 @@ fn split_f16(body: &[u8]) -> Vec<Vec<u8>> {
     let mut sm = Vec::with_capacity((11 * n).div_ceil(8));
     let mut acc = 0u64;
     let mut bits = 0u32;
-    for c in body.chunks_exact(2) {
+    for c in body.as_chunks::<2>().0 {
         let w = u16::from_le_bytes([c[0], c[1]]);
         exp.push(((w >> 10) & 0x1F) as u8);
         let v = (((w >> 15) << 10) | (w & 0x03FF)) as u64;
@@ -144,7 +144,7 @@ fn join_f16(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String> {
 fn split_f32(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 4;
     let mut p = [Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n)];
-    for c in body.chunks_exact(4) {
+    for c in body.as_chunks::<4>().0 {
         let b = u32::from_le_bytes([c[0], c[1], c[2], c[3]]).rotate_left(1).to_le_bytes();
         p[0].push(b[3]);
         p[1].push(b[2]);
@@ -175,7 +175,7 @@ fn split_mxfp4(body: &[u8]) -> Vec<Vec<u8>> {
     let mut mag_m6 = Vec::with_capacity(n * 8);
     let mut mag_m7 = Vec::with_capacity(n * 8);
     let mut prev = 0u8;
-    for (i, blk) in body.chunks_exact(17).enumerate() {
+    for (i, blk) in body.as_chunks::<17>().0.iter().enumerate() {
         let exp = blk[0];
         let d = exp.wrapping_sub(prev) as i8;
         zz_dexp.push(((d << 1) ^ (d >> 7)) as u8);
@@ -241,9 +241,9 @@ fn join_mxfp4(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String> {
             p6 += 16;
             s
         };
-        for j in 0..16 {
-            let mlo = pair[j] & 0x07;
-            let mhi = (pair[j] >> 3) & 0x07;
+        for (j, &pv) in pair.iter().enumerate() {
+            let mlo = pv & 0x07;
+            let mhi = (pv >> 3) & 0x07;
             let slo = ((s_word >> (2 * j)) & 1) as u8;
             let shi = ((s_word >> (2 * j + 1)) & 1) as u8;
             out.push((mlo | (slo << 3)) | ((mhi | (shi << 3)) << 4));

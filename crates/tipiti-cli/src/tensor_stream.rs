@@ -81,13 +81,13 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
     let gap = layout.file_size.saturating_sub(tensor_bytes);
     if gap > 0 {
         println!(
-            "{:<8} {:>7} {:>12} {:>6.2}% {:>6}  {}",
-            "HEADER", "-", format_size(gap), (gap as f64 / total) * 100.0, "-", "zstd-3 / STORE"
+            "{:<8} {:>7} {:>12} {:>6.2}% {:>6}  zstd-3 / STORE",
+            "HEADER", "-", format_size(gap), (gap as f64 / total) * 100.0, "-"
         );
     }
 }
 
-fn flush_tensor_batch(
+#[allow(clippy::too_many_arguments)] fn flush_tensor_batch(
     writer: &mut ArchiveWriter,
     dedup: &mut DedupStore,
     batch: Vec<(Option<TensorDtype>, Vec<u8>)>,
@@ -208,7 +208,7 @@ fn flush_tensor_batch(
 }
 
 /// Streams a tensor container region-by-region with stride-aligned chunks and bounded RAM.
-pub fn stream_tensor_file(
+#[allow(clippy::too_many_arguments)] pub fn stream_tensor_file(
     full_path: &Path,
     layout: &TensorLayout,
     writer: &mut ArchiveWriter,
@@ -267,6 +267,7 @@ pub fn stream_tensor_file(
     Ok((file_bytes, hasher.finish(), meta))
 }
 
+pub type StreamSummary = (u64, u64, (u8, u8));
 /// Checks if a file is a 16-bit P6/P5 image or matches explicit `--raw-geom`, and streams it.
 pub fn try_stream_raw16(
     full_path: &Path,
@@ -274,7 +275,7 @@ pub fn try_stream_raw16(
     writer: &mut ArchiveWriter,
     archive_path: &Path,
     headroom: u64,
-) -> Result<Option<(u64, u64, (u8, u8))>, String> {
+) -> Result<Option<StreamSummary>, String> {
     let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
     let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
     let (mode, w, h, hdr_len) = if let Some((gw, gh, gm)) = raw_geom {
