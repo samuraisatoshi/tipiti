@@ -90,5 +90,38 @@ fn cli_uuid_hex_log_sql_and_binary_struct_round_trip() {
     }
     round_trip_cli(&dir, "telemetry.bin", &bin, "auto/str");
 
+    // Multi-block (>1 MiB) WAVE_FORMAT_EXTENSIBLE 24-bit stereo WAV with trailing chunk.
+    let nframes = 200_000usize;
+    let mut pcm = Vec::with_capacity(nframes * 6);
+    for i in 0..nframes {
+        let t = i as f64 / 48000.0;
+        let l = ((2.0 * std::f64::consts::PI * 220.0 * t).sin() * 2_000_000.0
+            + (2.0 * std::f64::consts::PI * 660.0 * t).sin() * 700_000.0) as i32;
+        let r = l + ((i % 17) as i32 - 8) * 120;
+        pcm.extend_from_slice(&l.to_le_bytes()[..3]);
+        pcm.extend_from_slice(&r.to_le_bytes()[..3]);
+    }
+    let tail = b"LIST\x08\x00\x00\x00INFOTEST";
+    let mut wav = Vec::with_capacity(68 + pcm.len() + tail.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&((60 + pcm.len() + tail.len()) as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&40u32.to_le_bytes());
+    wav.extend_from_slice(&0xFFFEu16.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&48000u32.to_le_bytes());
+    wav.extend_from_slice(&(48000u32 * 6).to_le_bytes());
+    wav.extend_from_slice(&6u16.to_le_bytes());
+    wav.extend_from_slice(&24u16.to_le_bytes());
+    wav.extend_from_slice(&22u16.to_le_bytes());
+    wav.extend_from_slice(&24u16.to_le_bytes());
+    wav.extend_from_slice(&3u32.to_le_bytes());
+    wav.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&pcm);
+    wav.extend_from_slice(tail);
+    round_trip_cli(&dir, "studio_24bit.wav", &wav, "auto/pcm");
+
     let _ = fs::remove_dir_all(&dir);
 }

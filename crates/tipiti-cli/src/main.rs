@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
-use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
+use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
 
-const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + tpl + struct + raw16 + mount + metal4)";
+const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + tpl + struct + pcm + raw16 + mount + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
@@ -266,6 +266,9 @@ fn run_create_streaming(
         if let Some((fb, ch, (ft, fa))) = tensor_stream::try_stream_raw16(
             &full_path, opts.raw_geom, &mut writer, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
+        if let Some((fb, ch, (ft, fa))) = tensor_stream::try_stream_wav_pcm(
+            &full_path, &mut writer, &opts.archive, opts.cfg.disk_headroom,
+        )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
         if let Some(layout) = tipiti_core::tensor_parse::inspect_file(&full_path) {
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
                 &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
@@ -340,6 +343,7 @@ fn transform_label(t: u8) -> &'static str {
         TRANSFORM_LOG_TEMPLATE_COL => "log",
         TRANSFORM_STRUCT_AUTO => "str",
         TRANSFORM_TEXT_TEMPLATE_V2 => "tpl",
+        TRANSFORM_PCM_AUDIO => "pcm",
         _ => "raw",
     }
 }
