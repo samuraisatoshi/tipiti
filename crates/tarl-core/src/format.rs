@@ -1,6 +1,7 @@
 // TARL v1 indexed binary container: 64B header, 20B block frames, index, 32B footer.
-use crate::checksum::{crc32c, xxh64};
+use crate::checksum::{Xxh64Hasher, crc32c, xxh64};
 use crate::columnar;
+use crate::dedup::DedupRef;
 use crate::router::{self, ContentKind};
 use crate::zstd_ffi;
 use std::fs::File;
@@ -45,6 +46,13 @@ pub struct ArchiveEntry {
     pub algo_id: u8,
 }
 
+pub struct PendingEntry {
+    path: String,
+    mode: u32,
+    mtime_ns: i64,
+    first_block_idx: u32,
+}
+
 pub struct EncodedBlock {
     pub raw_len: u32,
     pub payload: Vec<u8>,
@@ -54,95 +62,6 @@ pub struct EncodedBlock {
 }
 
 /// Encodes one independent block using content-type routing, entropy bypass, and MDL gate.
-pub fn encode_block(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Result<EncodedBlock, String> {
-    let raw_len = u32::try_from(raw.len()).map_err(|_| "block exceeds 4 GiB")?;
-
-    // Fast entropy bypass for already-compressed media or high-entropy blocks.
-    if kind == ContentKind::PreCompressed {
-        return Ok(EncodedBlock {
-            raw_len,
-            payload: raw.to_vec(),
-            xxh64: xxh64(raw, 0),
-            transform_id: TRANSFORM_NONE,
-            algo_id: ALGO_STORE,
-        });
-    }
-
-    let mut best_payload: Option<Vec<u8>> = None;
-    let mut best_t = TRANSFORM_NONE;
-    let mut best_a = ALGO_STORE;
-    let mut best_len = raw.len();
-
-    // Candidate 1: ONTOLOGY_COLUMNAR + zstd for flat NDJSON.
-    if kind == ContentKind::StructuredNdjson
-        && let Some(col) = columnar::encode_ndjson(raw)
-        && let Ok(zcol) = zstd_ffi::compress(&col, zstd_level)
-        && zcol.len() < best_len
-    {
-        best_len = zcol.len();
-        best_payload = Some(zcol);
-        best_t = TRANSFORM_ONTOLOGY_COLUMNAR;
-        best_a = ALGO_ZSTD;
-    }
-
-    // Candidate 2: raw zstd (Zero-Regret MDL compares against raw and columnar).
-    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
-        && zraw.len() < best_len
-    {
-        best_payload = Some(zraw);
-        best_t = TRANSFORM_NONE;
-        best_a = ALGO_ZSTD;
-    }
-
-    let payload = best_payload.unwrap_or_else(|| raw.to_vec());
-    let h = xxh64(&payload, 0);
-    Ok(EncodedBlock {
-        raw_len,
-        payload,
-        xxh64: h,
-        transform_id: best_t,
-        algo_id: best_a,
-    })
-}
-
-/// Decodes and verifies a single block payload against its stored XXH64.
-pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
-    let actual = xxh64(payload, 0);
-    if actual != rec.xxh64 {
-        return Err(format!(
-            "block XXH64 mismatch at offset {}: got {:016x}, expected {:016x}",
-            rec.offset, actual, rec.xxh64
-        ));
-    }
-    let stage = match rec.algo_id {
-        ALGO_STORE => payload.to_vec(),
-        ALGO_ZSTD => zstd_ffi::decompress(payload, if rec.transform_id == TRANSFORM_NONE { rec.raw_len as usize } else { return decode_transformed_zstd(rec, payload); })?,
-        other => return Err(format!("unsupported block algo_id {other}")),
-    };
-    if rec.transform_id == TRANSFORM_NONE {
-        Ok(stage)
-    } else if rec.transform_id == TRANSFORM_ONTOLOGY_COLUMNAR {
-        columnar::decode_ndjson(&stage)
-    } else {
-        Err(format!("unsupported transform_id {}", rec.transform_id))
-    }
-}
-
-fn decode_transformed_zstd(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
-    // Store raw columnar length prefix? No: use zstd frame content size or dynamic bound.
-    // To stay exact without extra crate, prefix transformed zstd payload with u32 raw_col_len.
-    if payload.len() < 4 {
-        return Err("truncated transformed payload".into());
-    }
-    let stage_len = u32::from_le_bytes(payload[0..4].try_into().unwrap()) as usize;
-    let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
-    match rec.transform_id {
-        TRANSFORM_ONTOLOGY_COLUMNAR => columnar::decode_ndjson(&stage),
-        other => Err(format!("unsupported transform_id {other}")),
-    }
-}
-
-/// Same as encode_block, but prefixes stage byte length for transformed zstd blocks.
 pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Result<EncodedBlock, String> {
     let raw_len = u32::try_from(raw.len()).map_err(|_| "block exceeds 4 GiB")?;
     if kind == ContentKind::PreCompressed {
@@ -184,19 +103,42 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
 
     let payload = best_payload.unwrap_or_else(|| raw.to_vec());
     let h = xxh64(&payload, 0);
-    Ok(EncodedBlock {
-        raw_len,
-        payload,
-        xxh64: h,
-        transform_id: best_t,
-        algo_id: best_a,
-    })
+    Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
+}
+
+/// Decodes and verifies a single block payload against its stored XXH64.
+pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
+    let actual = xxh64(payload, 0);
+    if actual != rec.xxh64 {
+        return Err(format!(
+            "block XXH64 mismatch at offset {}: got {:016x}, expected {:016x}",
+            rec.offset, actual, rec.xxh64
+        ));
+    }
+    match rec.algo_id {
+        ALGO_STORE => Ok(payload.to_vec()),
+        ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
+            zstd_ffi::decompress(payload, rec.raw_len as usize)
+        }
+        ALGO_ZSTD => {
+            if payload.len() < 4 {
+                return Err("truncated transformed payload".into());
+            }
+            let stage_len = u32::from_le_bytes(payload[0..4].try_into().unwrap()) as usize;
+            let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
+            match rec.transform_id {
+                TRANSFORM_ONTOLOGY_COLUMNAR => columnar::decode_ndjson(&stage),
+                other => Err(format!("unsupported transform_id {other}")),
+            }
+        }
+        other => Err(format!("unsupported block algo_id {other}")),
+    }
 }
 
 pub struct ArchiveWriter {
     file: File,
     cursor: u64,
-    blocks: Vec<BlockRecord>,
+    pub blocks: Vec<BlockRecord>,
     entries: Vec<ArchiveEntry>,
 }
 
@@ -205,7 +147,7 @@ impl ArchiveWriter {
         let mut file = File::create(path).map_err(|e| format!("create archive: {e}"))?;
         let mut hdr = [0u8; HEADER_SIZE];
         hdr[0..6].copy_from_slice(HEADER_MAGIC);
-        hdr[8] = 20; // 2^20 = 1 MiB default block size
+        hdr[8] = 20;
         hdr[9] = ALGO_ZSTD;
         let now_ns = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -215,62 +157,69 @@ impl ArchiveWriter {
         let hcrc = crc32c(&hdr[0..20]);
         hdr[20..24].copy_from_slice(&hcrc.to_le_bytes());
         file.write_all(&hdr).map_err(|e| format!("write header: {e}"))?;
-        Ok(Self {
-            file,
-            cursor: HEADER_SIZE as u64,
-            blocks: Vec::new(),
-            entries: Vec::new(),
-        })
+        Ok(Self { file, cursor: HEADER_SIZE as u64, blocks: Vec::new(), entries: Vec::new() })
     }
 
-    pub fn add_entry_blocks(
-        &mut self,
-        entry_path: String,
-        mode: u32,
-        mtime_ns: i64,
-        raw_size: u64,
-        content_hash: u64,
-        encoded_blocks: Vec<EncodedBlock>,
-    ) -> Result<(), String> {
+    pub fn begin_entry(&self, entry_path: String, mode: u32, mtime_ns: i64) -> Result<PendingEntry, String> {
         router::validate_entry_path(&entry_path)?;
-        let first_block_idx = self.blocks.len() as u32;
-        let block_count = encoded_blocks.len() as u32;
-        let first_t = encoded_blocks.first().map(|b| b.transform_id).unwrap_or(TRANSFORM_NONE);
-        let first_a = encoded_blocks.first().map(|b| b.algo_id).unwrap_or(ALGO_STORE);
-
-        for blk in encoded_blocks {
-            let comp_len = blk.payload.len() as u32;
-            let mut bh = [0u8; BLOCK_HDR_SIZE];
-            bh[0..4].copy_from_slice(&blk.raw_len.to_le_bytes());
-            bh[4..8].copy_from_slice(&comp_len.to_le_bytes());
-            bh[8..16].copy_from_slice(&blk.xxh64.to_le_bytes());
-            bh[16] = blk.transform_id;
-            bh[17] = blk.algo_id;
-            self.file.write_all(&bh).map_err(|e| format!("write block header: {e}"))?;
-            self.file.write_all(&blk.payload).map_err(|e| format!("write block payload: {e}"))?;
-            self.blocks.push(BlockRecord {
-                offset: self.cursor + BLOCK_HDR_SIZE as u64,
-                raw_len: blk.raw_len,
-                comp_len,
-                xxh64: blk.xxh64,
-                transform_id: blk.transform_id,
-                algo_id: blk.algo_id,
-            });
-            self.cursor += BLOCK_HDR_SIZE as u64 + comp_len as u64;
-        }
-
-        self.entries.push(ArchiveEntry {
+        Ok(PendingEntry {
             path: entry_path,
             mode,
             mtime_ns,
+            first_block_idx: self.blocks.len() as u32,
+        })
+    }
+
+    pub fn write_encoded_block(&mut self, blk: EncodedBlock) -> Result<BlockRecord, String> {
+        let comp_len = blk.payload.len() as u32;
+        let mut bh = [0u8; BLOCK_HDR_SIZE];
+        bh[0..4].copy_from_slice(&blk.raw_len.to_le_bytes());
+        bh[4..8].copy_from_slice(&comp_len.to_le_bytes());
+        bh[8..16].copy_from_slice(&blk.xxh64.to_le_bytes());
+        bh[16] = blk.transform_id;
+        bh[17] = blk.algo_id;
+        self.file.write_all(&bh).map_err(|e| format!("write block header: {e}"))?;
+        self.file.write_all(&blk.payload).map_err(|e| format!("write block payload: {e}"))?;
+        let rec = BlockRecord {
+            offset: self.cursor + BLOCK_HDR_SIZE as u64,
+            raw_len: blk.raw_len,
+            comp_len,
+            xxh64: blk.xxh64,
+            transform_id: blk.transform_id,
+            algo_id: blk.algo_id,
+        };
+        self.blocks.push(rec.clone());
+        self.cursor += BLOCK_HDR_SIZE as u64 + comp_len as u64;
+        Ok(rec)
+    }
+
+    /// Appends a zero-byte deduplicated block record pointing to an earlier payload offset.
+    pub fn write_dedup_ref(&mut self, raw_len: u32, dref: DedupRef) -> BlockRecord {
+        let rec = BlockRecord {
+            offset: dref.offset,
+            raw_len,
+            comp_len: dref.comp_len,
+            xxh64: dref.payload_xxh64,
+            transform_id: dref.transform_id,
+            algo_id: dref.algo_id,
+        };
+        self.blocks.push(rec.clone());
+        rec
+    }
+
+    pub fn finish_entry(&mut self, pending: PendingEntry, raw_size: u64, content_hash: u64, first_t: u8, first_a: u8) {
+        let block_count = self.blocks.len() as u32 - pending.first_block_idx;
+        self.entries.push(ArchiveEntry {
+            path: pending.path,
+            mode: pending.mode,
+            mtime_ns: pending.mtime_ns,
             raw_size,
             content_xxh64: content_hash,
-            first_block_idx,
+            first_block_idx: pending.first_block_idx,
             block_count,
             transform_id: first_t,
             algo_id: first_a,
         });
-        Ok(())
     }
 
     pub fn finish(mut self) -> Result<(u64, usize), String> {
@@ -362,7 +311,6 @@ impl ArchiveReader {
         let index_size = u64::from_le_bytes(ftr[8..16].try_into().unwrap());
         let entry_count = u32::from_le_bytes(ftr[16..20].try_into().unwrap()) as usize;
         let expected_icrc = u32::from_le_bytes(ftr[20..24].try_into().unwrap());
-
         if index_offset + index_size + FOOTER_SIZE as u64 != total {
             return Err("corrupt archive footer offsets".into());
         }
@@ -426,18 +374,10 @@ impl ArchiveReader {
             let path = std::str::from_utf8(&pool[po..po + pl]).map_err(|e| e.to_string())?.to_string();
             router::validate_entry_path(&path)?;
             entries.push(ArchiveEntry {
-                path,
-                mode,
-                mtime_ns,
-                raw_size,
-                content_xxh64,
-                first_block_idx,
-                block_count,
-                transform_id,
-                algo_id,
+                path, mode, mtime_ns, raw_size, content_xxh64,
+                first_block_idx, block_count, transform_id, algo_id,
             });
         }
-
         Ok(Self { file, blocks, entries })
     }
 
@@ -448,20 +388,43 @@ impl ArchiveReader {
         Ok(buf)
     }
 
-    pub fn extract_entry(&mut self, entry: &ArchiveEntry) -> Result<Vec<u8>, String> {
-        let mut out = Vec::with_capacity(entry.raw_size as usize);
+    /// Streams one entry block-by-block to `writer`, enforcing `remaining_budget` and XXH64.
+    pub fn extract_entry_streaming<W: Write>(
+        &mut self,
+        entry: &ArchiveEntry,
+        writer: &mut W,
+        remaining_budget: &mut u64,
+    ) -> Result<u64, String> {
         let start = entry.first_block_idx as usize;
         let end = start + entry.block_count as usize;
         let recs: Vec<BlockRecord> = self.blocks.get(start..end).ok_or("block range out of bounds")?.to_vec();
+        let mut hasher = Xxh64Hasher::new(0);
+        let mut written = 0u64;
+
         for rec in &recs {
+            let bsize = rec.raw_len as u64;
+            if bsize > *remaining_budget {
+                return Err(format!(
+                    "extraction stopped: max-output limit exceeded while extracting '{}'",
+                    entry.path
+                ));
+            }
             let payload = self.read_raw_block(rec)?;
             let dec = decode_block(rec, &payload)?;
-            out.extend_from_slice(&dec);
+            if dec.len() as u64 > *remaining_budget {
+                return Err(format!(
+                    "extraction stopped: max-output limit exceeded while extracting '{}'",
+                    entry.path
+                ));
+            }
+            writer.write_all(&dec).map_err(|e| format!("write output '{}': {e}", entry.path))?;
+            hasher.update(&dec);
+            *remaining_budget -= dec.len() as u64;
+            written += dec.len() as u64;
         }
-        let actual_h = xxh64(&out, 0);
-        if actual_h != entry.content_xxh64 {
+        if hasher.finish() != entry.content_xxh64 {
             return Err(format!("entry '{}' content XXH64 mismatch", entry.path));
         }
-        Ok(out)
+        Ok(written)
     }
 }

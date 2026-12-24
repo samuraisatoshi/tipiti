@@ -52,6 +52,7 @@ Each data block starts with a 20-byte header followed by payload bytes:
 
 When `algo_id == 0` (`store`), the block is stored uncompressed with zero bloat.
 When `transform_id != 0` and `algo_id == 1` (`zstd`), the payload starts with a 4-byte little-endian `stage_len` before the compressed frame.
+Multiple `BlockRecord` entries in the central index may reference the same `(offset, comp_len, block_xxh64)` for zero-byte **block deduplication** across files and pages without changing the TARL v1 binary layout.
 Readers can decode independent blocks in parallel or skip directly to a target block.
 
 ### Per-Block Transform Pipeline (Content-Type Router + Zero-Regret MDL)

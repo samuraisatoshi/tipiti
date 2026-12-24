@@ -1,0 +1,46 @@
+// OS RAM and free-disk probes for Unix platforms (macOS and Linux).
+#include <stdint.h>
+#include <stddef.h>
+
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#include <sys/statvfs.h>
+
+uint64_t tarl_hw_total_ram_bytes(void) {
+    uint64_t mem = 0;
+    size_t len = sizeof(mem);
+    if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0) {
+        return mem;
+    }
+    return 0;
+}
+
+int tarl_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
+    struct statvfs st;
+    if (!path || !out_bytes) return -1;
+    if (statvfs(path, &st) != 0) return -2;
+    *out_bytes = (uint64_t)st.f_bavail * (uint64_t)st.f_frsize;
+    return 0;
+}
+
+#elif defined(__linux__)
+#include <unistd.h>
+#include <sys/statvfs.h>
+
+uint64_t tarl_hw_total_ram_bytes(void) {
+    long pages = sysconf(_SC_PHYS_PAGES);
+    long psize = sysconf(_SC_PAGE_SIZE);
+    if (pages > 0 && psize > 0) {
+        return (uint64_t)pages * (uint64_t)psize;
+    }
+    return 0;
+}
+
+int tarl_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
+    struct statvfs st;
+    if (!path || !out_bytes) return -1;
+    if (statvfs(path, &st) != 0) return -2;
+    *out_bytes = (uint64_t)st.f_bavail * (uint64_t)st.f_frsize;
+    return 0;
+}
+#endif

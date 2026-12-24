@@ -1,4 +1,5 @@
-// Hardware abstraction layer: multi-core CPU worker pool and Metal 4 zero-copy auto-probe.
+// Hardware abstraction layer: multi-core pool, OS RAM/disk probes, and Metal 4.
+use std::path::Path;
 use std::thread;
 
 #[derive(Debug, Clone)]
@@ -171,5 +172,149 @@ pub fn probe() -> ProbeReport {
         dedup_gpu_ms: None,
         dedup_parity_ok: false,
         use_gpu_for_dedup: false,
+    }
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn tarl_hw_total_ram_bytes() -> u64;
+    fn tarl_hw_free_disk_bytes(path: *const std::ffi::c_char, out_bytes: *mut u64) -> i32;
+}
+
+/// Returns total physical RAM in bytes (fallback 4 GiB if unavailable).
+pub fn total_ram_bytes() -> u64 {
+    #[cfg(unix)]
+    {
+        let v = unsafe { tarl_hw_total_ram_bytes() };
+        if v > 0 {
+            return v;
+        }
+    }
+    4u64 * 1024 * 1024 * 1024
+}
+
+/// Returns free disk bytes on the filesystem containing `path` (walks up to nearest ancestor).
+pub fn free_disk_bytes(path: &Path) -> Result<u64, String> {
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        let mut probe_path = if path.as_os_str().is_empty() {
+            std::path::PathBuf::from(".")
+        } else {
+            path.to_path_buf()
+        };
+        while !probe_path.exists() {
+            match probe_path.parent() {
+                Some(p) if !p.as_os_str().is_empty() => probe_path = p.to_path_buf(),
+                _ => {
+                    probe_path = std::path::PathBuf::from(".");
+                    break;
+                }
+            }
+        }
+        let cpath = CString::new(probe_path.to_string_lossy().as_bytes())
+            .map_err(|_| "path contains NUL byte".to_string())?;
+        let mut out = 0u64;
+        let rc = unsafe { tarl_hw_free_disk_bytes(cpath.as_ptr(), &mut out) };
+        if rc != 0 {
+            return Err(format!("statvfs failed for {} (rc={rc})", probe_path.display()));
+        }
+        Ok(out)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err("free disk probe not implemented on this OS".into())
+    }
+}
+
+/// Verifies `free >= needed_bytes + headroom_bytes` before large writes.
+pub fn check_disk_headroom(path: &Path, needed_bytes: u64, headroom_bytes: u64) -> Result<(), String> {
+    let free = free_disk_bytes(path)?;
+    let required = needed_bytes.saturating_add(headroom_bytes);
+    if free < required {
+        return Err(format!(
+            "insufficient free disk space on {}: free {} B < needed {} B + headroom {} B (disk headroom guard)",
+            path.display(), free, needed_bytes, headroom_bytes
+        ));
+    }
+    Ok(())
+}
+
+/// Optional Metal 4 zero-copy chunk pre-hash for buffers >= 16 MiB (256-byte chunks).
+pub fn gpu_dedup_prefilter(data: &[u8]) -> Option<Vec<u32>> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+        const MIN_GPU_BYTES: usize = 16 * 1024 * 1024;
+        if data.len() < MIN_GPU_BYTES {
+            return None;
+        }
+        let aligned_len = (data.len() + 16383) & !16383;
+        let nchunks = (data.len() / 256) as u32;
+        if nchunks == 0 {
+            return None;
+        }
+        let mut raw_in: *mut c_void = std::ptr::null_mut();
+        let mut raw_out: *mut c_void = std::ptr::null_mut();
+        let out_bytes = (((nchunks as usize) * 4) + 16383) & !16383;
+        if unsafe { posix_memalign(&mut raw_in, 16384, aligned_len) } != 0 {
+            return None;
+        }
+        if unsafe { posix_memalign(&mut raw_out, 16384, out_bytes) } != 0 {
+            unsafe { free(raw_in) };
+            return None;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), raw_in as *mut u8, data.len());
+            if aligned_len > data.len() {
+                std::ptr::write_bytes((raw_in as *mut u8).add(data.len()), 0, aligned_len - data.len());
+            }
+        }
+        let mut name_buf = [0u8; 128];
+        let mut unified: u32 = 0;
+        let mut gpu_ms: f64 = 0.0;
+        let rc = unsafe {
+            tarl_hw_metal_probe(
+                name_buf.as_mut_ptr() as *mut std::ffi::c_char,
+                name_buf.len(),
+                &mut unified,
+                raw_in as *const u32,
+                aligned_len,
+                raw_out as *mut u32,
+                nchunks,
+                &mut gpu_ms,
+            )
+        };
+        let res = if rc == 0 {
+            let slice = unsafe { std::slice::from_raw_parts(raw_out as *const u32, nchunks as usize) };
+            Some(slice.to_vec())
+        } else {
+            None
+        };
+        unsafe {
+            free(raw_in);
+            free(raw_out);
+        }
+        res
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = data;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ram_and_disk_probes() {
+        let ram = total_ram_bytes();
+        assert!(ram >= 128 * 1024 * 1024, "unexpected RAM {ram}");
+        let free = free_disk_bytes(Path::new("/tmp/tarl-nonexistent-file-check.tarl")).unwrap();
+        assert!(free > 0, "expected positive free disk bytes");
+        assert!(check_disk_headroom(Path::new("/tmp"), 1024, u64::MAX / 2).is_err());
     }
 }
