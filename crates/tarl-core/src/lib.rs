@@ -4,6 +4,7 @@ pub mod columnar;
 pub mod dedup;
 pub mod format;
 pub mod log_template;
+pub mod raw16_codec;
 pub mod resources;
 pub mod router;
 pub mod tensor_codec;
