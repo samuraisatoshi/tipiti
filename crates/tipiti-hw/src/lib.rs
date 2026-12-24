@@ -53,6 +53,7 @@ where
     chunks.into_iter().flatten().collect()
 }
 
+#[cfg(target_os = "macos")]
 fn cpu_dedup(words: &[u32], out: &mut [u32], threads: usize) {
     let nchunks = out.len();
     let chunk = nchunks.div_ceil(threads);
