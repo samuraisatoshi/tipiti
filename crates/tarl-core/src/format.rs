@@ -3,6 +3,8 @@ use crate::checksum::{Xxh64Hasher, crc32c, xxh64};
 use crate::columnar;
 use crate::dedup::DedupRef;
 use crate::router::{self, ContentKind};
+use crate::tensor_codec;
+use crate::tensor_parse::TensorDtype;
 use crate::zstd_ffi;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -19,9 +21,11 @@ pub const DEFAULT_BLOCK_SIZE: usize = 1024 * 1024;
 
 pub const ALGO_STORE: u8 = 0;
 pub const ALGO_ZSTD: u8 = 1;
+pub const ALGO_MULTIPLANE: u8 = 2;
 
 pub const TRANSFORM_NONE: u8 = 0;
 pub const TRANSFORM_ONTOLOGY_COLUMNAR: u8 = 3;
+pub const TRANSFORM_TENSOR_AUTO: u8 = 7;
 
 #[derive(Debug, Clone)]
 pub struct BlockRecord {
@@ -64,7 +68,11 @@ pub struct EncodedBlock {
 /// Encodes one independent block using content-type routing, entropy bypass, and MDL gate.
 pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Result<EncodedBlock, String> {
     let raw_len = u32::try_from(raw.len()).map_err(|_| "block exceeds 4 GiB")?;
-    if kind == ContentKind::PreCompressed {
+    if kind == ContentKind::PreCompressed
+        || (kind == ContentKind::Binary
+            && raw.len() >= 4096
+            && router::shannon_entropy(&raw[..4096]) > tensor_codec::PLANE_ENTROPY_STORE_THRESHOLD)
+    {
         return Ok(EncodedBlock {
             raw_len,
             payload: raw.to_vec(),
@@ -106,6 +114,42 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
     Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
 }
 
+/// Encodes one tensor block using multi-plane auto-dispatch, entropy bypass, and MDL gate.
+pub fn encode_tensor_block_framed(dtype: TensorDtype, raw: &[u8], zstd_level: i32) -> Result<EncodedBlock, String> {
+    let raw_len = u32::try_from(raw.len()).map_err(|_| "block exceeds 4 GiB")?;
+    let is_generic = matches!(
+        dtype,
+        TensorDtype::I16 | TensorDtype::U16 | TensorDtype::I32 | TensorDtype::U32
+            | TensorDtype::I64 | TensorDtype::U64 | TensorDtype::F64
+    );
+    let mp = tensor_codec::encode_tensor_payload(dtype, raw, zstd_level);
+    if let Some(env) = mp {
+        let try_raw = is_generic
+            && env.len() * 100 > raw.len() * 92
+            && raw.len() >= 4096
+            && router::shannon_entropy(&raw[..4096]) <= tensor_codec::PLANE_ENTROPY_STORE_THRESHOLD;
+        if try_raw
+            && let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
+            && zraw.len() < env.len()
+        {
+            let h = xxh64(&zraw, 0);
+            return Ok(EncodedBlock { raw_len, payload: zraw, xxh64: h, transform_id: TRANSFORM_NONE, algo_id: ALGO_ZSTD });
+        }
+        let h = xxh64(&env, 0);
+        return Ok(EncodedBlock { raw_len, payload: env, xxh64: h, transform_id: TRANSFORM_TENSOR_AUTO, algo_id: ALGO_MULTIPLANE });
+    }
+    if raw.len() >= 4096 && router::shannon_entropy(&raw[..4096]) > tensor_codec::PLANE_ENTROPY_STORE_THRESHOLD {
+        return Ok(EncodedBlock { raw_len, payload: raw.to_vec(), xxh64: xxh64(raw, 0), transform_id: TRANSFORM_NONE, algo_id: ALGO_STORE });
+    }
+    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
+        && zraw.len() < raw.len()
+    {
+        let h = xxh64(&zraw, 0);
+        return Ok(EncodedBlock { raw_len, payload: zraw, xxh64: h, transform_id: TRANSFORM_NONE, algo_id: ALGO_ZSTD });
+    }
+    Ok(EncodedBlock { raw_len, payload: raw.to_vec(), xxh64: xxh64(raw, 0), transform_id: TRANSFORM_NONE, algo_id: ALGO_STORE })
+}
+
 /// Decodes and verifies a single block payload against its stored XXH64.
 pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
     let actual = xxh64(payload, 0);
@@ -117,6 +161,9 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
     }
     match rec.algo_id {
         ALGO_STORE => Ok(payload.to_vec()),
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_TENSOR_AUTO => {
+            tensor_codec::decode_tensor_payload(payload, rec.raw_len as usize)
+        }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)
         }

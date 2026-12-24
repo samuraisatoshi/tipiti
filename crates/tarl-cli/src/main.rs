@@ -1,5 +1,6 @@
 // TARL CLI: streaming create (dedup + disk-swap), list, extract, verify, and probe.
 mod args;
+mod tensor_stream;
 
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -11,18 +12,20 @@ use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tarl_core::format::{decode_block, encode_block_framed, EncodedBlock};
 use tarl_core::{
-    ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef,
-    DedupStore, ResourceConfig, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, Xxh64Hasher,
-    classify, format_size, is_ustar_archive, validate_entry_path,
+    ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE,
+    DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
+    TRANSFORM_TENSOR_AUTO, Xxh64Hasher, classify, format_size, is_ustar_archive,
+    validate_entry_path,
 };
 
-const VERSION: &str = "tarl 0.3.0 (rust, tarl-v1 streaming + dedup + disk-swap + metal4 + ustar)";
+const VERSION: &str = "tarl 0.4.0 (rust, tarl-v1 streaming + universal tensor auto-codec + dedup + disk-swap + metal4 + ustar)";
 
 fn usage() -> &'static str {
     "Usage: tarl <command> [options]\n\
      \n\
      Commands:\n\
        create <archive.tarl> <path...>        Create an indexed TARL v1 archive (streaming)\n\
+       inspect <file>                         Inspect container format, dtypes, and strategy\n\
        list <archive>                         List entries (footer/index seek, ustar-aware)\n\
        extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
        verify <archive.tarl>                  Verify CRC32C and block XXH64 in paged batches\n\
@@ -262,6 +265,15 @@ fn run_create_streaming(
             .map(|d| d.as_nanos() as i64)
             .unwrap_or(0);
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
+        if let Some(layout) = tarl_core::tensor_parse::inspect_file(&full_path) {
+            let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
+                &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
+                &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
+            )?;
+            writer.finish_entry(pending, file_bytes, chash, ft, fa);
+            total_raw += file_bytes;
+            continue;
+        }
         let mut file = File::open(&full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
         let mut hasher = Xxh64Hasher::new(0);
         let mut page = Vec::new();
@@ -324,6 +336,7 @@ fn run_create_streaming(
 fn transform_label(t: u8) -> &'static str {
     match t {
         TRANSFORM_ONTOLOGY_COLUMNAR => "col",
+        TRANSFORM_TENSOR_AUTO => "tns",
         _ => "raw",
     }
 }
@@ -331,6 +344,7 @@ fn transform_label(t: u8) -> &'static str {
 fn algo_label(a: u8) -> &'static str {
     match a {
         ALGO_STORE => "store",
+        ALGO_MULTIPLANE => "auto",
         _ => "zstd",
     }
 }
@@ -504,6 +518,7 @@ fn main() -> ExitCode {
         "-V" | "--version" => { println!("{VERSION}"); Ok(()) }
         "-h" | "--help" => { print!("{}", usage()); Ok(()) }
         "create" => cmd_create(&raw[1..]),
+        "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
         "list" => cmd_list(&raw[1..]),
         "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]),

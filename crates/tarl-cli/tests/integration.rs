@@ -1,4 +1,4 @@
-// End-to-end integration tests for tarl v0.3.0 streaming, dedup, disk-swap, and guards.
+// End-to-end integration tests for tarl v0.4.0 streaming, tensor auto-codec, dedup, and guards.
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -31,7 +31,7 @@ fn make_incompressible_block(len: usize, seed: u64) -> Vec<u8> {
 fn test_version_help_and_usage_errors() {
     let v = Command::new(tarl_bin()).arg("--version").output().unwrap();
     assert!(v.status.success());
-    assert!(String::from_utf8_lossy(&v.stdout).contains("tarl 0.3.0"));
+    assert!(String::from_utf8_lossy(&v.stdout).contains("tarl 0.4.0"));
 
     let h = Command::new(tarl_bin()).arg("--help").output().unwrap();
     assert!(h.status.success());
@@ -291,6 +291,128 @@ fn test_ustar_auto_detection() {
     let out = String::from_utf8_lossy(&ls.stdout);
     assert!(out.contains("detected POSIX ustar"));
     assert!(out.contains("hello.txt"));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn push_gguf_str(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as u64).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+}
+
+#[test]
+fn test_universal_tensor_inspect_create_verify_extract() {
+    let root = temp_dir("tensors");
+    let src = root.join("src");
+    let out = root.join("out");
+    fs::create_dir_all(&src).unwrap();
+
+    let mut rng = 0x517C_C1B7_2722_0A95u64;
+    let mut next_u64 = || { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; rng };
+
+    // Synthetic BF16 payload (narrow exponents, random mantissa).
+    let mut bf16 = Vec::with_capacity(8192);
+    for _ in 0..4096 {
+        let s = next_u64();
+        let w = (((s & 1) as u16) << 15) | ((125 + ((s >> 1) % 3) as u16) << 7) | ((s >> 8) as u16 & 0x7F);
+        bf16.extend_from_slice(&w.to_le_bytes());
+    }
+    let mut q8 = Vec::with_capacity(34 * 128);
+    for i in 0..128 {
+        q8.push((next_u64() & 0xFF) as u8);
+        q8.push(0x3C);
+        for j in 0..32 { q8.push(((i + j) % 19) as u8); }
+    }
+    let mut mx = Vec::with_capacity(17 * 128);
+    for i in 0..128 {
+        mx.push(120 + (i % 2) as u8);
+        for _ in 0..16 { mx.push((next_u64() & 0x77) as u8); }
+    }
+    let mut f32b = Vec::with_capacity(4096);
+    for _ in 0..1024 { f32b.extend_from_slice(&(1.0f32 + ((next_u64() % 100) as f32) * 0.01).to_le_bytes()); }
+    let unk = vec![0xABu8; 256];
+
+    // 1. GGUF v3 with BF16, Q8_0, MXFP4, F32, and unknown dtype 99.
+    let mut gguf = Vec::new();
+    gguf.extend_from_slice(b"GGUF");
+    gguf.extend_from_slice(&3u32.to_le_bytes());
+    gguf.extend_from_slice(&5u64.to_le_bytes());
+    gguf.extend_from_slice(&1u64.to_le_bytes());
+    push_gguf_str(&mut gguf, "general.architecture");
+    gguf.extend_from_slice(&8u32.to_le_bytes());
+    push_gguf_str(&mut gguf, "generic-test");
+    let specs: [(&str, u64, u32, usize); 5] = [
+        ("w_bf16", 4096, 30, bf16.len()),
+        ("w_q8", 4096, 8, q8.len()),
+        ("w_mx", 4096, 39, mx.len()),
+        ("w_f32", 1024, 0, f32b.len()),
+        ("w_unk", 256, 99, unk.len()),
+    ];
+    let mut rel = 0u64;
+    for (name, elems, gt, blen) in specs {
+        push_gguf_str(&mut gguf, name);
+        gguf.extend_from_slice(&1u32.to_le_bytes());
+        gguf.extend_from_slice(&elems.to_le_bytes());
+        gguf.extend_from_slice(&gt.to_le_bytes());
+        gguf.extend_from_slice(&rel.to_le_bytes());
+        rel += blen as u64;
+    }
+    while gguf.len() % 32 != 0 { gguf.push(0); }
+    for part in [&bf16, &q8, &mx, &f32b, &unk] { gguf.extend_from_slice(part); }
+    let gguf_path = src.join("model.gguf");
+    fs::write(&gguf_path, &gguf).unwrap();
+
+    // 2. Extensionless Safetensors blob (BF16 + noisy U32 + low-entropy U8 scales).
+    let u32_noise: Vec<u8> = (0..8192).map(|_| next_u64() as u8).collect();
+    let u8_scales: Vec<u8> = (0..4096).map(|i| (i % 7) as u8).collect();
+    let st_hdr = format!(
+        r#"{{"__metadata__":{{"quant_type":"nvfp4"}},"a":{{"dtype":"BF16","shape":[4096],"data_offsets":[0,{}]}},"b":{{"dtype":"U32","shape":[2048],"data_offsets":[{},{}]}},"c":{{"dtype":"U8","shape":[4096],"data_offsets":[{},{}]}}}}"#,
+        bf16.len(), bf16.len(), bf16.len() + u32_noise.len(), bf16.len() + u32_noise.len(), bf16.len() + u32_noise.len() + u8_scales.len()
+    );
+    let mut st = Vec::new();
+    st.extend_from_slice(&(st_hdr.len() as u64).to_le_bytes());
+    st.extend_from_slice(st_hdr.as_bytes());
+    st.extend_from_slice(&bf16);
+    st.extend_from_slice(&u32_noise);
+    st.extend_from_slice(&u8_scales);
+    let st_path = src.join("sha256-safetensorsblob");
+    fs::write(&st_path, &st).unwrap();
+
+    // 3. NumPy .npy F32 file.
+    let nh = b"{'descr': '<f4', 'fortran_order': False, 'shape': (1024,), }     \n";
+    let mut npy = vec![0x93, b'N', b'U', b'M', b'P', b'Y', 1, 0];
+    npy.extend_from_slice(&(nh.len() as u16).to_le_bytes());
+    npy.extend_from_slice(nh);
+    npy.extend_from_slice(&f32b);
+    let npy_path = src.join("weights.npy");
+    fs::write(&npy_path, &npy).unwrap();
+
+    let ig = Command::new(tarl_bin()).args(["inspect", gguf_path.to_str().unwrap()]).output().unwrap();
+    assert!(ig.status.success());
+    let ig_out = String::from_utf8_lossy(&ig.stdout);
+    assert!(ig_out.contains("GGUF v3") && ig_out.contains("MXFP4") && ig_out.contains("Q8_0") && ig_out.contains("UNKNOWN"));
+
+    let ist = Command::new(tarl_bin()).args(["inspect", st_path.to_str().unwrap()]).output().unwrap();
+    assert!(ist.status.success());
+    let ist_out = String::from_utf8_lossy(&ist.stdout);
+    assert!(ist_out.contains("Safetensors") && ist_out.contains("BF16") && ist_out.contains("U32"));
+
+    let arch = root.join("models.tarl");
+    let cr = Command::new(tarl_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
+    assert!(cr.status.success(), "create failed: {}", String::from_utf8_lossy(&cr.stderr));
+
+    let ls = Command::new(tarl_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
+    let ls_out = String::from_utf8_lossy(&ls.stdout);
+    assert!(ls_out.contains("auto/tns"), "expected auto/tns in:\n{ls_out}");
+
+    let vf = Command::new(tarl_bin()).args(["verify", arch.to_str().unwrap()]).output().unwrap();
+    assert!(vf.status.success(), "verify failed: {}", String::from_utf8_lossy(&vf.stderr));
+
+    let ex = Command::new(tarl_bin()).args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    assert!(ex.status.success(), "extract failed: {}", String::from_utf8_lossy(&ex.stderr));
+    assert_eq!(fs::read(out.join("model.gguf")).unwrap(), gguf);
+    assert_eq!(fs::read(out.join("sha256-safetensorsblob")).unwrap(), st);
+    assert_eq!(fs::read(out.join("weights.npy")).unwrap(), npy);
 
     let _ = fs::remove_dir_all(&root);
 }
