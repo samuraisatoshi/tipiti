@@ -416,3 +416,90 @@ fn test_universal_tensor_inspect_create_verify_extract() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_cloud_logs_and_raw16_auto_routing_and_corruption() {
+    let root = temp_dir("v05_domains");
+    let out = root.join("out");
+
+    // 1. Plain-text cloud logs (auto-detected as auto/log).
+    let mut logs = String::new();
+    for i in 0..400u32 {
+        logs.push_str(&format!(
+            "2026-12-24T10:00:{:02}.{:03}Z [ip-10-0-2-91] GET /api/v1/items/{} from 192.168.1.{} status=200 ms={}\n",
+            i % 60, (i * 17) % 1000, i, (i % 250) + 1, 10 + (i % 30)
+        ));
+    }
+    let log_path = root.join("server.log");
+    fs::write(&log_path, &logs).unwrap();
+    let log_arch = root.join("logs.tarl");
+    let cr = Command::new(tarl_bin()).args(["create", log_arch.to_str().unwrap(), log_path.to_str().unwrap()]).output().unwrap();
+    assert!(cr.status.success(), "log create failed: {}", String::from_utf8_lossy(&cr.stderr));
+    let ls = Command::new(tarl_bin()).args(["list", log_arch.to_str().unwrap()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&ls.stdout).contains("auto/log"), "expected auto/log in: {}", String::from_utf8_lossy(&ls.stdout));
+    assert!(fs::metadata(&log_arch).unwrap().len() * 5 < logs.len() as u64, "expected >5x log compression");
+    let ex = Command::new(tarl_bin()).args(["extract", log_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    assert!(ex.status.success());
+    assert_eq!(fs::read_to_string(out.join("server.log")).unwrap(), logs);
+
+    // Corruption check on auto/log archive.
+    let mut raw_log_arch = fs::read(&log_arch).unwrap();
+    raw_log_arch[90] ^= 0x01;
+    let bad_log = root.join("bad_log.tarl");
+    fs::write(&bad_log, &raw_log_arch).unwrap();
+    assert!(!Command::new(tarl_bin()).args(["verify", bad_log.to_str().unwrap()]).output().unwrap().status.success());
+
+    // 2. Auto-detected 16-bit P6 PPM (auto/r16).
+    let (w, h) = (64usize, 64usize);
+    let mut ppm = format!("P6\n{w} {h}\n65535\n").into_bytes();
+    for y in 0..h {
+        for x in 0..w {
+            let r = (10000 + x * 400 + y * 50) as u16;
+            let g = r.saturating_add(120);
+            let b = r.saturating_sub(80);
+            ppm.extend_from_slice(&r.to_be_bytes());
+            ppm.extend_from_slice(&g.to_be_bytes());
+            ppm.extend_from_slice(&b.to_be_bytes());
+        }
+    }
+    let ppm_path = root.join("frame.ppm");
+    fs::write(&ppm_path, &ppm).unwrap();
+    let ppm_arch = root.join("ppm.tarl");
+    let crp = Command::new(tarl_bin()).args(["create", ppm_arch.to_str().unwrap(), ppm_path.to_str().unwrap()]).output().unwrap();
+    assert!(crp.status.success(), "ppm create failed: {}", String::from_utf8_lossy(&crp.stderr));
+    let lsp = Command::new(tarl_bin()).args(["list", ppm_arch.to_str().unwrap()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&lsp.stdout).contains("auto/r16"), "expected auto/r16 in: {}", String::from_utf8_lossy(&lsp.stdout));
+    let exp = Command::new(tarl_bin()).args(["extract", ppm_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    assert!(exp.status.success());
+    assert_eq!(fs::read(out.join("frame.ppm")).unwrap(), ppm);
+
+    // 3. Explicit --raw-geom Bayer 16-bit (auto/r16) + corruption detection.
+    let mut bayer = Vec::with_capacity(w * h * 2);
+    for y in 0..h {
+        for x in 0..w {
+            let v = (4000 + x * 120 + y * 80) as u16;
+            bayer.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let bay_path = root.join("sensor.raw");
+    fs::write(&bay_path, &bayer).unwrap();
+    let bay_arch = root.join("bay.tarl");
+    let crb = Command::new(tarl_bin())
+        .args(["create", bay_arch.to_str().unwrap(), bay_path.to_str().unwrap(), "--raw-geom", "64x64:bayer16"])
+        .output()
+        .unwrap();
+    assert!(crb.status.success(), "bayer create failed: {}", String::from_utf8_lossy(&crb.stderr));
+    let lsb = Command::new(tarl_bin()).args(["list", bay_arch.to_str().unwrap()]).output().unwrap();
+    assert!(String::from_utf8_lossy(&lsb.stdout).contains("auto/r16"));
+    let exb = Command::new(tarl_bin()).args(["extract", bay_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    assert!(exb.status.success());
+    assert_eq!(fs::read(out.join("sensor.raw")).unwrap(), bayer);
+
+    let mut raw_bay_arch = fs::read(&bay_arch).unwrap();
+    raw_bay_arch[90] ^= 0x01;
+    let bad_bay = root.join("bad_bay.tarl");
+    fs::write(&bad_bay, &raw_bay_arch).unwrap();
+    assert!(!Command::new(tarl_bin()).args(["verify", bad_bay.to_str().unwrap()]).output().unwrap().status.success());
+
+    let _ = fs::remove_dir_all(&root);
+}
