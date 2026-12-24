@@ -12,14 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
-use tipiti_core::{
-    ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE,
-    DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
-    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO, Xxh64Hasher,
-    classify, format_size, is_ustar_archive, validate_entry_path,
-};
+use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
 
-const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + raw16 + mount + metal4)";
+const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + tpl + struct + raw16 + mount + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
@@ -85,7 +80,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, is_eof: bool) -> (Vec<Vec<u8>>, u
         }
         let take = if rem <= DEFAULT_BLOCK_SIZE && is_eof {
             rem
-        } else if kind == ContentKind::StructuredNdjson || kind == ContentKind::CloudLog {
+        } else if matches!(kind, ContentKind::StructuredNdjson | ContentKind::CloudLog | ContentKind::TextOrCode) {
             let window = &buf[pos..pos + rem.min(DEFAULT_BLOCK_SIZE)];
             match window.iter().rposition(|&b| b == b'\n') {
                 Some(nl) => nl + 1,
@@ -343,6 +338,8 @@ fn transform_label(t: u8) -> &'static str {
         TRANSFORM_RAW16_MEDIA => "r16",
         TRANSFORM_TENSOR_AUTO => "tns",
         TRANSFORM_LOG_TEMPLATE_COL => "log",
+        TRANSFORM_STRUCT_AUTO => "str",
+        TRANSFORM_TEXT_TEMPLATE_V2 => "tpl",
         _ => "raw",
     }
 }
