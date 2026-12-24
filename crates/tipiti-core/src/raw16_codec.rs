@@ -481,8 +481,8 @@ mod tests {
     #[test]
     fn real_corpus_cinema_and_bayer() {
         let cases = [
-            ("/Users/jfoc/Development/asm-labs/tarl/lab/corpus/raw_media/cinema_rgb16.raw", Raw16Mode::Rgb16Le, 1024u32, 768u32, 42.6f64),
-            ("/Users/jfoc/Development/asm-labs/tarl/lab/corpus/raw_media/sensor_bayer14.raw", Raw16Mode::Bayer16Le, 2048, 1536, 45.0),
+            (concat!(env!("CARGO_MANIFEST_DIR"), "/../../lab/corpus/raw_media/cinema_rgb16.raw"), Raw16Mode::Rgb16Le, 1024u32, 768u32, 42.6f64),
+            (concat!(env!("CARGO_MANIFEST_DIR"), "/../../lab/corpus/raw_media/sensor_bayer14.raw"), Raw16Mode::Bayer16Le, 2048, 1536, 45.0),
         ];
         for (p, mode, w, h, max_ratio) in cases {
             let path = Path::new(p);
