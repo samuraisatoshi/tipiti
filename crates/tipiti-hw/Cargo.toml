@@ -1,5 +1,5 @@
 [package]
-name = "tarl-hw"
+name = "tipiti-hw"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

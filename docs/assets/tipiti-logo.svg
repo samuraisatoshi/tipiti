@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none" role="img" aria-label="Tipiti Logo — Woven Amazonian Press">
+  <defs>
+    <linearGradient id="tipiti-logo-edge" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#F5B041"/>
+    </linearGradient>
+    <clipPath id="tipiti-logo-body-clip">
+      <path d="M55,34 C44,48 44,78 55,92 L73,92 C84,78 84,48 73,34 Z"/>
+    </clipPath>
+  </defs>
+  <!-- Outer and inner Amazonian hex frames -->
+  <polygon points="64,6 114,35 114,93 64,122 14,93 14,35" fill="#0A1424" stroke="url(#tipiti-logo-edge)" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="64,22 98,42 98,86 64,106 30,86 30,42" fill="#0E1B31" stroke="#1E3354" stroke-width="1.5"/>
+  <!-- Upper hanging loop (alça superior) -->
+  <ellipse cx="64" cy="25" rx="5.5" ry="6.5" stroke="#F5B041" stroke-width="3" fill="none"/>
+  <!-- Lower tension loop (alça inferior) and compression lever -->
+  <ellipse cx="64" cy="99" rx="5.5" ry="6" stroke="#F5B041" stroke-width="3" fill="none"/>
+  <path d="M45 101 H83" stroke="#E11D48" stroke-width="3" stroke-linecap="round"/>
+  <!-- Woven folkloric tipiti body -->
+  <path d="M55,34 C44,48 44,78 55,92 L73,92 C84,78 84,48 73,34 Z" fill="#13233E"/>
+  <g clip-path="url(#tipiti-logo-body-clip)">
+    <!-- Diagonal arumã & Dança do Tipiti ribbon weave -->
+    <path d="M36 46 L76 86 M36 58 L64 86" stroke="#0EA5E9" stroke-width="5.5" stroke-linecap="round" opacity="0.9"/>
+    <path d="M44 30 L92 78" stroke="#10B981" stroke-width="5.5" stroke-linecap="round" opacity="0.92"/>
+    <path d="M56 30 L92 66" stroke="#F5B041" stroke-width="5.5" stroke-linecap="round" opacity="0.95"/>
+    <path d="M68 30 L92 54" stroke="#F472B6" stroke-width="4.5" stroke-linecap="round" opacity="0.9"/>
+    <path d="M92 42 L44 90" stroke="#E11D48" stroke-width="5" stroke-linecap="round" opacity="0.88"/>
+    <path d="M92 54 L54 92" stroke="#F5B041" stroke-width="5" stroke-linecap="round" opacity="0.95"/>
+    <path d="M92 66 L64 94" stroke="#10B981" stroke-width="5" stroke-linecap="round" opacity="0.92"/>
+    <path d="M84 30 L36 78" stroke="#0EA5E9" stroke-width="5" stroke-linecap="round" opacity="0.88"/>
+    <path d="M72 30 L36 66" stroke="#F472B6" stroke-width="4.5" stroke-linecap="round" opacity="0.88"/>
+    <!-- Fine straw diamond grid over-weave -->
+    <path d="M40 42 L88 90 M40 54 L82 96 M40 66 L70 96 M52 30 L92 70 M64 30 L92 58" stroke="#FDE68A" stroke-width="1.2" opacity="0.8"/>
+    <path d="M88 42 L40 90 M88 54 L46 96 M88 66 L58 96 M76 30 L36 70 M64 30 L36 58" stroke="#F8FAFC" stroke-width="1.1" opacity="0.72"/>
+  </g>
+  <!-- Outer body silhouette & woven binding collars -->
+  <path d="M55,34 C44,48 44,78 55,92 L73,92 C84,78 84,48 73,34 Z" stroke="#FDE68A" stroke-width="2" stroke-linejoin="round" fill="none"/>
+  <path d="M52 34 H76 M52 92 H76" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round"/>
+  <path d="M53.5 38 H74.5 M53.5 88 H74.5" stroke="#F5B041" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Folkloric vertex nodes -->
+  <circle cx="30" cy="42" r="5" fill="#0EA5E9" stroke="#0A1424" stroke-width="2"/>
+  <circle cx="98" cy="42" r="5" fill="#F5B041" stroke="#0A1424" stroke-width="2"/>
+  <circle cx="30" cy="86" r="5" fill="#10B981" stroke="#0A1424" stroke-width="2"/>
+  <circle cx="98" cy="86" r="5" fill="#F472B6" stroke="#0A1424" stroke-width="2"/>
+</svg>

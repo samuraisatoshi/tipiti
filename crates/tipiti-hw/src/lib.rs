@@ -78,7 +78,7 @@ fn cpu_dedup(words: &[u32], out: &mut [u32], threads: usize) {
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    fn tarl_hw_metal_probe(
+    fn tipiti_hw_metal_probe(
         name_buf: *mut std::ffi::c_char,
         name_cap: usize,
         unified_mem: *mut u32,
@@ -120,7 +120,7 @@ pub fn probe() -> ProbeReport {
     let mut unified: u32 = 0;
     let mut gpu_ms: f64 = 0.0;
     let rc = unsafe {
-        tarl_hw_metal_probe(
+        tipiti_hw_metal_probe(
             name_buf.as_mut_ptr() as *mut c_char,
             name_buf.len(),
             &mut unified,
@@ -177,15 +177,15 @@ pub fn probe() -> ProbeReport {
 
 #[cfg(unix)]
 unsafe extern "C" {
-    fn tarl_hw_total_ram_bytes() -> u64;
-    fn tarl_hw_free_disk_bytes(path: *const std::ffi::c_char, out_bytes: *mut u64) -> i32;
+    fn tipiti_hw_total_ram_bytes() -> u64;
+    fn tipiti_hw_free_disk_bytes(path: *const std::ffi::c_char, out_bytes: *mut u64) -> i32;
 }
 
 /// Returns total physical RAM in bytes (fallback 4 GiB if unavailable).
 pub fn total_ram_bytes() -> u64 {
     #[cfg(unix)]
     {
-        let v = unsafe { tarl_hw_total_ram_bytes() };
+        let v = unsafe { tipiti_hw_total_ram_bytes() };
         if v > 0 {
             return v;
         }
@@ -215,7 +215,7 @@ pub fn free_disk_bytes(path: &Path) -> Result<u64, String> {
         let cpath = CString::new(probe_path.to_string_lossy().as_bytes())
             .map_err(|_| "path contains NUL byte".to_string())?;
         let mut out = 0u64;
-        let rc = unsafe { tarl_hw_free_disk_bytes(cpath.as_ptr(), &mut out) };
+        let rc = unsafe { tipiti_hw_free_disk_bytes(cpath.as_ptr(), &mut out) };
         if rc != 0 {
             return Err(format!("statvfs failed for {} (rc={rc})", probe_path.display()));
         }
@@ -275,7 +275,7 @@ pub fn gpu_dedup_prefilter(data: &[u8]) -> Option<Vec<u32>> {
         let mut unified: u32 = 0;
         let mut gpu_ms: f64 = 0.0;
         let rc = unsafe {
-            tarl_hw_metal_probe(
+            tipiti_hw_metal_probe(
                 name_buf.as_mut_ptr() as *mut std::ffi::c_char,
                 name_buf.len(),
                 &mut unified,
@@ -313,7 +313,7 @@ mod tests {
     fn test_ram_and_disk_probes() {
         let ram = total_ram_bytes();
         assert!(ram >= 128 * 1024 * 1024, "unexpected RAM {ram}");
-        let free = free_disk_bytes(Path::new("/tmp/tarl-nonexistent-file-check.tarl")).unwrap();
+        let free = free_disk_bytes(Path::new("/tmp/tipiti-nonexistent-file-check.tipiti")).unwrap();
         assert!(free > 0, "expected positive free disk bytes");
         assert!(check_disk_headroom(Path::new("/tmp"), 1024, u64::MAX / 2).is_err());
     }

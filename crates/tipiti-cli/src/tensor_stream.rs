@@ -3,11 +3,11 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use tarl_core::format::{
+use tipiti_core::format::{
     EncodedBlock, encode_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
 };
-use tarl_core::tensor_parse::{TensorLayout, inspect_file};
-use tarl_core::{
+use tipiti_core::tensor_parse::{TensorLayout, inspect_file};
+use tipiti_core::{
     ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey,
     DedupRef, DedupStore, Raw16Mode, TRANSFORM_NONE, TRANSFORM_RAW16_MEDIA,
     TRANSFORM_TENSOR_AUTO, TensorDtype, Xxh64Hasher, classify, format_size, parse_pnm16_header,
@@ -109,7 +109,7 @@ fn flush_tensor_batch(
         for (_, b) in &batch {
             flat.extend_from_slice(b);
         }
-        let _ = tarl_hw::gpu_dedup_prefilter(&flat);
+        let _ = tipiti_hw::gpu_dedup_prefilter(&flat);
     }
 
     enum Plan {
@@ -152,10 +152,10 @@ fn flush_tensor_batch(
     }
 
     let est_needed: u64 = unique_jobs.iter().map(|(_, b)| b.len() as u64).sum();
-    tarl_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
+    tipiti_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
 
     let encoded: Vec<Result<EncodedBlock, String>> =
-        tarl_hw::parallel_map(unique_jobs, cores, |(dt, raw)| match dt {
+        tipiti_hw::parallel_map(unique_jobs, cores, |(dt, raw)| match dt {
             Some(d) => encode_tensor_block_framed(d, &raw, 3),
             None => encode_block_framed(ContentKind::Binary, &raw, 3),
         });
@@ -326,7 +326,7 @@ pub fn try_stream_raw16(
         f.read_exact(&mut pixels).map_err(|e| format!("read pixels: {e}"))?;
         hasher.update(&pixels);
         let prefix = first_hdr.take().unwrap_or_default();
-        tarl_hw::check_disk_headroom(archive_path, (prefix.len() + pixels.len()) as u64, headroom)?;
+        tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pixels.len()) as u64, headroom)?;
         let blk = encode_raw16_block_framed(mode, w, take_rows, &prefix, &pixels, 3)?;
         let rec = writer.write_encoded_block(blk)?;
         if rec.transform_id == TRANSFORM_RAW16_MEDIA && rec.algo_id == ALGO_MULTIPLANE {

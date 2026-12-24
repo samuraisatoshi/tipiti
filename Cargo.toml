@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/tarl-core",
-    "crates/tarl-hw",
-    "crates/tarl-cli",
+    "crates/tipiti-core",
+    "crates/tipiti-hw",
+    "crates/tipiti-cli",
 ]
 
 [workspace.package]

@@ -1,13 +1,13 @@
 [package]
-name = "tarl-cli"
+name = "tipiti-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "tarl"
+name = "tipiti"
 path = "src/main.rs"
 
 [dependencies]
-tarl-core = { path = "../tarl-core" }
-tarl-hw = { path = "../tarl-hw" }
+tipiti-core = { path = "../tipiti-core" }
+tipiti-hw = { path = "../tipiti-hw" }

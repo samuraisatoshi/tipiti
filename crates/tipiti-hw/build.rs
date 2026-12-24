@@ -5,7 +5,7 @@ fn main() {
     #[cfg(unix)]
     {
         let obj = format!("{out_dir}/sys_os.o");
-        let lib = format!("{out_dir}/libtarl_sys_os.a");
+        let lib = format!("{out_dir}/libtipiti_sys_os.a");
         let status = std::process::Command::new("cc")
             .args(["-O2", "-c", "native/sys_os.c", "-o", &obj])
             .status()
@@ -14,17 +14,17 @@ fn main() {
         let ar = std::process::Command::new("ar")
             .args(["rcs", &lib, &obj])
             .status()
-            .expect("failed to run ar for libtarl_sys_os.a");
-        assert!(ar.success(), "ar failed on libtarl_sys_os.a");
+            .expect("failed to run ar for libtipiti_sys_os.a");
+        assert!(ar.success(), "ar failed on libtipiti_sys_os.a");
         println!("cargo:rustc-link-search=native={out_dir}");
-        println!("cargo:rustc-link-lib=static=tarl_sys_os");
+        println!("cargo:rustc-link-lib=static=tipiti_sys_os");
         println!("cargo:rerun-if-changed=native/sys_os.c");
     }
 
     #[cfg(target_os = "macos")]
     {
         let obj = format!("{out_dir}/metal_probe.o");
-        let lib = format!("{out_dir}/libtarl_metal_probe.a");
+        let lib = format!("{out_dir}/libtipiti_metal_probe.a");
         let status = std::process::Command::new("clang")
             .args(["-O3", "-fobjc-arc", "-c", "native/metal_probe.m", "-o", &obj])
             .status()
@@ -33,10 +33,10 @@ fn main() {
         let ar = std::process::Command::new("ar")
             .args(["rcs", &lib, &obj])
             .status()
-            .expect("failed to run ar for libtarl_metal_probe.a");
-        assert!(ar.success(), "ar failed on libtarl_metal_probe.a");
+            .expect("failed to run ar for libtipiti_metal_probe.a");
+        assert!(ar.success(), "ar failed on libtipiti_metal_probe.a");
         println!("cargo:rustc-link-search=native={out_dir}");
-        println!("cargo:rustc-link-lib=static=tarl_metal_probe");
+        println!("cargo:rustc-link-lib=static=tipiti_metal_probe");
         println!("cargo:rustc-link-lib=framework=Metal");
         println!("cargo:rustc-link-lib=framework=Foundation");
         println!("cargo:rustc-link-lib=objc");
