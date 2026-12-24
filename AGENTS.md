@@ -6,20 +6,22 @@ Follow UKAR governance before editing any file in this workspace:
 - Always pass `workspace_id: "tarl"` on UKAR MCP calls.
 
 ## Architecture Rules
-- Pure Assembly only (LLVM/GAS `.S`). Zero C, C++, Go, or Rust sources under `src/`.
-- Domain core (`src/arch/<isa>/core/`) makes zero OS calls and uses only `include/tarl_pal.inc` ports.
-- OS adapters live strictly under `src/pal/<os>/<isa>/`.
-- Use `//` comments in `.S` and `.inc` files; never start comment lines with `#`.
+- Rust Cargo workspace (`crates/tarl-core`, `crates/tarl-hw`, `crates/tarl-cli`).
+- The pure Assembly v0.1 spike is preserved on Git tag `archive/asm-v0.1`.
+- Use zero-external-crate core where practical; link system `libzstd` and optional OS GPU backends (`Metal` on macOS).
+- Keep `crates/tarl-core` free of OS/GPU assumptions; dispatch hardware only through `tarl-hw` auto-probe.
+- Always enforce path-traversal rejection, Zero-Regret MDL, and `CRC32C`/`XXH64` integrity verification.
 - Keep every source file at 540 lines or fewer, and comments to 2 lines maximum.
 
-## Architecture & Format Specs
+## Architecture & Research Specs
 - `vault/00-Architecture/tarl-architecture.md`
 - `vault/00-Architecture/tarl-format-spec.md`
+- `vault/00-Architecture/tarl-compression-research.md`
+- `vault/00-Architecture/tarl-hw-dispatch-research.md`
 
 ## Build & Verify
 ```sh
-make          # Build native host binary (bin/tarl-darwin-arm64 + bin/tarl)
-make test     # Run automated smoke tests against the native binary
-make targets  # Display Tier-1 OS x ISA target matrix
-make clean    # Remove build/ and bin/
+cargo build --release   # Build target/release/tarl
+cargo test              # Run unit and integration test suite
+./target/release/tarl probe
 ```

@@ -1,67 +1,28 @@
----
-status: accepted
-tags:
-    - architecture
-    - asm
-    - pal
-    - multi-arch
-title: TARL Hexagonal Assembly Architecture
----
-# TARL Hexagonal Assembly Architecture
+# TARL Architecture (Rust + Multi-Core CPU + Heterogeneous GPU)
 
-## Purpose
-TARL is a pure Assembly archiver and compressor that evolves POSIX tar.
-The codebase contains zero C source files and zero runtime framework dependencies.
+## Strategic Pivot from `archive/asm-v0.1`
+The pure Assembly spike (`archive/asm-v0.1`) proved minimal host binaries work, but Parabok measurements showed:
+- The biggest compression wins come from **indexed framing**, **entropy `STORE` bypass**, and **`ONTOLOGY_COLUMNAR`** (`4.78×–7.46×` smaller than `zstd`/`lz4`).
+- The biggest throughput wins come from **10+ CPU core block parallelism** (`5.83×` speedup on Apple M5) and **selective zero-copy GPU dispatch** (`Metal 4` hitting `47.1 GB/s` dedup and `5.46×` 4K motion search).
+- Writing complex untrusted archive parsers in pure Assembly multiplies cost and memory-safety risk by `5×–10×`.
 
-## Hexagonal Layer Boundaries
+## Hexagonal Crate Boundaries
+- **`crates/tarl-core`** (domain core): pure TARL v1 framing (64B header, 16B block headers, central index, 32B footer `LRAT`), `CRC32C`, `XXH64`, Shannon entropy probe, magic-byte content router, `ONTOLOGY_COLUMNAR` NDJSON codec, `ustar`/PAX detection, safe path validation, and thin `libzstd` FFI compression adapter.
+- **`crates/tarl-hw`** (hardware adapter): multi-core block worker pool (`std::thread::scope`), optional macOS **Metal 4** zero-copy compute bridge (`MTLResourceStorageModeShared`), and runtime auto-probe selecting CPU vs GPU per workload.
+- **`crates/tarl-cli`** (CLI adapter): `create`, `list`, `extract`, `verify`, `probe`, `--version`, and `--help`.
 
-### Domain Core (`src/arch/<isa>/core/`)
-The domain core holds pure ISA assembly with zero OS calls and zero C runtime assumptions.
-Modules in this layer own:
-- CLI argument parsing and command dispatch.
-- TARL v1 binary header, block, footer, and index codec.
-- POSIX ustar and PAX header parser and converter.
-- Native LZ block compression and decompression.
-- XXH64 and CRC32C checksum routines.
+## Heterogeneous Dispatch Policy
+See `vault/00-Architecture/tarl-hw-dispatch-research.md` for measured Apple M5 break-even numbers:
+- Small inputs (`< 1 MiB`): 1-core CPU.
+- Memory-bound byte-plane transpose: 1-core streaming CPU.
+- Independent block compression & 4 KiB entropy probes: multi-core CPU worker pool.
+- Massive dedup fingerprinting (`>= 16 MiB` unified memory) and 4K motion estimation: Metal 4 zero-copy GPU (or batched double-buffered Vulkan/CUDA on discrete GPUs).
 
-### Platform Ports (`include/tarl_pal.inc`)
-The PAL header defines a fixed register-ABI port contract for each ISA.
-The domain core calls only these port symbols:
-- `pal_write(fd, buf, len) -> nbytes_or_neg`
-- `pal_exit(code) -> noreturn`
-- Planned: `pal_read`, `pal_open`, `pal_close`, `pal_stat`, `pal_mkdir`, `pal_seek`
+## Security Invariants
+- Reject absolute paths (`/foo`), drive prefixes (`C:\`), NUL bytes, and parent traversal (`..`) during extraction.
+- Verify header `CRC32C`, footer magic `LRAT`, index `CRC32C`, and per-block `XXH64` before trusting extracted bytes.
+- Never silently overwrite corrupted output.
 
-### Platform Adapters (`src/pal/<os>/<isa>/`)
-Adapters bind the PAL ports to one OS and ISA combination:
-- Linux (`arm64`, `x86_64`): raw Linux syscalls (`svc #0` / `syscall`). Links as static zero-dependency ELF.
-- macOS (`arm64`, `x86_64`): Apple `libSystem` ABI. Raw syscalls are unstable on Darwin, so adapters call `libSystem` directly. Links as Mach-O.
-- Windows (`x86_64`, `arm64`): Win32 `kernel32.dll` ABI (`GetStdHandle`, `WriteFile`, `CreateFileA`, `ReadFile`, `ExitProcess`). Links as PE.
-
-### Composition Root (`src/pal/<os>/<isa>/entry.S`)
-The entry adapter bridges the OS startup symbol (`_main`, `_start`, or `mainCRTStartup`) to `tarl_main(argc, argv)`.
-After `tarl_main` returns, `entry.S` passes the exit code to `pal_exit`.
-
-## Cross-OS ABI Macros (`include/tarl_abi.inc`)
-Preprocessed LLVM/GAS `.S` files use `//` comments only. Never start comments with `#`.
-- `SYM(name)`: prefixes `_` on `__APPLE__`, keeps bare `name` on ELF and COFF.
-- `TEXT_SECTION` and `RODATA_SECTION`: emit platform-appropriate section directives.
-- `LOAD_ADDR reg, sym`: uses `adrp` + `@PAGE`/`@PAGEOFF` on Darwin arm64 and `adrp` + `:lo12:` on ELF arm64.
-
-## Toolchain Strategy
-- Source format: LLVM/GAS preprocessed assembly (`.S`).
-- Host build (`darwin-arm64`): Apple `clang -arch arm64` assembles and links Mach-O against `libSystem`.
-- Cross builds (future CD-008): `clang` / `llvm-mc` with `ld.lld` or containerized cross-toolchains for Linux ELF and Windows PE.
-
-## Tier-1 Target Matrix
-| Target | ISA | OS | Object Format | OS Boundary |
-|---|---|---|---|---|
-| `darwin-arm64` | arm64 | macOS | Mach-O | libSystem |
-| `darwin-x86_64` | x86_64 | macOS | Mach-O | libSystem |
-| `linux-arm64` | arm64 | Linux | ELF static | raw `svc #0` |
-| `linux-x86_64` | x86_64 | Linux | ELF static | raw `syscall` |
-| `windows-arm64` | arm64 | Windows | PE/COFF | kernel32.dll |
-| `windows-x86_64` | x86_64 | Windows | PE/COFF | kernel32.dll |
-
-## Future ISA Extension Path
-Adding `riscv64`, `arm32`, or FreeBSD requires only a new `src/arch/<isa>/core/` and `src/pal/<os>/<isa>/`.
-Existing ISA cores and OS adapters require zero edits.
+## Portability
+- Tier-1 targets compile via Cargo across `darwin`, `linux`, and `windows` on `arm64` and `x86_64`.
+- GPU bridges stay behind conditional OS flags (`#[cfg(target_os = "macos")]` for Metal; Vulkan/CUDA planned for Linux/Windows).
