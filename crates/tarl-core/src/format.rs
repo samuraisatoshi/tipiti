@@ -2,6 +2,8 @@
 use crate::checksum::{Xxh64Hasher, crc32c, xxh64};
 use crate::columnar;
 use crate::dedup::DedupRef;
+use crate::log_template;
+use crate::raw16_codec::{self, Raw16Mode};
 use crate::router::{self, ContentKind};
 use crate::tensor_codec;
 use crate::tensor_parse::TensorDtype;
@@ -25,7 +27,9 @@ pub const ALGO_MULTIPLANE: u8 = 2;
 
 pub const TRANSFORM_NONE: u8 = 0;
 pub const TRANSFORM_ONTOLOGY_COLUMNAR: u8 = 3;
+pub const TRANSFORM_RAW16_MEDIA: u8 = 4;
 pub const TRANSFORM_TENSOR_AUTO: u8 = 7;
+pub const TRANSFORM_LOG_TEMPLATE_COL: u8 = 8;
 
 #[derive(Debug, Clone)]
 pub struct BlockRecord {
@@ -86,6 +90,16 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
     let mut best_t = TRANSFORM_NONE;
     let mut best_a = ALGO_STORE;
     let mut best_len = raw.len();
+
+    if kind == ContentKind::CloudLog
+        && let Some(log_env) = log_template::encode_logs(raw, zstd_level)
+        && log_env.len() < best_len
+    {
+        best_len = log_env.len();
+        best_payload = Some(log_env);
+        best_t = TRANSFORM_LOG_TEMPLATE_COL;
+        best_a = ALGO_MULTIPLANE;
+    }
 
     if kind == ContentKind::StructuredNdjson
         && let Some(col) = columnar::encode_ndjson(raw)
@@ -150,6 +164,44 @@ pub fn encode_tensor_block_framed(dtype: TensorDtype, raw: &[u8], zstd_level: i3
     Ok(EncodedBlock { raw_len, payload: raw.to_vec(), xxh64: xxh64(raw, 0), transform_id: TRANSFORM_NONE, algo_id: ALGO_STORE })
 }
 
+/// Encodes one 16-bit raw image frame or strip with Zero-Regret MDL against raw zstd.
+pub fn encode_raw16_block_framed(
+    mode: Raw16Mode,
+    w: u32,
+    h: u32,
+    hdr_prefix: &[u8],
+    pixels: &[u8],
+    zstd_level: i32,
+) -> Result<EncodedBlock, String> {
+    let raw_len = u32::try_from(hdr_prefix.len() + pixels.len()).map_err(|_| "block exceeds 4 GiB")?;
+    let mut best_payload = raw16_codec::encode_raw16_frame(mode, w, h, hdr_prefix, pixels, zstd_level);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_RAW16_MEDIA } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let mut best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw_len as usize);
+
+    let full = if hdr_prefix.is_empty() {
+        None
+    } else {
+        let mut f = Vec::with_capacity(raw_len as usize);
+        f.extend_from_slice(hdr_prefix);
+        f.extend_from_slice(pixels);
+        Some(f)
+    };
+    let raw_slice = full.as_deref().unwrap_or(pixels);
+    if let Ok(zraw) = zstd_ffi::compress(raw_slice, zstd_level)
+        && zraw.len() < best_len
+    {
+        best_len = zraw.len();
+        best_payload = Some(zraw);
+        best_t = TRANSFORM_NONE;
+        best_a = ALGO_ZSTD;
+    }
+    let _ = best_len;
+    let payload = best_payload.unwrap_or_else(|| raw_slice.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
+}
+
 /// Decodes and verifies a single block payload against its stored XXH64.
 pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
     let actual = xxh64(payload, 0);
@@ -163,6 +215,12 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         ALGO_STORE => Ok(payload.to_vec()),
         ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_TENSOR_AUTO => {
             tensor_codec::decode_tensor_payload(payload, rec.raw_len as usize)
+        }
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_LOG_TEMPLATE_COL => {
+            log_template::decode_logs(payload, rec.raw_len as usize)
+        }
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_RAW16_MEDIA => {
+            raw16_codec::decode_raw16_frame(payload, rec.raw_len as usize)
         }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)

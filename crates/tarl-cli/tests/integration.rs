@@ -31,7 +31,7 @@ fn make_incompressible_block(len: usize, seed: u64) -> Vec<u8> {
 fn test_version_help_and_usage_errors() {
     let v = Command::new(tarl_bin()).arg("--version").output().unwrap();
     assert!(v.status.success());
-    assert!(String::from_utf8_lossy(&v.stdout).contains("tarl 0.4.0"));
+    assert!(String::from_utf8_lossy(&v.stdout).contains("tarl 0.5.0"));
 
     let h = Command::new(tarl_bin()).arg("--help").output().unwrap();
     assert!(h.status.success());

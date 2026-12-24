@@ -13,12 +13,12 @@ use std::time::UNIX_EPOCH;
 use tarl_core::format::{decode_block, encode_block_framed, EncodedBlock};
 use tarl_core::{
     ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE,
-    DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
-    TRANSFORM_TENSOR_AUTO, Xxh64Hasher, classify, format_size, is_ustar_archive,
-    validate_entry_path,
+    DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
+    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO, Xxh64Hasher,
+    classify, format_size, is_ustar_archive, validate_entry_path,
 };
 
-const VERSION: &str = "tarl 0.4.0 (rust, tarl-v1 streaming + universal tensor auto-codec + dedup + disk-swap + metal4 + ustar)";
+const VERSION: &str = "tarl 0.5.0 (rust, tarl-v1 tensors + cloud-logs + raw16 + dedup + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tarl <command> [options]\n\
@@ -38,6 +38,7 @@ fn usage() -> &'static str {
        --no-dedup             Disable cross-file/intra-file block deduplication\n\
        --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
        --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
+       --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
        --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
        -V, --version          Show version information\n\
        -h, --help             Show this help message\n"
@@ -82,7 +83,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, is_eof: bool) -> (Vec<Vec<u8>>, u
         }
         let take = if rem <= DEFAULT_BLOCK_SIZE && is_eof {
             rem
-        } else if kind == ContentKind::StructuredNdjson {
+        } else if kind == ContentKind::StructuredNdjson || kind == ContentKind::CloudLog {
             let window = &buf[pos..pos + rem.min(DEFAULT_BLOCK_SIZE)];
             match window.iter().rposition(|&b| b == b'\n') {
                 Some(nl) => nl + 1,
@@ -265,14 +266,15 @@ fn run_create_streaming(
             .map(|d| d.as_nanos() as i64)
             .unwrap_or(0);
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
+        if let Some((fb, ch, (ft, fa))) = tensor_stream::try_stream_raw16(
+            &full_path, opts.raw_geom, &mut writer, &opts.archive, opts.cfg.disk_headroom,
+        )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
         if let Some(layout) = tarl_core::tensor_parse::inspect_file(&full_path) {
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
                 &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
                 &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
             )?;
-            writer.finish_entry(pending, file_bytes, chash, ft, fa);
-            total_raw += file_bytes;
-            continue;
+            writer.finish_entry(pending, file_bytes, chash, ft, fa); total_raw += file_bytes; continue;
         }
         let mut file = File::open(&full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
         let mut hasher = Xxh64Hasher::new(0);
@@ -336,7 +338,9 @@ fn run_create_streaming(
 fn transform_label(t: u8) -> &'static str {
     match t {
         TRANSFORM_ONTOLOGY_COLUMNAR => "col",
+        TRANSFORM_RAW16_MEDIA => "r16",
         TRANSFORM_TENSOR_AUTO => "tns",
+        TRANSFORM_LOG_TEMPLATE_COL => "log",
         _ => "raw",
     }
 }

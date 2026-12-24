@@ -1,11 +1,14 @@
 // CLI flag parsing for tarl create, extract, and verify commands.
 use std::path::PathBuf;
-use tarl_core::{ResourceConfig, parse_size};
+use tarl_core::{Raw16Mode, ResourceConfig, parse_size};
+
+pub type RawGeom = (u32, u32, Raw16Mode);
 
 pub struct CreateOpts {
     pub archive: PathBuf,
     pub inputs: Vec<PathBuf>,
     pub cfg: ResourceConfig,
+    pub raw_geom: Option<RawGeom>,
 }
 
 pub struct ExtractOpts {
@@ -28,14 +31,54 @@ fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str
         .ok_or_else(|| format!("{flag} requires a value"))
 }
 
+pub fn parse_raw_geom(spec: &str) -> Result<RawGeom, String> {
+    let (dims, mode_s) = spec.split_once(':').ok_or("raw-geom must be WxH:MODE")?;
+    let (ws, hs) = dims.split_once('x').or_else(|| dims.split_once('X')).ok_or("raw-geom dims must be WxH")?;
+    let w: u32 = ws.parse().map_err(|_| "invalid raw-geom width")?;
+    let h: u32 = hs.parse().map_err(|_| "invalid raw-geom height")?;
+    if w == 0 || h == 0 {
+        return Err("raw-geom dimensions must be positive".into());
+    }
+    let mode = match mode_s.to_ascii_lowercase().as_str() {
+        "rgb16" | "rgb16le" => Raw16Mode::Rgb16Le,
+        "rgb16be" => Raw16Mode::Rgb16Be,
+        "bayer16" | "bayer16le" => Raw16Mode::Bayer16Le,
+        "bayer16be" => Raw16Mode::Bayer16Be,
+        "gray16" | "gray16le" => Raw16Mode::Gray16Le,
+        "gray16be" => Raw16Mode::Gray16Be,
+        other => return Err(format!("unknown raw-geom mode '{other}'")),
+    };
+    Ok((w, h, mode))
+}
+
+pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>), String> {
+    let mut raw_geom = None;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for inspect")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if positional.len() != 1 {
+        return Err("usage: tarl inspect <file> [--raw-geom WxH:MODE]".into());
+    }
+    Ok((positional.remove(0), raw_geom))
+}
+
 pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOpts, String> {
     let mut positional = Vec::new();
+    let mut raw_geom = None;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             "--page-size" => cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
             "--memory-limit" => cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?,
             "--disk-headroom" => cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
+            "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
             "--disk-swap" => cfg.disk_swap = true,
             "--no-dedup" => cfg.dedup = false,
             "--gpu" => cfg.use_gpu = Some(true),
@@ -50,7 +93,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         return Err("usage: tarl create <archive.tarl> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom })
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
