@@ -45,12 +45,13 @@ Each data block starts with a 20-byte header followed by payload bytes:
 | 0 | 4 | `block_raw_len` | Uncompressed payload length in bytes |
 | 4 | 4 | `block_comp_len` | Stored payload length in bytes |
 | 8 | 8 | `block_xxh64` | XXH64 checksum of the stored payload |
-| 16 | 1 | `transform_id` | Pre-transform identifier (`0=NONE`, `3=ONTOLOGY_COLUMNAR`, etc.) |
-| 17 | 1 | `algo_id` | Backend codec (`0=store`, `1=zstd`) |
+| 16 | 1 | `transform_id` | Pre-transform identifier (`0=NONE`, `3=ONTOLOGY_COLUMNAR`, `7=TENSOR_AUTO`) |
+| 17 | 1 | `algo_id` | Backend codec (`0=store`, `1=zstd`, `2=multiplane`) |
 | 18 | 2 | `flags` | Reserved block flags (must be zero) |
 | 20 | N | `payload` | Raw or compressed bytes (`N == block_comp_len`) |
 
 When `algo_id == 0` (`store`), the block is stored uncompressed with zero bloat.
+When `transform_id == 7` (`TENSOR_AUTO`) and `algo_id == 2` (`multiplane`), the payload is a self-describing multi-plane envelope (`[ver=1, dtype_id, plane_count, flags, n_units:u32, tail_len:u32]` followed by per-plane `[codec, raw_len, comp_len]` table, plane payloads, and verbatim tail).
 When `transform_id != 0` and `algo_id == 1` (`zstd`), the payload starts with a 4-byte little-endian `stage_len` before the compressed frame.
 Multiple `BlockRecord` entries in the central index may reference the same `(offset, comp_len, block_xxh64)` for zero-byte **block deduplication** across files and pages without changing the TARL v1 binary layout.
 Readers can decode independent blocks in parallel or skip directly to a target block.
@@ -67,6 +68,7 @@ Each block may apply one reversible, deterministic pre-transform identified by a
 | `4` | `IMG_GREEN_2D_ZIGZAG` | Raw RGB images (green-pivot + 2D gradient + ZigZag) | Validated (`-3.9%` vs Zstd) |
 | `5` | `VID_TEMPORAL_DELTA` | Raw YUV/RGB video (I-frame 2D + P-frame temporal delta) | Validated (`-22.6%` vs LZ4) |
 | `6` | `BCJ_EXEC` | Executable binaries (ARM64 / x86_64 call-offset filter) | Planned |
+| `7` | `TENSOR_AUTO` | Self-describing tensors (`GGUF v2/v3`, `Safetensors`, `.npy`) with `ALGO_MULTIPLANE = 2` | Shipped (`v0.4.0`) |
 
 Encoding pipeline invariants:
 1. **Magic-byte detection** classifies each input file (raw image, raw video, structured log, prose, executable, pre-compressed media).
