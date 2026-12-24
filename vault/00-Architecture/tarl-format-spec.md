@@ -50,6 +50,26 @@ Each data block starts with a 16-byte header followed by payload bytes:
 When `block_comp_len == block_raw_len`, the block is stored uncompressed regardless of `algo_id`.
 Readers can decode independent blocks in parallel or skip directly to a target block.
 
+### Per-Block Transform Pipeline (Content-Type Router + Zero-Regret MDL)
+Each block may apply one reversible, deterministic pre-transform identified by a `transform_id` (stored in entry flags or extended block flags; default `0`):
+
+| `transform_id` | Name | Target Content | Status |
+|---|---|---|---|
+| `0` | `NONE` | Generic fallback / `STORE` bypass | Default |
+| `1` | `PT_TRIGRAM_126` | Portuguese prose paired with fast LZ (MDL-gated) | Validated (`-7.9%` vs LZ4) |
+| `2` | `ONTOLOGY_TEXT` | Packed bit-plane linguistic transform | Research deferred |
+| `3` | `ONTOLOGY_COLUMNAR` | NDJSON / CSV / structured logs (schema + delta + byte planes) | Validated (`4.8x–7.5x` smaller) |
+| `4` | `IMG_GREEN_2D_ZIGZAG` | Raw RGB images (green-pivot + 2D gradient + ZigZag) | Validated (`-3.9%` vs Zstd) |
+| `5` | `VID_TEMPORAL_DELTA` | Raw YUV/RGB video (I-frame 2D + P-frame temporal delta) | Validated (`-22.6%` vs LZ4) |
+| `6` | `BCJ_EXEC` | Executable binaries (ARM64 / x86_64 call-offset filter) | Planned |
+
+Encoding pipeline invariants:
+1. **Magic-byte detection** classifies each input file (raw image, raw video, structured log, prose, executable, pre-compressed media).
+2. **Entropy probe** measures Shannon entropy on the first 4 KiB; inputs above `7.75 bits/byte` (MP4, JPEG, PNG, ZIP, XZ) bypass compression with `STORE`.
+3. **Zero-Regret MDL gate** compares encoded size (`transform + backend + metadata`) against raw input; if no reduction occurs, the writer emits `STORE` (`transform_id = 0`, `block_comp_len == block_raw_len`).
+
+Evidence and Parabok campaign measurements live in `vault/00-Architecture/tarl-compression-research.md`.
+
 ## Section 3 — Central Index Table
 The writer appends the central index after the final data block.
 It consists of `entry_count` fixed-size entry records followed by a packed UTF-8 path string pool.
