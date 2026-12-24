@@ -9,7 +9,7 @@ Follow UKAR governance before editing any file in this workspace:
 - Rust Cargo workspace (`crates/tipiti-core`, `crates/tipiti-hw`, `crates/tipiti-cli`).
 - Brand origin: **Tipiti** (*tepytí*, Old Tupi woven Amazonian press).
 - The pure Assembly v0.1 spike is preserved on Git tag `archive/asm-v0.1`.
-- Use zero-external-crate core; link system `libzstd` and optional OS GPU backends (`Metal` on macOS).
+- Avoid dependency bloat: keep the core lean and minimal (currently std + system `libzstd` + optional `Metal`); any external crate must be justified by clear architectural/performance value and discussed with the user before adding.
 - Keep `crates/tipiti-core` free of OS/GPU assumptions; dispatch hardware only through `tipiti-hw` auto-probe.
 - Preserve read compatibility with legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`) and POSIX `ustar` archives.
 - Always enforce path-traversal rejection, Zero-Regret MDL, and `CRC32C`/`XXH64` integrity verification.
