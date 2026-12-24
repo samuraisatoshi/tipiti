@@ -1,0 +1,56 @@
+<p align="center">
+  <img src="docs/assets/tipiti-banner.svg" alt="Tipiti — Motor de Compressão Lossless Consciente de Conteúdo" width="760" />
+</p>
+
+# Tipiti
+
+[English](README.md) · [Português](README.pt-BR.md)
+
+> **Origem do nome:** *tipiti* (*tepytí* em **Tupi Antigo**, língua indígena clássica do Brasil da família Tupi-Guarani, ancestral do *Nheengatu* amazônico) é a prensa cilíndrica trançada usada no Amazonas e no Pará para espremer o excesso líquido preservando a essência intacta — celebrada no artesanato tradicional e na *Dança do Tipiti*.
+
+O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, consciência de hardware e **disco virtual somente leitura**, escrito em Rust puro (`std` + `libzstd` do sistema + aceleração opcional via Metal 4 no Apple Silicon).
+
+## Principais Recursos
+
+- **Auto-Codec de Tensores de IA (`GGUF v2/v3`, `Safetensors`, `.npy`)**: sem hardcoding por nome de modelo; detecta blobs sem extensão, separa expoentes/mantissas/sinais/escalas e desvia planos de alta entropia (`> 7,85 bpb`) direto para `STORE`.
+- **Mídia RAW 16-bit (`RGB48`, `Bayer RGGB`, `Gray16`)**: `YCoCg-R` / `Haar-G` em `i32` + preditor híbrido 4-tap/MED + MDL por plano entre `k`-split Escape-255 (`zstd`) e `Tile64` Golomb-Rice.
+- **Logs de Nuvem (`LOG_TEMPLATE_COL`)**: extração de templates com promoção de zero-padding por coluna (`\x01P`), `i128` DoD ZigZag varint e 4 planos de octetos IPv4.
+- **NDJSON Estruturado (`ONTOLOGY_COLUMNAR`)**: codificação colunar por esquema alinhada por linha.
+- **Disco Virtual Somente Leitura (`tipiti mount`)**: VFS em Rust puro com cache LRU limitado e servidor ONC-RPC / MOUNT v3 + NFSv3 em loopback (`127.0.0.1`). Sem extração para disco e sem extensões de kernel.
+- **Arquivos Gigantes & Hardware**: paginação em RAM limitada, deduplicação 128-bit com `--disk-swap`, guarda `--disk-headroom`, limite anti-zip-bomb `--max-output`, paralelismo CPU e Metal 4 zero-copy (`56,05 GB/s` no Apple M5).
+- **Retrocompatibilidade**: grava `tipiti v1` (`TPTI\x00\x01` / `ITPT`), lê arquivos legados `.tarl` v1 (`TARL\x00\x01` / `LRAT`) e lista arquivos POSIX `ustar`.
+
+## Benchmarks Medidos (Apple M5, 10 cores — 100% SHA-256 OK)
+
+Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, **melhor**). Detalhes completos em [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.0.0`** | Vantagem sobre `zstd -3` |
+|---|---:|---:|---:|---|
+| Logs `cloud_logs.log` (40k linhas, `auto/log`) | `4,64 MB` | `639,2 KB` (`86,21%`) | **`53,1 KB` (`98,85%`)** | **`12,04×` menor** (`47,8×` bloco único) |
+| NDJSON `telemetry.ndjson` (`zstd/col`) | `257,5 KB` | `40,2 KB` (`84,40%`) | **`8,1 KB` (`96,85%`)** | **`4,95×` menor** |
+| Foto Kodak `kodim23_rgb16.ppm` (auto `P6`, MDL) | `2,36 MB` | `1,01 MB` (`57,37%`) | **`1,01 MB` (`57,35%`)** | Bate **`PNG16`** (`1,20 MB`) e **`FFV1 L3`** (`1,41 MB`) |
+| Cinema RGB48 `cinema_rgb16.raw` (`auto/r16`) | `4,72 MB` | `4,55 MB` (`3,52%`) | **`1,95 MB` (`58,74%`)** | **`2,34×` menor**, bate **`FFV1 L3`** (`2,01 MB`) |
+| Sensor Bayer 14-bit `sensor_bayer14.raw` (`auto/r16`) | `6,29 MB` | `5,33 MB` (`15,25%`) | **`2,74 MB` (`56,46%`)** | **`1,95×` menor** |
+| Safetensors `BF16` (256 MiB, `auto/tns`) | `256,0 MiB` | `195,1 MiB` (`23,77%`) | **`175,8 MiB` (`31,34%`)** | **`-19,4 MiB` menor** (+32% economia) |
+| GGUF `glm-ocr` (`BF16`+`F16`+`F32`, `auto/tns`) | `2,07 GiB` | `1,60 GiB` (`22,51%`) | **`1,56 GiB` (`24,70%`)** | **`-46,4 MiB` menor** |
+| GGUF `embeddinggemma-300M-Q8_0.gguf` (`auto/tns`) | `318,1 MiB` | `298,7 MiB` (`6,09%`) | **`294,2 MiB` (`7,51%`)** | **`-4,5 MiB` menor** (+ `mount` ao vivo OK) |
+| GGUF `gpt-oss-20b-MXFP4.gguf` (`auto/tns`) | `11,28 GiB` | `10,68 GiB` (`5,33%`) | **`10,20 GiB` (`9,57%`)** | **`-489,4 MiB` menor** (+80% economia) |
+
+## Compilação e Uso
+
+```sh
+cargo build --release
+cargo test --workspace
+
+./target/release/tipiti inspect model.gguf
+./target/release/tipiti create arquivo.tipiti caminho/ [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16]
+./target/release/tipiti list arquivo.tipiti
+./target/release/tipiti verify arquivo.tipiti
+./target/release/tipiti extract arquivo.tipiti -C saida/
+./target/release/tipiti mount arquivo.tipiti /tmp/meu-disco [--cache-size 64M] [--serve-only]
+./target/release/tipiti probe
+```
+
+## Licença
+
+BSD 3-Clause — veja [LICENSE](LICENSE).

@@ -1,0 +1,173 @@
+// CLI flag parsing for tipiti inspect, create, extract, and verify commands.
+use std::path::PathBuf;
+use tipiti_core::{Raw16Mode, ResourceConfig, parse_size};
+
+pub type RawGeom = (u32, u32, Raw16Mode);
+
+pub struct CreateOpts {
+    pub archive: PathBuf,
+    pub inputs: Vec<PathBuf>,
+    pub cfg: ResourceConfig,
+    pub raw_geom: Option<RawGeom>,
+}
+
+pub struct ExtractOpts {
+    pub archive: PathBuf,
+    pub dest: PathBuf,
+    pub wanted: Vec<String>,
+    pub max_output: u64,
+    pub disk_headroom: u64,
+}
+
+pub struct VerifyOpts {
+    pub archive: PathBuf,
+    pub page_size: usize,
+}
+
+pub struct MountOpts {
+    pub archive: PathBuf,
+    pub mountpoint: Option<PathBuf>,
+    pub cache_bytes: usize,
+    pub port: u16,
+    pub serve_only: bool,
+}
+
+fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
+    *i += 1;
+    args.get(*i)
+        .map(|s| s.as_str())
+        .ok_or_else(|| format!("{flag} requires a value"))
+}
+
+pub fn parse_raw_geom(spec: &str) -> Result<RawGeom, String> {
+    let (dims, mode_s) = spec.split_once(':').ok_or("raw-geom must be WxH:MODE")?;
+    let (ws, hs) = dims.split_once('x').or_else(|| dims.split_once('X')).ok_or("raw-geom dims must be WxH")?;
+    let w: u32 = ws.parse().map_err(|_| "invalid raw-geom width")?;
+    let h: u32 = hs.parse().map_err(|_| "invalid raw-geom height")?;
+    if w == 0 || h == 0 {
+        return Err("raw-geom dimensions must be positive".into());
+    }
+    let mode = match mode_s.to_ascii_lowercase().as_str() {
+        "rgb16" | "rgb16le" => Raw16Mode::Rgb16Le,
+        "rgb16be" => Raw16Mode::Rgb16Be,
+        "bayer16" | "bayer16le" => Raw16Mode::Bayer16Le,
+        "bayer16be" => Raw16Mode::Bayer16Be,
+        "gray16" | "gray16le" => Raw16Mode::Gray16Le,
+        "gray16be" => Raw16Mode::Gray16Be,
+        other => return Err(format!("unknown raw-geom mode '{other}'")),
+    };
+    Ok((w, h, mode))
+}
+
+pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>), String> {
+    let mut raw_geom = None;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for inspect")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if positional.len() != 1 {
+        return Err("usage: tipiti inspect <file> [--raw-geom WxH:MODE]".into());
+    }
+    Ok((positional.remove(0), raw_geom))
+}
+
+pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOpts, String> {
+    let mut positional = Vec::new();
+    let mut raw_geom = None;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--page-size" => cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
+            "--memory-limit" => cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?,
+            "--disk-headroom" => cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
+            "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
+            "--disk-swap" => cfg.disk_swap = true,
+            "--no-dedup" => cfg.dedup = false,
+            "--gpu" => cfg.use_gpu = Some(true),
+            "--no-gpu" => cfg.use_gpu = Some(false),
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for create")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    cfg.validate()?;
+    if positional.len() < 2 {
+        return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
+    }
+    let archive = positional.remove(0);
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom })
+}
+
+pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
+    let mut dest = PathBuf::from(".");
+    let mut max_output = cfg.max_output;
+    let mut disk_headroom = cfg.disk_headroom;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-C" => dest = PathBuf::from(next_val(args, &mut i, "-C")?),
+            "--max-output" => max_output = parse_size(next_val(args, &mut i, "--max-output")?)?,
+            "--disk-headroom" => disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for extract")),
+            p => positional.push(p.to_string()),
+        }
+        i += 1;
+    }
+    if positional.is_empty() {
+        return Err("usage: tipiti extract <archive.tipiti> [-C dir] [--max-output SIZE] [entry...]".into());
+    }
+    let archive = PathBuf::from(positional.remove(0));
+    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom })
+}
+
+pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts, String> {
+    let mut page_size = cfg.page_size;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--page-size" => page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for verify")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if positional.len() != 1 {
+        return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
+    }
+    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024) })
+}
+
+pub fn parse_mount(args: &[String]) -> Result<MountOpts, String> {
+    let mut cache_bytes = 64 * 1024 * 1024usize;
+    let mut port = 0u16;
+    let mut serve_only = false;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--cache-size" => cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize,
+            "--port" => port = next_val(args, &mut i, "--port")?.parse().map_err(|_| "invalid --port")?,
+            "--serve-only" => serve_only = true,
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for mount")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if positional.is_empty() || positional.len() > 2 {
+        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--port PORT]".into());
+    }
+    let archive = positional.remove(0);
+    let mountpoint = positional.pop();
+    if !serve_only && mountpoint.is_none() {
+        return Err("mountpoint is required unless --serve-only is set".into());
+    }
+    Ok(MountOpts { archive, mountpoint, cache_bytes: cache_bytes.max(1024 * 1024), port, serve_only })
+}

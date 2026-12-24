@@ -1,0 +1,59 @@
+<p align="center">
+  <img src="docs/assets/tipiti-banner.svg" alt="Tipiti — Content-Aware Lossless Compression Engine" width="760" />
+</p>
+
+# Tipiti
+
+[English](README.md) · [Português](README.pt-BR.md)
+
+> **Name origin:** *tipiti* (*tepytí* in **Old Tupi**, a classical Indigenous language of Brazil from the Tupi-Guarani family, ancestor of Amazonian *Nheengatu*) is the woven cylindrical press used across Amazonas and Pará to squeeze out excess liquid while preserving the core substance intact — celebrated in traditional craft and the folkloric *Dança do Tipiti*.
+
+**Tipiti** is a hardware-aware, random-access, lossless compression container and **read-only virtual disk** written in pure Rust (`std` + system `libzstd` + optional Apple Silicon Metal 4).
+It inspects file headers automatically, dispatches each domain to a reversible specialized codec, bypasses incompressible planes directly to `STORE`, and enforces **Zero-Regret MDL**.
+
+## Core Capabilities
+
+- **AI Tensor Auto-Codec (`GGUF v2/v3`, `Safetensors`, `.npy`)**: Zero model-name hardcoding; detects extensionless blobs, splits exponents/mantissas/signs/scales (`BF16`, `F16`, `F32`, `Q8_0`, `MXFP4`, `Q4_0`, `Q4_1`, `Q4_K`, `Q5_K`, `Q6_K`), and bypasses high-entropy planes (`> 7.85 bpb`) to `STORE`.
+- **Pro 16-bit RAW Media (`RGB48`, `Bayer RGGB`, `Gray16`)**: Signed `i32` reversible `YCoCg-R` / `Haar-G` lifting, hybrid 4-tap smooth / edge-MED prediction, and per-plane MDL between `k`-split Escape-255 + `zstd` and `Tile64` adaptive Golomb-Rice.
+- **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
+- **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
+- **Read-Only Virtual Disk (`tipiti mount`)**: Pure-Rust virtual filesystem with bounded LRU block cache and loopback-only ONC-RPC / MOUNT v3 + NFSv3 server (`127.0.0.1`). Mount and read compressed models, RAW media, and logs directly through OS tools with zero extraction and zero kernel extensions.
+- **Giant-File Safety & Hardware Dispatch**: RAM-tiered paged streaming, 128-bit cross-file deduplication with `--disk-swap`, `--disk-headroom` (`ENOSPC`) guard, `--max-output` anti-zip-bomb guard, multi-core CPU parallelism, and Metal 4 zero-copy dedup fingerprinting (`56.05 GB/s` on Apple M5).
+- **Backwards Compatibility**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives.
+
+## Benchmarks (Apple M5, 10 cores — 100% SHA-256 parity)
+
+Percentages show **Space Saved** (higher is better). Full methodology and provenance live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.0.0`** | Advantage vs `zstd -3` |
+|---|---:|---:|---:|---|
+| Cloud logs `cloud_logs.log` (40k lines, `auto/log`) | `4.64 MB` | `639.2 KB` (`86.21%`) | **`53.1 KB` (`98.85%`)** | **`12.04×` smaller** (`47.8×` single-block) |
+| Structured NDJSON `telemetry.ndjson` (`zstd/col`) | `257.5 KB` | `40.2 KB` (`84.40%`) | **`8.1 KB` (`96.85%`)** | **`4.95×` smaller** |
+| Kodak photo `kodim23_rgb16.ppm` (auto `P6`, MDL) | `2.36 MB` | `1.01 MB` (`57.37%`) | **`1.01 MB` (`57.35%`)** | Beats **`PNG16`** (`1.20 MB`) & **`FFV1 L3`** (`1.41 MB`) |
+| Cinema RGB48 `cinema_rgb16.raw` (`auto/r16`) | `4.72 MB` | `4.55 MB` (`3.52%`) | **`1.95 MB` (`58.74%`)** | **`2.34×` smaller**, beats **`FFV1 L3`** (`2.01 MB`) |
+| Sensor Bayer 14-bit `sensor_bayer14.raw` (`auto/r16`) | `6.29 MB` | `5.33 MB` (`15.25%`) | **`2.74 MB` (`56.46%`)** | **`1.95×` smaller** |
+| Safetensors `BF16` (256 MiB, `auto/tns`) | `256.0 MiB` | `195.1 MiB` (`23.77%`) | **`175.8 MiB` (`31.34%`)** | **`-19.4 MiB` smaller** (+32% saved) |
+| GGUF `glm-ocr` (`BF16`+`F16`+`F32`, `auto/tns`) | `2.07 GiB` | `1.60 GiB` (`22.51%`) | **`1.56 GiB` (`24.70%`)** | **`-46.4 MiB` smaller** |
+| GGUF `embeddinggemma-300M-Q8_0.gguf` (`auto/tns`) | `318.1 MiB` | `298.7 MiB` (`6.09%`) | **`294.2 MiB` (`7.51%`)** | **`-4.5 MiB` smaller** (+ live `mount` OK) |
+| GGUF `gpt-oss-20b-MXFP4.gguf` (`auto/tns`) | `11.28 GiB` | `10.68 GiB` (`5.33%`) | **`10.20 GiB` (`9.57%`)** | **`-489.4 MiB` smaller** (+80% saved) |
+
+## Build, Test, and Usage
+
+Requires Rust stable (`edition = "2024"`) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).
+
+```sh
+cargo build --release     # builds target/release/tipiti
+cargo test --workspace    # runs full unit and integration suite
+
+./target/release/tipiti inspect model.gguf
+./target/release/tipiti create archive.tipiti path/to/files [--disk-swap] [--raw-geom WxH:rgb16|bayer16|gray16]
+./target/release/tipiti list archive.tipiti
+./target/release/tipiti verify archive.tipiti
+./target/release/tipiti extract archive.tipiti -C out/ [entry...]
+./target/release/tipiti mount archive.tipiti /tmp/my-mnt [--cache-size 64M] [--serve-only]
+./target/release/tipiti probe
+```
+
+## License
+
+BSD 3-Clause — see [LICENSE](LICENSE).
