@@ -179,6 +179,20 @@ pub fn probe() -> ProbeReport {
 unsafe extern "C" {
     fn tipiti_hw_total_ram_bytes() -> u64;
     fn tipiti_hw_free_disk_bytes(path: *const std::ffi::c_char, out_bytes: *mut u64) -> i32;
+    fn tipiti_hw_install_stop_handler();
+    fn tipiti_hw_stop_requested() -> i32;
+}
+
+pub fn install_stop_handler() {
+    #[cfg(unix)]
+    unsafe { tipiti_hw_install_stop_handler(); }
+}
+
+pub fn stop_requested() -> bool {
+    #[cfg(unix)]
+    { unsafe { tipiti_hw_stop_requested() != 0 } }
+    #[cfg(not(unix))]
+    { false }
 }
 
 /// Returns total physical RAM in bytes (fallback 4 GiB if unavailable).

@@ -1,5 +1,6 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 mod args;
+mod mount_cmd;
 mod tensor_stream;
 
 use std::collections::{HashMap, HashSet};
@@ -29,6 +30,7 @@ fn usage() -> &'static str {
        list <archive>                         List entries (Tipiti v1, legacy .tarl, ustar)\n\
        extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
        verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
+       mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
      Resource & Safety Flags:\n\
@@ -526,6 +528,7 @@ fn main() -> ExitCode {
         "list" => cmd_list(&raw[1..]),
         "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]),
+        "mount" => mount_cmd::cmd_mount(&raw[1..]),
         "probe" => cmd_probe(),
         other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };

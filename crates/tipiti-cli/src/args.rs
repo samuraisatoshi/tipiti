@@ -24,6 +24,14 @@ pub struct VerifyOpts {
     pub page_size: usize,
 }
 
+pub struct MountOpts {
+    pub archive: PathBuf,
+    pub mountpoint: Option<PathBuf>,
+    pub cache_bytes: usize,
+    pub port: u16,
+    pub serve_only: bool,
+}
+
 fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
     *i += 1;
     args.get(*i)
@@ -135,4 +143,31 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
         return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
     }
     Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024) })
+}
+
+pub fn parse_mount(args: &[String]) -> Result<MountOpts, String> {
+    let mut cache_bytes = 64 * 1024 * 1024usize;
+    let mut port = 0u16;
+    let mut serve_only = false;
+    let mut positional = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--cache-size" => cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize,
+            "--port" => port = next_val(args, &mut i, "--port")?.parse().map_err(|_| "invalid --port")?,
+            "--serve-only" => serve_only = true,
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for mount")),
+            p => positional.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if positional.is_empty() || positional.len() > 2 {
+        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--port PORT]".into());
+    }
+    let archive = positional.remove(0);
+    let mountpoint = positional.pop();
+    if !serve_only && mountpoint.is_none() {
+        return Err("mountpoint is required unless --serve-only is set".into());
+    }
+    Ok(MountOpts { archive, mountpoint, cache_bytes: cache_bytes.max(1024 * 1024), port, serve_only })
 }

@@ -4,12 +4,14 @@ pub mod columnar;
 pub mod dedup;
 pub mod format;
 pub mod log_template;
+pub mod nfs3;
 pub mod raw16_codec;
 pub mod resources;
 pub mod router;
 pub mod tensor_codec;
 pub mod tensor_parse;
 mod tensor_safetensors;
+pub mod vfs;
 pub mod zstd_ffi;
 
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
