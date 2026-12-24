@@ -19,7 +19,7 @@ use tipiti_core::{
     classify, format_size, is_ustar_archive, validate_entry_path,
 };
 
-const VERSION: &str = "tipiti 0.5.0 (rust, tipiti-v1 tensors + cloud-logs + raw16 + dedup + metal4)";
+const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + raw16 + mount + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
@@ -100,7 +100,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, is_eof: bool) -> (Vec<Vec<u8>>, u
     (blocks, pos)
 }
 
-fn flush_page_blocks(
+#[allow(clippy::too_many_arguments)] fn flush_page_blocks(
     writer: &mut ArchiveWriter,
     dedup: &mut DedupStore,
     kind: ContentKind,

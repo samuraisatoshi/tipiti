@@ -256,13 +256,13 @@ fn unpack_streams(payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     let c_end = sc.checked_mul(4).and_then(|n| r_end.checked_add(n)).ok_or("table overflow")?;
     if payload.len() < c_end { return Err("truncated stream table".into()); }
     let (flags, mut off, mut streams) = (&payload[4..f_end], c_end, Vec::with_capacity(sc));
-    for i in 0..sc {
+    for (i, &flag) in flags.iter().enumerate() {
         let (rl, cl) = (read_u32(payload, f_end + i * 4) as usize, read_u32(payload, r_end + i * 4) as usize);
         let end = off.checked_add(cl).ok_or("stream offset overflow")?;
         if end > payload.len() { return Err("truncated stream payload".into()); }
         let chunk = &payload[off..end];
         off = end;
-        streams.push(match flags[i] {
+        streams.push(match flag {
             0 if cl == rl => chunk.to_vec(),
             0 => return Err("raw stream length mismatch".into()),
             1 => crate::zstd_ffi::decompress(chunk, rl)?,
@@ -351,7 +351,7 @@ pub fn decode_logs(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, S
                     out.extend_from_slice(d);
                 }
                 (TPart::Slot(SlotKind::Ipv4), SlotCol::Ipv4(p)) => {
-                    for oct in 0..4 { if oct > 0 { out.push(b'.'); } out.extend_from_slice(fmt_u64(u64::from(p[oct][r]), &mut buf)); }
+                    for (oct, plane) in p.iter().enumerate() { if oct > 0 { out.push(b'.'); } out.extend_from_slice(fmt_u64(u64::from(plane[r]), &mut buf)); }
                 }
                 _ => return Err("slot kind mismatch".into()),
             }

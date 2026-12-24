@@ -79,7 +79,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
         unmount_nfs(mnt);
     }
     stop.store(true, Ordering::Relaxed);
-    let _ = server_thread.join().map_err(|_| "nfs3 server thread panicked")??;
+    server_thread.join().map_err(|_| "nfs3 server thread panicked")??;
     println!("unmounted cleanly");
     Ok(())
 }
