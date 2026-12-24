@@ -7,6 +7,8 @@ pub const ENTROPY_STORE_THRESHOLD: f32 = 7.75;
 pub enum ContentKind {
     PreCompressed,
     StructuredNdjson,
+    CloudLog,
+    Raw16Image,
     RawImage,
     TextOrCode,
     Binary,
@@ -62,6 +64,9 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
         return ContentKind::PreCompressed;
     }
+    if crate::raw16_codec::parse_pnm16_header(data).is_some() {
+        return ContentKind::Raw16Image;
+    }
     if data.starts_with(b"P6") {
         return ContentKind::RawImage;
     }
@@ -69,6 +74,9 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
         return ContentKind::StructuredNdjson;
     }
     if !sample.is_empty() && sample.iter().all(|&b| b == b'\n' || b == b'\r' || b == b'\t' || b >= 0x20) {
+        if crate::log_template::looks_like_cloud_log(sample) {
+            return ContentKind::CloudLog;
+        }
         return ContentKind::TextOrCode;
     }
     ContentKind::Binary
