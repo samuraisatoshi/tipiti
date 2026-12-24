@@ -1,8 +1,28 @@
-// Compiles the native Objective-C Metal 4 probe shim on macOS only.
+// Compiles native OS probes (Unix) and the Metal 4 probe shim (macOS only).
 fn main() {
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR missing");
+
+    #[cfg(unix)]
+    {
+        let obj = format!("{out_dir}/sys_os.o");
+        let lib = format!("{out_dir}/libtarl_sys_os.a");
+        let status = std::process::Command::new("cc")
+            .args(["-O2", "-c", "native/sys_os.c", "-o", &obj])
+            .status()
+            .expect("failed to run cc for sys_os.c");
+        assert!(status.success(), "cc failed on native/sys_os.c");
+        let ar = std::process::Command::new("ar")
+            .args(["rcs", &lib, &obj])
+            .status()
+            .expect("failed to run ar for libtarl_sys_os.a");
+        assert!(ar.success(), "ar failed on libtarl_sys_os.a");
+        println!("cargo:rustc-link-search=native={out_dir}");
+        println!("cargo:rustc-link-lib=static=tarl_sys_os");
+        println!("cargo:rerun-if-changed=native/sys_os.c");
+    }
+
     #[cfg(target_os = "macos")]
     {
-        let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR missing");
         let obj = format!("{out_dir}/metal_probe.o");
         let lib = format!("{out_dir}/libtarl_metal_probe.a");
         let status = std::process::Command::new("clang")
@@ -10,11 +30,11 @@ fn main() {
             .status()
             .expect("failed to run clang for metal_probe.m");
         assert!(status.success(), "clang failed on native/metal_probe.m");
-        let ar_status = std::process::Command::new("ar")
+        let ar = std::process::Command::new("ar")
             .args(["rcs", &lib, &obj])
             .status()
             .expect("failed to run ar for libtarl_metal_probe.a");
-        assert!(ar_status.success(), "ar failed on libtarl_metal_probe.a");
+        assert!(ar.success(), "ar failed on libtarl_metal_probe.a");
         println!("cargo:rustc-link-search=native={out_dir}");
         println!("cargo:rustc-link-lib=static=tarl_metal_probe");
         println!("cargo:rustc-link-lib=framework=Metal");

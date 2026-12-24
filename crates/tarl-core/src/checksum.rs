@@ -113,6 +113,118 @@ pub fn xxh64(data: &[u8], seed: u64) -> u64 {
     h
 }
 
+/// Incremental XXH64 hasher matching one-shot `xxh64` across arbitrary chunk splits.
+pub struct Xxh64Hasher {
+    seed: u64,
+    v1: u64,
+    v2: u64,
+    v3: u64,
+    v4: u64,
+    total_len: u64,
+    mem: [u8; 32],
+    memsize: usize,
+}
+
+impl Xxh64Hasher {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            v1: seed.wrapping_add(XXH64_P1).wrapping_add(XXH64_P2),
+            v2: seed.wrapping_add(XXH64_P2),
+            v3: seed,
+            v4: seed.wrapping_sub(XXH64_P1),
+            total_len: 0,
+            mem: [0u8; 32],
+            memsize: 0,
+        }
+    }
+
+    pub fn update(&mut self, data: &[u8]) {
+        if data.is_empty() {
+            return;
+        }
+        self.total_len = self.total_len.wrapping_add(data.len() as u64);
+        let mut i = 0usize;
+
+        if self.memsize + data.len() < 32 {
+            self.mem[self.memsize..self.memsize + data.len()].copy_from_slice(data);
+            self.memsize += data.len();
+            return;
+        }
+
+        if self.memsize > 0 {
+            let fill = 32 - self.memsize;
+            self.mem[self.memsize..32].copy_from_slice(&data[..fill]);
+            self.v1 = xxh64_round(self.v1, read_u64_le(&self.mem, 0));
+            self.v2 = xxh64_round(self.v2, read_u64_le(&self.mem, 8));
+            self.v3 = xxh64_round(self.v3, read_u64_le(&self.mem, 16));
+            self.v4 = xxh64_round(self.v4, read_u64_le(&self.mem, 24));
+            i += fill;
+            self.memsize = 0;
+        }
+
+        while i + 32 <= data.len() {
+            self.v1 = xxh64_round(self.v1, read_u64_le(data, i));
+            self.v2 = xxh64_round(self.v2, read_u64_le(data, i + 8));
+            self.v3 = xxh64_round(self.v3, read_u64_le(data, i + 16));
+            self.v4 = xxh64_round(self.v4, read_u64_le(data, i + 24));
+            i += 32;
+        }
+
+        if i < data.len() {
+            let rem = data.len() - i;
+            self.mem[..rem].copy_from_slice(&data[i..]);
+            self.memsize = rem;
+        }
+    }
+
+    pub fn finish(&self) -> u64 {
+        let mut h = if self.total_len >= 32 {
+            let mut acc = self
+                .v1
+                .rotate_left(1)
+                .wrapping_add(self.v2.rotate_left(7))
+                .wrapping_add(self.v3.rotate_left(12))
+                .wrapping_add(self.v4.rotate_left(18));
+            acc = xxh64_merge_round(acc, self.v1);
+            acc = xxh64_merge_round(acc, self.v2);
+            acc = xxh64_merge_round(acc, self.v3);
+            acc = xxh64_merge_round(acc, self.v4);
+            acc
+        } else {
+            self.seed.wrapping_add(XXH64_P5)
+        };
+
+        h = h.wrapping_add(self.total_len);
+        let tail = &self.mem[..self.memsize];
+        let mut i = 0usize;
+
+        while i + 8 <= tail.len() {
+            let k1 = xxh64_round(0, read_u64_le(tail, i));
+            h ^= k1;
+            h = h.rotate_left(27).wrapping_mul(XXH64_P1).wrapping_add(XXH64_P4);
+            i += 8;
+        }
+        if i + 4 <= tail.len() {
+            h ^= (read_u32_le(tail, i) as u64).wrapping_mul(XXH64_P1);
+            h = h.rotate_left(23).wrapping_mul(XXH64_P2).wrapping_add(XXH64_P3);
+            i += 4;
+        }
+        while i < tail.len() {
+            h ^= (tail[i] as u64).wrapping_mul(XXH64_P5);
+            h = h.rotate_left(11).wrapping_mul(XXH64_P1);
+            i += 1;
+        }
+
+        h ^= h >> 33;
+        h = h.wrapping_mul(XXH64_P2);
+        h ^= h >> 29;
+        h = h.wrapping_mul(XXH64_P3);
+        h ^= h >> 32;
+        h
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +239,21 @@ mod tests {
     fn test_xxh64_standard_vectors() {
         assert_eq!(xxh64(b"", 0), 0xEF46_DB37_51D8_E999);
         assert_eq!(xxh64(b"Nobody inspects the spammish repetition", 0), 0xFBCE_A83C_8A37_8BF1);
+    }
+
+    #[test]
+    fn test_xxh64_streaming_matches_oneshot() {
+        let data: Vec<u8> = (0..4096).map(|i| ((i * 37) ^ (i >> 3)) as u8).collect();
+        let chunk_sizes = [1usize, 3, 7, 17, 31, 32, 33, 100];
+        for len in [0usize, 1, 7, 15, 31, 32, 33, 64, 127, 513, 4096] {
+            let expected = xxh64(&data[..len], 0x1234_5678_9ABC_DEF0);
+            for &cs in &chunk_sizes {
+                let mut h = Xxh64Hasher::new(0x1234_5678_9ABC_DEF0);
+                for chunk in data[..len].chunks(cs) {
+                    h.update(chunk);
+                }
+                assert_eq!(h.finish(), expected, "mismatch for len={len}, chunk={cs}");
+            }
+        }
     }
 }
