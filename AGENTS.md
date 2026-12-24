@@ -3,7 +3,7 @@
 Follow UKAR governance before editing any file in this workspace:
 - `ukar://agents` — canonical governance, ASD-STE100 writing rules, and kanban lifecycle.
 - `ukar://ukar-mode` — task router mapping intent to playbooks and principles.
-- Always pass `workspace_id: "tarl"` on UKAR MCP calls (immutable workspace ID for Tipiti).
+- Always pass `workspace_id: "tipiti"` on UKAR MCP calls.
 
 ## Architecture Rules
 - Rust Cargo workspace (`crates/tipiti-core`, `crates/tipiti-hw`, `crates/tipiti-cli`).
