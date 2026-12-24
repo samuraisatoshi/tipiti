@@ -3,6 +3,7 @@ pub mod checksum;
 pub mod columnar;
 pub mod dedup;
 pub mod format;
+pub mod log_template;
 pub mod resources;
 pub mod router;
 pub mod tensor_codec;
