@@ -1,0 +1,13 @@
+[package]
+name = "tarl-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tarl"
+path = "src/main.rs"
+
+[dependencies]
+tarl-core = { path = "../tarl-core" }
+tarl-hw = { path = "../tarl-hw" }

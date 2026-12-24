@@ -1,0 +1,122 @@
+// Content-type classifier, 4 KiB Shannon entropy probe, ustar detector, and path sanitizer.
+use std::path::{Component, Path};
+
+pub const ENTROPY_STORE_THRESHOLD: f32 = 7.75;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentKind {
+    PreCompressed,
+    StructuredNdjson,
+    RawImage,
+    TextOrCode,
+    Binary,
+}
+
+pub fn shannon_entropy(sample: &[u8]) -> f32 {
+    if sample.is_empty() {
+        return 0.0;
+    }
+    let mut hist = [0u32; 256];
+    for &b in sample {
+        hist[b as usize] += 1;
+    }
+    let inv = 1.0f32 / sample.len() as f32;
+    let mut ent = 0.0f32;
+    for &c in &hist {
+        if c > 0 {
+            let p = c as f32 * inv;
+            ent -= p * p.log2();
+        }
+    }
+    ent
+}
+
+pub fn is_precompressed_magic(head: &[u8]) -> bool {
+    if head.len() >= 4 {
+        // PNG, ZIP, GZIP, ZSTD, XZ, LZ4, JPEG, WEBP/RIFF, MP4 ftyp
+        if head.starts_with(b"\x89PNG")
+            || head.starts_with(b"PK\x03\x04")
+            || head.starts_with(b"\xFD7zXZ")
+            || head.starts_with(b"\x28\xB5\x2F\xFD")
+            || head.starts_with(b"\x04\x22\x4D\x18")
+            || head.starts_with(b"RIFF")
+        {
+            return true;
+        }
+    }
+    if head.len() >= 3 && (head.starts_with(b"\xFF\xD8\xFF") || head.starts_with(b"\x1F\x8B\x08")) {
+        return true;
+    }
+    head.len() >= 12 && &head[4..8] == b"ftyp"
+}
+
+pub fn is_ustar_archive(head: &[u8]) -> bool {
+    head.len() >= 263 && (&head[257..263] == b"ustar\0" || &head[257..263] == b"ustar ")
+}
+
+pub fn classify(name: &str, data: &[u8]) -> ContentKind {
+    if is_precompressed_magic(data) {
+        return ContentKind::PreCompressed;
+    }
+    let sample = &data[..data.len().min(4096)];
+    if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
+        return ContentKind::PreCompressed;
+    }
+    if data.starts_with(b"P6") {
+        return ContentKind::RawImage;
+    }
+    if (name.ends_with(".ndjson") || name.ends_with(".jsonl")) && data.starts_with(b"{") {
+        return ContentKind::StructuredNdjson;
+    }
+    if !sample.is_empty() && sample.iter().all(|&b| b == b'\n' || b == b'\r' || b == b'\t' || b >= 0x20) {
+        return ContentKind::TextOrCode;
+    }
+    ContentKind::Binary
+}
+
+/// Validates archive entry paths to prevent path traversal and absolute writes.
+pub fn validate_entry_path(raw: &str) -> Result<(), String> {
+    if raw.is_empty() || raw.contains('\0') {
+        return Err("empty or NUL-containing archive path".into());
+    }
+    if raw.starts_with('/') || raw.starts_with('\\') {
+        return Err(format!("absolute path rejected: {raw}"));
+    }
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return Err(format!("drive-prefixed path rejected: {raw}"));
+    }
+    for comp in Path::new(raw).components() {
+        match comp {
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("unsafe path traversal rejected: {raw}"));
+            }
+            Component::CurDir | Component::Normal(_) => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_path_validation() {
+        assert!(validate_entry_path("dir/file.txt").is_ok());
+        assert!(validate_entry_path("../evil").is_err());
+        assert!(validate_entry_path("a/../../evil").is_err());
+        assert!(validate_entry_path("/etc/passwd").is_err());
+        assert!(validate_entry_path("C:\\Windows\\system32").is_err());
+        assert!(validate_entry_path("bad\0name").is_err());
+    }
+
+    #[test]
+    fn test_ustar_and_magic_detection() {
+        let mut tar_hdr = vec![0u8; 512];
+        tar_hdr[257..263].copy_from_slice(b"ustar\0");
+        assert!(is_ustar_archive(&tar_hdr));
+        assert!(is_precompressed_magic(b"\x89PNG\r\n\x1a\n"));
+        assert!(is_precompressed_magic(b"\x00\x00\x00\x18ftypisom"));
+    }
+}

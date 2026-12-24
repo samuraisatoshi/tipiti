@@ -39,15 +39,19 @@ A `.tarl` v1 archive contains four contiguous sections:
 | 24 | 40 | `reserved1` | Must be zero |
 
 ## Section 2 — Data Block Stream
-Each data block starts with a 16-byte header followed by payload bytes:
+Each data block starts with a 20-byte header followed by payload bytes:
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 4 | `block_raw_len` | Uncompressed payload length in bytes |
 | 4 | 4 | `block_comp_len` | Stored payload length in bytes |
 | 8 | 8 | `block_xxh64` | XXH64 checksum of the stored payload |
-| 16 | N | `payload` | Raw or compressed bytes (`N == block_comp_len`) |
+| 16 | 1 | `transform_id` | Pre-transform identifier (`0=NONE`, `3=ONTOLOGY_COLUMNAR`, etc.) |
+| 17 | 1 | `algo_id` | Backend codec (`0=store`, `1=zstd`) |
+| 18 | 2 | `flags` | Reserved block flags (must be zero) |
+| 20 | N | `payload` | Raw or compressed bytes (`N == block_comp_len`) |
 
-When `block_comp_len == block_raw_len`, the block is stored uncompressed regardless of `algo_id`.
+When `algo_id == 0` (`store`), the block is stored uncompressed with zero bloat.
+When `transform_id != 0` and `algo_id == 1` (`zstd`), the payload starts with a 4-byte little-endian `stage_len` before the compressed frame.
 Readers can decode independent blocks in parallel or skip directly to a target block.
 
 ### Per-Block Transform Pipeline (Content-Type Router + Zero-Regret MDL)
