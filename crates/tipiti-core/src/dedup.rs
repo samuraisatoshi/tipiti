@@ -87,7 +87,7 @@ impl DiskSwapTable {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let base_dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-        let path = base_dir.join(format!(".tarl-swap-{pid}-{nanos}.tmp"));
+        let path = base_dir.join(format!(".tipiti-swap-{pid}-{nanos}.tmp"));
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn test_disk_swap_grow_and_cleanup() {
-        let dir = std::env::temp_dir().join(format!("tarl-dedup-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tipiti-dedup-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let swap_path: PathBuf;

@@ -1,4 +1,4 @@
-// TARL CLI: streaming create (dedup + disk-swap), list, extract, verify, and probe.
+// Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 mod args;
 mod tensor_stream;
 
@@ -10,25 +10,25 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
-use tarl_core::format::{decode_block, encode_block_framed, EncodedBlock};
-use tarl_core::{
+use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
+use tipiti_core::{
     ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE,
     DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
     TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO, Xxh64Hasher,
     classify, format_size, is_ustar_archive, validate_entry_path,
 };
 
-const VERSION: &str = "tarl 0.5.0 (rust, tarl-v1 tensors + cloud-logs + raw16 + dedup + metal4)";
+const VERSION: &str = "tipiti 0.5.0 (rust, tipiti-v1 tensors + cloud-logs + raw16 + dedup + metal4)";
 
 fn usage() -> &'static str {
-    "Usage: tarl <command> [options]\n\
+    "Usage: tipiti <command> [options]\n\
      \n\
      Commands:\n\
-       create <archive.tarl> <path...>        Create an indexed TARL v1 archive (streaming)\n\
+       create <archive.tipiti> <path...>      Create an indexed Tipiti v1 archive (streaming)\n\
        inspect <file>                         Inspect container format, dtypes, and strategy\n\
-       list <archive>                         List entries (footer/index seek, ustar-aware)\n\
+       list <archive>                         List entries (Tipiti v1, legacy .tarl, ustar)\n\
        extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
-       verify <archive.tarl>                  Verify CRC32C and block XXH64 in paged batches\n\
+       verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
      Resource & Safety Flags:\n\
@@ -120,7 +120,7 @@ fn flush_page_blocks(
         for b in &blocks {
             flat.extend_from_slice(b);
         }
-        let _ = tarl_hw::gpu_dedup_prefilter(&flat);
+        let _ = tipiti_hw::gpu_dedup_prefilter(&flat);
     }
 
     // Resolve duplicates against global store and within this page batch.
@@ -164,10 +164,10 @@ fn flush_page_blocks(
     }
 
     let est_needed: u64 = unique_raws.iter().map(|b| b.len() as u64).sum();
-    tarl_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
+    tipiti_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
 
     let encoded: Vec<Result<EncodedBlock, String>> =
-        tarl_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, 3));
+        tipiti_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, 3));
     let mut enc_slots: Vec<Option<EncodedBlock>> = Vec::with_capacity(encoded.len());
     for r in encoded {
         enc_slots.push(Some(r?));
@@ -214,7 +214,7 @@ fn flush_page_blocks(
 }
 
 fn cmd_create(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tarl_hw::total_ram_bytes());
+    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_create(raw_args, base_cfg)?;
     let mut inputs = Vec::new();
     for p in &opts.inputs {
@@ -225,7 +225,7 @@ fn cmd_create(raw_args: &[String]) -> Result<(), String> {
     }
 
     // Fail fast before creating output file if free space is below headroom.
-    tarl_hw::check_disk_headroom(&opts.archive, 0, opts.cfg.disk_headroom)?;
+    tipiti_hw::check_disk_headroom(&opts.archive, 0, opts.cfg.disk_headroom)?;
 
     let mut dedup = if !opts.cfg.dedup {
         DedupStore::disabled()
@@ -248,7 +248,7 @@ fn run_create_streaming(
     inputs: Vec<(String, PathBuf)>,
     dedup: &mut DedupStore,
 ) -> Result<(), String> {
-    let cores = tarl_hw::available_cores();
+    let cores = tipiti_hw::available_cores();
     let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
     let mut writer = ArchiveWriter::create(&opts.archive)?;
     let mut total_raw = 0u64;
@@ -269,7 +269,7 @@ fn run_create_streaming(
         if let Some((fb, ch, (ft, fa))) = tensor_stream::try_stream_raw16(
             &full_path, opts.raw_geom, &mut writer, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
-        if let Some(layout) = tarl_core::tensor_parse::inspect_file(&full_path) {
+        if let Some(layout) = tipiti_core::tensor_parse::inspect_file(&full_path) {
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
                 &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
                 &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
@@ -355,7 +355,7 @@ fn algo_label(a: u8) -> &'static str {
 
 fn cmd_list(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
-        return Err("usage: tarl list <archive>".into());
+        return Err("usage: tipiti list <archive>".into());
     }
     let path = Path::new(&args[0]);
     let mut head = [0u8; 512];
@@ -403,7 +403,7 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 }
 
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tarl_hw::total_ram_bytes());
+    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_extract(raw_args, &base_cfg)?;
     let mut reader = ArchiveReader::open(&opts.archive)?;
     let targets: Vec<_> = reader
@@ -420,7 +420,7 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
     let mut remaining_budget = opts.max_output;
     for entry in targets {
         validate_entry_path(&entry.path)?;
-        tarl_hw::check_disk_headroom(&opts.dest, entry.raw_size.min(remaining_budget), opts.disk_headroom)?;
+        tipiti_hw::check_disk_headroom(&opts.dest, entry.raw_size.min(remaining_budget), opts.disk_headroom)?;
         let out_path = opts.dest.join(&entry.path);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("create_dir_all: {e}"))?;
@@ -445,10 +445,10 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tarl_hw::total_ram_bytes());
+    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_verify(raw_args, &base_cfg)?;
     let mut reader = ArchiveReader::open(&opts.archive)?;
-    let cores = tarl_hw::available_cores();
+    let cores = tipiti_hw::available_cores();
     let total_refs = reader.blocks.len();
 
     // Verify each unique physical block once, in RAM-bounded paged batches.
@@ -470,7 +470,7 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
             let jobs = std::mem::take(&mut batch);
             batch_bytes = 0;
             let results: Vec<Result<(), String>> =
-                tarl_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
+                tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
             for r in results {
                 r?;
             }
@@ -478,7 +478,7 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     }
     if !batch.is_empty() {
         let results: Vec<Result<(), String>> =
-            tarl_hw::parallel_map(batch, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
+            tipiti_hw::parallel_map(batch, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
         for r in results {
             r?;
         }
@@ -492,8 +492,8 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_probe() -> Result<(), String> {
-    let r = tarl_hw::probe();
-    let ram = tarl_hw::total_ram_bytes();
+    let r = tipiti_hw::probe();
+    let ram = tipiti_hw::total_ram_bytes();
     let cfg = ResourceConfig::from_ram(ram);
     println!("CPU cores:      {}", r.cpu_cores);
     println!("System RAM:     {} (auto page={}, headroom={})", format_size(ram), format_size(cfg.page_size as u64), format_size(cfg.disk_headroom));
@@ -527,10 +527,10 @@ fn main() -> ExitCode {
         "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]),
         "probe" => cmd_probe(),
-        other => Err(format!("unknown command '{other}'\nRun 'tarl --help' for usage.")),
+        other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => { eprintln!("tarl: {msg}"); ExitCode::from(1) }
+        Err(msg) => { eprintln!("tipiti: {msg}"); ExitCode::from(1) }
     }
 }

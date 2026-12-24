@@ -372,7 +372,7 @@ mod tests {
 
     fn tmp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
         let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let p = std::env::temp_dir().join(format!("tarl-tp-{name}-{ns}"));
+        let p = std::env::temp_dir().join(format!("tipiti-tp-{name}-{ns}"));
         std::fs::write(&p, bytes).unwrap();
         p
     }

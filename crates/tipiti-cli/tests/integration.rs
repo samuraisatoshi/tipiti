@@ -1,16 +1,16 @@
-// End-to-end integration tests for tarl v0.4.0 streaming, tensor auto-codec, dedup, and guards.
+// End-to-end integration tests for tipiti v0.5.0 streaming, tensor auto-codec, dedup, and guards.
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn tarl_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_tarl")
+fn tipiti_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_tipiti")
 }
 
 fn temp_dir(label: &str) -> PathBuf {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let d = std::env::temp_dir().join(format!("tarl-test-{label}-{nanos}"));
+    let d = std::env::temp_dir().join(format!("tipiti-test-{label}-{nanos}"));
     fs::create_dir_all(&d).unwrap();
     d
 }
@@ -29,21 +29,21 @@ fn make_incompressible_block(len: usize, seed: u64) -> Vec<u8> {
 
 #[test]
 fn test_version_help_and_usage_errors() {
-    let v = Command::new(tarl_bin()).arg("--version").output().unwrap();
+    let v = Command::new(tipiti_bin()).arg("--version").output().unwrap();
     assert!(v.status.success());
-    assert!(String::from_utf8_lossy(&v.stdout).contains("tarl 0.5.0"));
+    assert!(String::from_utf8_lossy(&v.stdout).contains("tipiti 0.5.0"));
 
-    let h = Command::new(tarl_bin()).arg("--help").output().unwrap();
+    let h = Command::new(tipiti_bin()).arg("--help").output().unwrap();
     assert!(h.status.success());
     let h_out = String::from_utf8_lossy(&h.stdout);
-    assert!(h_out.contains("Usage: tarl"));
+    assert!(h_out.contains("Usage: tipiti"));
     assert!(h_out.contains("--disk-swap"));
     assert!(h_out.contains("--max-output"));
 
-    let empty = Command::new(tarl_bin()).output().unwrap();
+    let empty = Command::new(tipiti_bin()).output().unwrap();
     assert_eq!(empty.status.code(), Some(2));
 
-    let bad = Command::new(tarl_bin()).arg("bogus").output().unwrap();
+    let bad = Command::new(tipiti_bin()).arg("bogus").output().unwrap();
     assert_eq!(bad.status.code(), Some(1));
 }
 
@@ -76,20 +76,20 @@ fn test_create_list_extract_verify_and_columnar_ndjson() {
     }
     fs::write(src.join("clip.mp4"), &mp4).unwrap();
 
-    let arch = root.join("bundle.tarl");
-    let cr = Command::new(tarl_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
+    let arch = root.join("bundle.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
     assert!(cr.status.success(), "create failed: {}", String::from_utf8_lossy(&cr.stderr));
 
-    let ls = Command::new(tarl_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
+    let ls = Command::new(tipiti_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
     assert!(ls.status.success());
     let ls_out = String::from_utf8_lossy(&ls.stdout);
     assert!(ls_out.contains("zstd/col"), "expected NDJSON columnar transform in:\n{ls_out}");
     assert!(ls_out.contains("store/raw"), "expected MP4 store bypass in:\n{ls_out}");
 
-    let vf = Command::new(tarl_bin()).args(["verify", arch.to_str().unwrap()]).output().unwrap();
+    let vf = Command::new(tipiti_bin()).args(["verify", arch.to_str().unwrap()]).output().unwrap();
     assert!(vf.status.success(), "verify failed: {}", String::from_utf8_lossy(&vf.stderr));
 
-    let ex = Command::new(tarl_bin())
+    let ex = Command::new(tipiti_bin())
         .args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap(), "telemetry.ndjson"])
         .output()
         .unwrap();
@@ -99,9 +99,9 @@ fn test_create_list_extract_verify_and_columnar_ndjson() {
 
     let mut raw_arch = fs::read(&arch).unwrap();
     raw_arch[84] ^= 0x01;
-    let corrupt = root.join("corrupt.tarl");
+    let corrupt = root.join("corrupt.tipiti");
     fs::write(&corrupt, &raw_arch).unwrap();
-    let vfc = Command::new(tarl_bin()).args(["verify", corrupt.to_str().unwrap()]).output().unwrap();
+    let vfc = Command::new(tipiti_bin()).args(["verify", corrupt.to_str().unwrap()]).output().unwrap();
     assert!(!vfc.status.success(), "verify must reject corrupted block");
 
     let _ = fs::remove_dir_all(&root);
@@ -120,8 +120,8 @@ fn test_paged_streaming_and_cross_file_dedup() {
         fs::write(src.join(name), &payload).unwrap();
     }
 
-    let arch_dedup = root.join("dedup.tarl");
-    let cr = Command::new(tarl_bin())
+    let arch_dedup = root.join("dedup.tipiti");
+    let cr = Command::new(tipiti_bin())
         .args(["create", arch_dedup.to_str().unwrap(), src.to_str().unwrap(), "--page-size", "1M", "--memory-limit", "16M"])
         .output()
         .unwrap();
@@ -129,8 +129,8 @@ fn test_paged_streaming_and_cross_file_dedup() {
     let sz_dedup = fs::metadata(&arch_dedup).unwrap().len();
     assert!(sz_dedup < (payload.len() as u64) + 64 * 1024, "expected dedup archive near 1 copy, got {sz_dedup}");
 
-    let arch_nodedup = root.join("nodedup.tarl");
-    let cr2 = Command::new(tarl_bin())
+    let arch_nodedup = root.join("nodedup.tipiti");
+    let cr2 = Command::new(tipiti_bin())
         .args(["create", arch_nodedup.to_str().unwrap(), src.to_str().unwrap(), "--page-size", "1M", "--no-dedup"])
         .output()
         .unwrap();
@@ -138,13 +138,13 @@ fn test_paged_streaming_and_cross_file_dedup() {
     let sz_nodedup = fs::metadata(&arch_nodedup).unwrap().len();
     assert!(sz_dedup * 2 < sz_nodedup, "dedup ({sz_dedup}) must be < 50% of no-dedup ({sz_nodedup})");
 
-    let vf = Command::new(tarl_bin())
+    let vf = Command::new(tipiti_bin())
         .args(["verify", arch_dedup.to_str().unwrap(), "--page-size", "1M"])
         .output()
         .unwrap();
     assert!(vf.status.success(), "verify failed: {}", String::from_utf8_lossy(&vf.stderr));
 
-    let ex = Command::new(tarl_bin())
+    let ex = Command::new(tipiti_bin())
         .args(["extract", arch_dedup.to_str().unwrap(), "-C", out.to_str().unwrap()])
         .output()
         .unwrap();
@@ -167,8 +167,8 @@ fn test_disk_swap_cross_page_dedup_and_cleanup() {
     fs::write(src.join("x.bin"), &payload).unwrap();
     fs::write(src.join("y.bin"), &payload).unwrap();
 
-    let arch = root.join("swap.tarl");
-    let cr = Command::new(tarl_bin())
+    let arch = root.join("swap.tipiti");
+    let cr = Command::new(tipiti_bin())
         .args(["create", arch.to_str().unwrap(), src.to_str().unwrap(), "--page-size", "1M", "--memory-limit", "16M", "--disk-swap"])
         .output()
         .unwrap();
@@ -177,15 +177,15 @@ fn test_disk_swap_cross_page_dedup_and_cleanup() {
     assert!(stdout.contains("swap=true"), "expected swap=true in: {stdout}");
     assert!(fs::metadata(&arch).unwrap().len() < (payload.len() as u64) + 64 * 1024);
 
-    // Confirm zero leftover .tarl-swap-*.tmp files.
+    // Confirm zero leftover .tipiti-swap-*.tmp files.
     let leftovers: Vec<_> = fs::read_dir(&root)
         .unwrap()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().contains(".tarl-swap-"))
+        .filter(|e| e.file_name().to_string_lossy().contains(".tipiti-swap-"))
         .collect();
     assert!(leftovers.is_empty(), "leftover swap files found: {leftovers:?}");
 
-    let ex = Command::new(tarl_bin())
+    let ex = Command::new(tipiti_bin())
         .args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap()])
         .output()
         .unwrap();
@@ -203,11 +203,11 @@ fn test_max_output_zip_bomb_guard() {
     let out = root.join("out");
     fs::write(&src, vec![0u8; 200 * 1024]).unwrap();
 
-    let arch = root.join("bomb.tarl");
-    let cr = Command::new(tarl_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
+    let arch = root.join("bomb.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
     assert!(cr.status.success());
 
-    let ex = Command::new(tarl_bin())
+    let ex = Command::new(tipiti_bin())
         .args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap(), "--max-output", "64K"])
         .output()
         .unwrap();
@@ -223,9 +223,9 @@ fn test_disk_headroom_guard() {
     let root = temp_dir("headroom");
     let src = root.join("tiny.txt");
     fs::write(&src, b"hello headroom guard\n").unwrap();
-    let arch = root.join("blocked.tarl");
+    let arch = root.join("blocked.tipiti");
 
-    let cr = Command::new(tarl_bin())
+    let cr = Command::new(tipiti_bin())
         .args(["create", arch.to_str().unwrap(), src.to_str().unwrap(), "--disk-headroom", "999T"])
         .output()
         .unwrap();
@@ -256,17 +256,17 @@ fn test_streaming_ndjson_columnar_across_pages() {
     assert!(ndjson.len() > 1_500_000);
     fs::write(&src, &ndjson).unwrap();
 
-    let arch = root.join("big.tarl");
-    let cr = Command::new(tarl_bin())
+    let arch = root.join("big.tipiti");
+    let cr = Command::new(tipiti_bin())
         .args(["create", arch.to_str().unwrap(), src.to_str().unwrap(), "--page-size", "1M"])
         .output()
         .unwrap();
     assert!(cr.status.success(), "create failed: {}", String::from_utf8_lossy(&cr.stderr));
 
-    let ls = Command::new(tarl_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
+    let ls = Command::new(tipiti_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
     assert!(String::from_utf8_lossy(&ls.stdout).contains("zstd/col"), "multi-page NDJSON must retain zstd/col");
 
-    let ex = Command::new(tarl_bin())
+    let ex = Command::new(tipiti_bin())
         .args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap()])
         .output()
         .unwrap();
@@ -286,7 +286,7 @@ fn test_ustar_auto_detection() {
     let tar_path = root.join("legacy.tar");
     fs::write(&tar_path, &tar_data).unwrap();
 
-    let ls = Command::new(tarl_bin()).args(["list", tar_path.to_str().unwrap()]).output().unwrap();
+    let ls = Command::new(tipiti_bin()).args(["list", tar_path.to_str().unwrap()]).output().unwrap();
     assert!(ls.status.success());
     let out = String::from_utf8_lossy(&ls.stdout);
     assert!(out.contains("detected POSIX ustar"));
@@ -387,28 +387,28 @@ fn test_universal_tensor_inspect_create_verify_extract() {
     let npy_path = src.join("weights.npy");
     fs::write(&npy_path, &npy).unwrap();
 
-    let ig = Command::new(tarl_bin()).args(["inspect", gguf_path.to_str().unwrap()]).output().unwrap();
+    let ig = Command::new(tipiti_bin()).args(["inspect", gguf_path.to_str().unwrap()]).output().unwrap();
     assert!(ig.status.success());
     let ig_out = String::from_utf8_lossy(&ig.stdout);
     assert!(ig_out.contains("GGUF v3") && ig_out.contains("MXFP4") && ig_out.contains("Q8_0") && ig_out.contains("UNKNOWN"));
 
-    let ist = Command::new(tarl_bin()).args(["inspect", st_path.to_str().unwrap()]).output().unwrap();
+    let ist = Command::new(tipiti_bin()).args(["inspect", st_path.to_str().unwrap()]).output().unwrap();
     assert!(ist.status.success());
     let ist_out = String::from_utf8_lossy(&ist.stdout);
     assert!(ist_out.contains("Safetensors") && ist_out.contains("BF16") && ist_out.contains("U32"));
 
-    let arch = root.join("models.tarl");
-    let cr = Command::new(tarl_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
+    let arch = root.join("models.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
     assert!(cr.status.success(), "create failed: {}", String::from_utf8_lossy(&cr.stderr));
 
-    let ls = Command::new(tarl_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
+    let ls = Command::new(tipiti_bin()).args(["list", arch.to_str().unwrap()]).output().unwrap();
     let ls_out = String::from_utf8_lossy(&ls.stdout);
     assert!(ls_out.contains("auto/tns"), "expected auto/tns in:\n{ls_out}");
 
-    let vf = Command::new(tarl_bin()).args(["verify", arch.to_str().unwrap()]).output().unwrap();
+    let vf = Command::new(tipiti_bin()).args(["verify", arch.to_str().unwrap()]).output().unwrap();
     assert!(vf.status.success(), "verify failed: {}", String::from_utf8_lossy(&vf.stderr));
 
-    let ex = Command::new(tarl_bin()).args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    let ex = Command::new(tipiti_bin()).args(["extract", arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
     assert!(ex.status.success(), "extract failed: {}", String::from_utf8_lossy(&ex.stderr));
     assert_eq!(fs::read(out.join("model.gguf")).unwrap(), gguf);
     assert_eq!(fs::read(out.join("sha256-safetensorsblob")).unwrap(), st);
@@ -432,22 +432,22 @@ fn test_cloud_logs_and_raw16_auto_routing_and_corruption() {
     }
     let log_path = root.join("server.log");
     fs::write(&log_path, &logs).unwrap();
-    let log_arch = root.join("logs.tarl");
-    let cr = Command::new(tarl_bin()).args(["create", log_arch.to_str().unwrap(), log_path.to_str().unwrap()]).output().unwrap();
+    let log_arch = root.join("logs.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", log_arch.to_str().unwrap(), log_path.to_str().unwrap()]).output().unwrap();
     assert!(cr.status.success(), "log create failed: {}", String::from_utf8_lossy(&cr.stderr));
-    let ls = Command::new(tarl_bin()).args(["list", log_arch.to_str().unwrap()]).output().unwrap();
+    let ls = Command::new(tipiti_bin()).args(["list", log_arch.to_str().unwrap()]).output().unwrap();
     assert!(String::from_utf8_lossy(&ls.stdout).contains("auto/log"), "expected auto/log in: {}", String::from_utf8_lossy(&ls.stdout));
     assert!(fs::metadata(&log_arch).unwrap().len() * 5 < logs.len() as u64, "expected >5x log compression");
-    let ex = Command::new(tarl_bin()).args(["extract", log_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    let ex = Command::new(tipiti_bin()).args(["extract", log_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
     assert!(ex.status.success());
     assert_eq!(fs::read_to_string(out.join("server.log")).unwrap(), logs);
 
     // Corruption check on auto/log archive.
     let mut raw_log_arch = fs::read(&log_arch).unwrap();
     raw_log_arch[90] ^= 0x01;
-    let bad_log = root.join("bad_log.tarl");
+    let bad_log = root.join("bad_log.tipiti");
     fs::write(&bad_log, &raw_log_arch).unwrap();
-    assert!(!Command::new(tarl_bin()).args(["verify", bad_log.to_str().unwrap()]).output().unwrap().status.success());
+    assert!(!Command::new(tipiti_bin()).args(["verify", bad_log.to_str().unwrap()]).output().unwrap().status.success());
 
     // 2. Auto-detected 16-bit P6 PPM (auto/r16).
     let (w, h) = (64usize, 64usize);
@@ -464,12 +464,12 @@ fn test_cloud_logs_and_raw16_auto_routing_and_corruption() {
     }
     let ppm_path = root.join("frame.ppm");
     fs::write(&ppm_path, &ppm).unwrap();
-    let ppm_arch = root.join("ppm.tarl");
-    let crp = Command::new(tarl_bin()).args(["create", ppm_arch.to_str().unwrap(), ppm_path.to_str().unwrap()]).output().unwrap();
+    let ppm_arch = root.join("ppm.tipiti");
+    let crp = Command::new(tipiti_bin()).args(["create", ppm_arch.to_str().unwrap(), ppm_path.to_str().unwrap()]).output().unwrap();
     assert!(crp.status.success(), "ppm create failed: {}", String::from_utf8_lossy(&crp.stderr));
-    let lsp = Command::new(tarl_bin()).args(["list", ppm_arch.to_str().unwrap()]).output().unwrap();
+    let lsp = Command::new(tipiti_bin()).args(["list", ppm_arch.to_str().unwrap()]).output().unwrap();
     assert!(String::from_utf8_lossy(&lsp.stdout).contains("auto/r16"), "expected auto/r16 in: {}", String::from_utf8_lossy(&lsp.stdout));
-    let exp = Command::new(tarl_bin()).args(["extract", ppm_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    let exp = Command::new(tipiti_bin()).args(["extract", ppm_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
     assert!(exp.status.success());
     assert_eq!(fs::read(out.join("frame.ppm")).unwrap(), ppm);
 
@@ -483,23 +483,47 @@ fn test_cloud_logs_and_raw16_auto_routing_and_corruption() {
     }
     let bay_path = root.join("sensor.raw");
     fs::write(&bay_path, &bayer).unwrap();
-    let bay_arch = root.join("bay.tarl");
-    let crb = Command::new(tarl_bin())
+    let bay_arch = root.join("bay.tipiti");
+    let crb = Command::new(tipiti_bin())
         .args(["create", bay_arch.to_str().unwrap(), bay_path.to_str().unwrap(), "--raw-geom", "64x64:bayer16"])
         .output()
         .unwrap();
     assert!(crb.status.success(), "bayer create failed: {}", String::from_utf8_lossy(&crb.stderr));
-    let lsb = Command::new(tarl_bin()).args(["list", bay_arch.to_str().unwrap()]).output().unwrap();
+    let lsb = Command::new(tipiti_bin()).args(["list", bay_arch.to_str().unwrap()]).output().unwrap();
     assert!(String::from_utf8_lossy(&lsb.stdout).contains("auto/r16"));
-    let exb = Command::new(tarl_bin()).args(["extract", bay_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
+    let exb = Command::new(tipiti_bin()).args(["extract", bay_arch.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap();
     assert!(exb.status.success());
     assert_eq!(fs::read(out.join("sensor.raw")).unwrap(), bayer);
 
     let mut raw_bay_arch = fs::read(&bay_arch).unwrap();
     raw_bay_arch[90] ^= 0x01;
-    let bad_bay = root.join("bad_bay.tarl");
+    let bad_bay = root.join("bad_bay.tipiti");
     fs::write(&bad_bay, &raw_bay_arch).unwrap();
-    assert!(!Command::new(tarl_bin()).args(["verify", bad_bay.to_str().unwrap()]).output().unwrap().status.success());
+    assert!(!Command::new(tipiti_bin()).args(["verify", bad_bay.to_str().unwrap()]).output().unwrap().status.success());
 
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_legacy_tarl_v1_read_compatibility() {
+    let root = temp_dir("legacy_tarl");
+    let src = root.join("hello.txt");
+    let payload = b"Legacy TARL v1 archive readable by Tipiti v0.5.0.\n";
+    fs::write(&src, payload).unwrap();
+    let modern = root.join("modern.tipiti");
+    assert!(Command::new(tipiti_bin()).args(["create", modern.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap().status.success());
+    let mut bytes = fs::read(&modern).unwrap();
+    bytes[0..6].copy_from_slice(b"TARL\x00\x01");
+    let hcrc = tipiti_core::crc32c(&bytes[0..20]);
+    bytes[20..24].copy_from_slice(&hcrc.to_le_bytes());
+    let n = bytes.len();
+    bytes[n - 4..n].copy_from_slice(b"LRAT");
+    let legacy = root.join("legacy.tarl");
+    fs::write(&legacy, &bytes).unwrap();
+    assert!(Command::new(tipiti_bin()).args(["list", legacy.to_str().unwrap()]).output().unwrap().status.success());
+    assert!(Command::new(tipiti_bin()).args(["verify", legacy.to_str().unwrap()]).output().unwrap().status.success());
+    let out = root.join("out");
+    assert!(Command::new(tipiti_bin()).args(["extract", legacy.to_str().unwrap(), "-C", out.to_str().unwrap()]).output().unwrap().status.success());
+    assert_eq!(fs::read(out.join("hello.txt")).unwrap(), payload);
     let _ = fs::remove_dir_all(&root);
 }

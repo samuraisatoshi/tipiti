@@ -1,6 +1,6 @@
-// CLI flag parsing for tarl create, extract, and verify commands.
+// CLI flag parsing for tipiti inspect, create, extract, and verify commands.
 use std::path::PathBuf;
-use tarl_core::{Raw16Mode, ResourceConfig, parse_size};
+use tipiti_core::{Raw16Mode, ResourceConfig, parse_size};
 
 pub type RawGeom = (u32, u32, Raw16Mode);
 
@@ -64,7 +64,7 @@ pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>), Stri
         i += 1;
     }
     if positional.len() != 1 {
-        return Err("usage: tarl inspect <file> [--raw-geom WxH:MODE]".into());
+        return Err("usage: tipiti inspect <file> [--raw-geom WxH:MODE]".into());
     }
     Ok((positional.remove(0), raw_geom))
 }
@@ -90,7 +90,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     }
     cfg.validate()?;
     if positional.len() < 2 {
-        return Err("usage: tarl create <archive.tarl> <path...> [options]".into());
+        return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
     Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom })
@@ -113,7 +113,7 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
         i += 1;
     }
     if positional.is_empty() {
-        return Err("usage: tarl extract <archive.tarl> [-C dir] [--max-output SIZE] [entry...]".into());
+        return Err("usage: tipiti extract <archive.tipiti> [-C dir] [--max-output SIZE] [entry...]".into());
     }
     let archive = PathBuf::from(positional.remove(0));
     Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom })
@@ -132,7 +132,7 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
         i += 1;
     }
     if positional.len() != 1 {
-        return Err("usage: tarl verify <archive.tarl> [--page-size SIZE]".into());
+        return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
     }
     Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024) })
 }

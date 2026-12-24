@@ -6,7 +6,7 @@
 #include <sys/sysctl.h>
 #include <sys/statvfs.h>
 
-uint64_t tarl_hw_total_ram_bytes(void) {
+uint64_t tipiti_hw_total_ram_bytes(void) {
     uint64_t mem = 0;
     size_t len = sizeof(mem);
     if (sysctlbyname("hw.memsize", &mem, &len, NULL, 0) == 0) {
@@ -15,7 +15,7 @@ uint64_t tarl_hw_total_ram_bytes(void) {
     return 0;
 }
 
-int tarl_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
+int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
     struct statvfs st;
     if (!path || !out_bytes) return -1;
     if (statvfs(path, &st) != 0) return -2;
@@ -27,7 +27,7 @@ int tarl_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
 #include <unistd.h>
 #include <sys/statvfs.h>
 
-uint64_t tarl_hw_total_ram_bytes(void) {
+uint64_t tipiti_hw_total_ram_bytes(void) {
     long pages = sysconf(_SC_PHYS_PAGES);
     long psize = sysconf(_SC_PAGE_SIZE);
     if (pages > 0 && psize > 0) {
@@ -36,7 +36,7 @@ uint64_t tarl_hw_total_ram_bytes(void) {
     return 0;
 }
 
-int tarl_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
+int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
     struct statvfs st;
     if (!path || !out_bytes) return -1;
     if (statvfs(path, &st) != 0) return -2;

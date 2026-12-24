@@ -3,17 +3,17 @@
 version = 4
 
 [[package]]
-name = "tarl-cli"
+name = "tipiti-cli"
 version = "0.5.0"
 dependencies = [
- "tarl-core",
- "tarl-hw",
+ "tipiti-core",
+ "tipiti-hw",
 ]
 
 [[package]]
-name = "tarl-core"
+name = "tipiti-core"
 version = "0.5.0"
 
 [[package]]
-name = "tarl-hw"
+name = "tipiti-hw"
 version = "0.5.0"

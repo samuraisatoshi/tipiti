@@ -21,7 +21,7 @@ static const char *kDedupMSL =
     "    out_h[gid] = h;\n"
     "}\n";
 
-int tarl_hw_metal_probe(char *name_buf, size_t name_cap, uint32_t *unified_mem,
+int tipiti_hw_metal_probe(char *name_buf, size_t name_cap, uint32_t *unified_mem,
                         const uint32_t *in_ptr, size_t in_len, uint32_t *out_ptr,
                         uint32_t nchunks, double *gpu_ms_out) {
     @autoreleasepool {

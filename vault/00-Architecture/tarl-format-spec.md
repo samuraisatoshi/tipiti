@@ -5,9 +5,11 @@ tags:
     - tarl-v1
     - ustar
     - pax
-title: TARL v1 Binary Format Specification
+title: Tipiti v1 Binary Format Specification (with Legacy TARL v1 Read Compatibility)
 ---
-# TARL v1 Binary Format Specification
+# Tipiti v1 Binary Format Specification
+
+`Tipiti` (formerly `TARL`) emits the `TPTI\x00\x01` / `ITPT` magic pair and continues to read legacy `TARL\x00\x01` / `LRAT` archives seamlessly.
 
 ## Design Goals
 TARL v1 evolves POSIX tar with four properties:
@@ -29,7 +31,7 @@ A `.tarl` v1 archive contains four contiguous sections:
 ## Section 1 — File Header (64 bytes)
 | Offset | Size | Field | Description |
 |---|---|---|---|
-| 0 | 6 | `magic` | ASCII `TARL\0\1` (`54 41 52 4C 00 01`) |
+| 0 | 6 | `magic` | ASCII `TPTI\0\1` (legacy read-compat: `TARL\0\1`) |
 | 6 | 2 | `flags` | Feature bitmask (bit 0: signed, bit 1: solid) |
 | 8 | 1 | `block_size_log2` | Uncompressed block size is `2^N` bytes (default 20 = 1 MiB) |
 | 9 | 1 | `algo_id` | `0` = store, `1` = lz4-fast, `2` = lz-hc |
@@ -101,7 +103,7 @@ Each entry record stores:
 | 20 | 4 | `index_crc32c` | CRC32C over Section 3 |
 | 24 | 2 | `version` | Format version (`1`) |
 | 26 | 2 | `flags` | Footer flags |
-| 28 | 4 | `magic` | ASCII `LRAT` (`4C 52 41 54`) |
+| 28 | 4 | `magic` | ASCII `ITPT` (legacy read-compat: `LRAT`) |
 
 Readers seek to `file_size - 32`, verify `LRAT`, read Section 3, and verify `index_crc32c`.
 `list` and single-entry `extract` never scan unrelated data blocks.

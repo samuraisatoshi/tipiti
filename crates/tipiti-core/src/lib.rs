@@ -1,4 +1,4 @@
-// TARL v1 domain core: framing, checksums, routing, tensor codecs, dedup, resources, and libzstd.
+// Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
 pub mod checksum;
 pub mod columnar;
 pub mod dedup;

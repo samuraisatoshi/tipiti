@@ -1,4 +1,4 @@
-// TARL v1 indexed binary container: 64B header, 20B block frames, index, 32B footer.
+// Tipiti v1 indexed binary container (reads legacy TARL v1 too).
 use crate::checksum::{Xxh64Hasher, crc32c, xxh64};
 use crate::columnar;
 use crate::dedup::DedupRef;
@@ -13,8 +13,10 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const HEADER_MAGIC: &[u8; 6] = b"TARL\x00\x01";
-pub const FOOTER_MAGIC: &[u8; 4] = b"LRAT";
+pub const HEADER_MAGIC: &[u8; 6] = b"TPTI\x00\x01";
+pub const LEGACY_HEADER_MAGIC: &[u8; 6] = b"TARL\x00\x01";
+pub const FOOTER_MAGIC: &[u8; 4] = b"ITPT";
+pub const LEGACY_FOOTER_MAGIC: &[u8; 4] = b"LRAT";
 pub const HEADER_SIZE: usize = 64;
 pub const BLOCK_HDR_SIZE: usize = 20;
 pub const FOOTER_SIZE: usize = 32;
@@ -384,33 +386,36 @@ pub struct ArchiveReader {
 }
 
 impl ArchiveReader {
-    /// Opens a TARL v1 archive reading only header, footer, and central index.
+    /// Opens a Tipiti v1 (or legacy TARL v1) archive reading only header, footer, and index.
     pub fn open(path: &Path) -> Result<Self, String> {
         let mut file = File::open(path).map_err(|e| format!("open archive: {e}"))?;
         let total = file.metadata().map_err(|e| format!("stat archive: {e}"))?.len();
         if total < (HEADER_SIZE + FOOTER_SIZE) as u64 {
-            return Err("archive too small for TARL v1".into());
+            return Err("archive too small for Tipiti v1".into());
         }
 
         let mut hdr = [0u8; HEADER_SIZE];
         file.read_exact(&mut hdr).map_err(|e| format!("read header: {e}"))?;
-        if &hdr[0..6] != HEADER_MAGIC {
-            return Err("invalid TARL v1 header magic".into());
+        let h_ok = &hdr[0..6] == HEADER_MAGIC || &hdr[0..6] == LEGACY_HEADER_MAGIC;
+        if !h_ok {
+            return Err("invalid Tipiti v1 header magic".into());
         }
         let expected_hcrc = u32::from_le_bytes(hdr[20..24].try_into().unwrap());
         if crc32c(&hdr[0..20]) != expected_hcrc {
-            return Err("TARL v1 header CRC32C mismatch".into());
+            return Err("Tipiti v1 header CRC32C mismatch".into());
         }
 
         file.seek(SeekFrom::End(-(FOOTER_SIZE as i64))).map_err(|e| format!("seek footer: {e}"))?;
         let mut ftr = [0u8; FOOTER_SIZE];
         file.read_exact(&mut ftr).map_err(|e| format!("read footer: {e}"))?;
-        if &ftr[28..32] != FOOTER_MAGIC {
-            return Err("invalid TARL v1 footer magic".into());
+        let is_new = &hdr[0..6] == HEADER_MAGIC && &ftr[28..32] == FOOTER_MAGIC;
+        let is_leg = &hdr[0..6] == LEGACY_HEADER_MAGIC && &ftr[28..32] == LEGACY_FOOTER_MAGIC;
+        if !is_new && !is_leg {
+            return Err("invalid Tipiti v1 footer magic".into());
         }
         let version = u16::from_le_bytes(ftr[24..26].try_into().unwrap());
         if version != FORMAT_VERSION {
-            return Err(format!("unsupported TARL format version {version}"));
+            return Err(format!("unsupported Tipiti format version {version}"));
         }
         let index_offset = u64::from_le_bytes(ftr[0..8].try_into().unwrap());
         let index_size = u64::from_le_bytes(ftr[8..16].try_into().unwrap());
@@ -423,7 +428,7 @@ impl ArchiveReader {
         let mut idx = vec![0u8; index_size as usize];
         file.read_exact(&mut idx).map_err(|e| format!("read index: {e}"))?;
         if crc32c(&idx) != expected_icrc {
-            return Err("TARL v1 index CRC32C mismatch".into());
+            return Err("Tipiti v1 index CRC32C mismatch".into());
         }
 
         let mut p = 0usize;
