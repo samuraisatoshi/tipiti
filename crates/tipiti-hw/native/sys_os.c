@@ -44,3 +44,15 @@ int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
     return 0;
 }
 #endif
+
+#if defined(__APPLE__) || defined(__linux__)
+#include <signal.h>
+static volatile sig_atomic_t g_tipiti_stop = 0;
+static void tipiti_on_sig(int sig) { (void)sig; g_tipiti_stop = 1; }
+void tipiti_hw_install_stop_handler(void) {
+    g_tipiti_stop = 0;
+    signal(SIGINT, tipiti_on_sig);
+    signal(SIGTERM, tipiti_on_sig);
+}
+int tipiti_hw_stop_requested(void) { return (int)g_tipiti_stop; }
+#endif
