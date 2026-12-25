@@ -2,6 +2,18 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.3.0] — 2026-12-25
+
+### Added
+- **Binary Homology Codec (`BIN_HOMOLOGY` / `auto/bin`):** Zero-dependency Rust port of the `v4zip`-inspired 4-stream columnar byte homology ontology (`tokens | snp_gaps | snp_muts | literals` with `burst`/`iso` `delta/XOR` mutation streams, adaptive `ByteModel` range-coded SNP gaps, and 4-byte phase-split literals MDL) paired with reversible ARM64 `B`/`BL`/`ADRP` BCJ (`bin_bcj.rs`, `bin_homology.rs`, `bin_stream.rs`, `range_coder.rs`).
+  - **Slice-aware Fat Mach-O support:** Detects `Mach-O arm64`, `Fat Mach-O`, `ELF aarch64`, `PE/COFF`, static archives (`.rlib`/`.a`), and TrueType/OpenType fonts (`.ttf`/`.ttc`/`.otf`). Applies ARM64 BCJ strictly to `CPU_TYPE_ARM64` slices (never touching `x86_64` slices).
+  - **16 MiB streaming windows & Zero-Regret MDL:** Preserves cross-function and cross-slice homology across executables, `.dylib`, `.rlib`, and fonts; races `zstd -3`, `H1` (`ARM64 BCJ + zstd -3`), `H2` (homology), and `H3` (`ARM64 BCJ + homology`) with fast two-point entropy bailout.
+  - **Real 24-binary suite (`108.79 MB`, 100% SHA-256 parity):** **`38.76 MB`** vs **`43.09 MB`** `zstd -3` (**`-4.33 MB` / `-10.06%`**) and **`44.55 MB`** `Tipiti v1.2.0` (**`-5.79 MB` / `-13.00%`**).
+
+### Fixed
+- **Executable/font `auto/str` false positive:** `block_codec.rs` now bypasses fixed-stride `struct_codec` on recognized executable, static-archive, and font headers (fixing `libx265.dylib`: `2.12 MB` in `v1.2.0` → **`1.16 MB`** in `v1.3.0`, **`-960.3 KB`**).
+- **Fat Mach-O window fragmentation:** 16 MiB streaming windows eliminate `1 MiB` cross-slice fragmentation (`sqlite3_fat`: `3.64 MB` → **`2.12 MB`**, **`-1.52 MB`**; `ssh_fat`: `712.4 KB` → **`428.5 KB`**).
+
 ## [1.2.0] — 2026-12-25
 
 ### Added
