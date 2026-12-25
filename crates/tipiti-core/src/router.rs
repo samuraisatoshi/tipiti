@@ -11,6 +11,7 @@ pub enum ContentKind {
     Raw16Image,
     RawImage,
     RawVideoAvi,
+    RawVideoMedia,
     PcmAudio,
     TextOrCode,
     Binary,
@@ -59,21 +60,29 @@ pub fn is_ustar_archive(head: &[u8]) -> bool {
 }
 
 pub fn classify(name: &str, data: &[u8]) -> ContentKind {
+    if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
+        return ContentKind::RawVideoAvi;
+    }
+    if crate::video_demux::parse_video_header_prefix(data).is_some() {
+        return ContentKind::RawVideoMedia;
+    }
     if is_precompressed_magic(data) {
         return ContentKind::PreCompressed;
     }
-    if crate::pcm_codec::parse_wav_pcm_header(data).is_some() {
+    if crate::pcm_codec::parse_wav_pcm_header(data).is_some()
+        || crate::audio_demux::parse_audio_header_prefix(data).is_some()
+    {
         return ContentKind::PcmAudio;
     }
-    if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
-        return ContentKind::RawVideoAvi;
+    if crate::raw16_codec::parse_pnm16_header(data).is_some() {
+        return ContentKind::Raw16Image;
+    }
+    if crate::image_demux::parse_image_header_prefix(name, data).is_some() {
+        return ContentKind::RawImage;
     }
     let sample = &data[..data.len().min(4096)];
     if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
         return ContentKind::PreCompressed;
-    }
-    if crate::raw16_codec::parse_pnm16_header(data).is_some() {
-        return ContentKind::Raw16Image;
     }
     if data.starts_with(b"P6") {
         return ContentKind::RawImage;

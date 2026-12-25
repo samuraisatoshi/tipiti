@@ -1,8 +1,9 @@
 // Tipiti v1 indexed binary container (reads legacy TARL v1 too).
 pub use crate::block_codec::{
-    EncodedBlock, decode_block, encode_avi_gop_block_framed, encode_bin_block_framed,
-    encode_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
-    encode_tensor_block_framed,
+    EncodedBlock, decode_block, encode_audio_media_block_framed, encode_avi_gop_block_framed,
+    encode_bin_block_framed, encode_block_framed, encode_image_media_block_framed,
+    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
+    encode_video_media_gop_framed,
 };
 use crate::checksum::{Xxh64Hasher, crc32c};
 use crate::dedup::DedupRef;
@@ -25,6 +26,7 @@ pub const DEFAULT_BLOCK_SIZE: usize = 1024 * 1024;
 pub const ALGO_STORE: u8 = 0;
 pub const ALGO_ZSTD: u8 = 1;
 pub const ALGO_MULTIPLANE: u8 = 2;
+pub const ALGO_LOSSY: u8 = 3;
 
 pub const TRANSFORM_NONE: u8 = 0;
 pub const TRANSFORM_ONTOLOGY_COLUMNAR: u8 = 3;
@@ -36,6 +38,13 @@ pub const TRANSFORM_TEXT_TEMPLATE_V2: u8 = 10;
 pub const TRANSFORM_PCM_AUDIO: u8 = 11;
 pub const TRANSFORM_VIDEO_AVI: u8 = 12;
 pub const TRANSFORM_BIN_HOMOLOGY: u8 = 13;
+pub const TRANSFORM_VIDEO_MEDIA: u8 = 14;
+pub const TRANSFORM_IMAGE_MEDIA: u8 = 15;
+pub const TRANSFORM_AUDIO_MEDIA: u8 = 16;
+
+pub fn is_lossy_algo(algo_id: u8) -> bool {
+    algo_id == ALGO_LOSSY
+}
 
 #[derive(Debug, Clone)]
 pub struct BlockRecord {

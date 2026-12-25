@@ -1,14 +1,19 @@
 // Block-level Zero-Regret MDL framing, dispatch, and verification.
+use crate::audio_demux::AudioTrackMeta;
+use crate::audio_media;
 use crate::avi_codec::{self, AviGopSegment, AviInfo};
 use crate::bin_bcj::{self, BcjSlice};
 use crate::bin_homology;
 use crate::checksum::xxh64;
 use crate::columnar;
+use crate::image_media;
+use crate::image_pix::ImageMeta;
 use crate::format::{
-    ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_BIN_HOMOLOGY,
-    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
-    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
-    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA,
+    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
+    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    TRANSFORM_VIDEO_MEDIA,
 };
 use crate::log_template;
 use crate::pcm_codec;
@@ -18,6 +23,8 @@ use crate::struct_codec;
 use crate::tensor_codec;
 use crate::tensor_parse::TensorDtype;
 use crate::text_template_v2;
+use crate::video_demux::VideoTrackMeta;
+use crate::video_media;
 use crate::zstd_ffi;
 
 pub struct EncodedBlock {
@@ -250,6 +257,103 @@ pub fn encode_avi_gop_block_framed(
     Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
 }
 
+/// Encodes one broad video GOP (AVI/Y4M/MOV/MKV) lossless or opt-in lossy DCT.
+pub fn encode_video_media_gop_framed(
+    meta: &VideoTrackMeta,
+    seg: &AviGopSegment,
+    raw: &[u8],
+    lossy_q: Option<u8>,
+    zstd_level: i32,
+) -> Result<(EncodedBlock, Option<Vec<u8>>), String> {
+    let raw_len = u32::try_from(raw.len()).map_err(|_| "video GOP segment exceeds 4 GiB")?;
+    if let Some(q) = lossy_q
+        && let Some((payload, Some(rebuilt))) = video_media::encode_video_media_gop(meta, seg, raw, Some(q), zstd_level)?
+    {
+        let h = xxh64(&payload, 0);
+        return Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: TRANSFORM_VIDEO_MEDIA, algo_id: ALGO_LOSSY }, Some(rebuilt)));
+    }
+    let mut best_payload = video_media::encode_video_media_gop(meta, seg, raw, None, zstd_level)?.map(|(p, _)| p);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_VIDEO_MEDIA } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw.len());
+    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level) && zraw.len() < best_len {
+        best_payload = Some(zraw);
+        best_t = TRANSFORM_NONE;
+        best_a = ALGO_ZSTD;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a }, None))
+}
+
+/// Encodes one broad image strip (PNM/BMP/TGA/TIFF/DNG/DPX/EXR/RAW) lossless or lossy DCT.
+pub fn encode_image_media_block_framed(
+    meta: &ImageMeta,
+    prefix: &[u8],
+    body: &[u8],
+    trailer: &[u8],
+    lossy_q: Option<u8>,
+    zstd_level: i32,
+) -> Result<(EncodedBlock, Option<Vec<u8>>), String> {
+    let raw_len = u32::try_from(prefix.len() + body.len() + trailer.len()).map_err(|_| "image block exceeds 4 GiB")?;
+    if let Some(q) = lossy_q
+        && let Some((payload, Some(rebuilt))) = image_media::encode_image_media_block(meta, prefix, body, trailer, Some(q), zstd_level)?
+    {
+        let h = xxh64(&payload, 0);
+        return Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: TRANSFORM_IMAGE_MEDIA, algo_id: ALGO_LOSSY }, Some(rebuilt)));
+    }
+    let mut best_payload = image_media::encode_image_media_block(meta, prefix, body, trailer, None, zstd_level)?.map(|(p, _)| p);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_IMAGE_MEDIA } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw_len as usize);
+    let full = (!prefix.is_empty() || !trailer.is_empty()).then(|| {
+        let mut f = Vec::with_capacity(raw_len as usize);
+        f.extend_from_slice(prefix); f.extend_from_slice(body); f.extend_from_slice(trailer);
+        f
+    });
+    let raw_slice = full.as_deref().unwrap_or(body);
+    if let Ok(zraw) = zstd_ffi::compress(raw_slice, zstd_level) && zraw.len() < best_len {
+        best_payload = Some(zraw); best_t = TRANSFORM_NONE; best_a = ALGO_ZSTD;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw_slice.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a }, None))
+}
+
+/// Encodes one broad audio chunk (WAV/RF64/AIFF/AIFC/CAF) lossless or lossy MDCT-1024.
+pub fn encode_audio_media_block_framed(
+    meta: &AudioTrackMeta,
+    prefix: &[u8],
+    pcm: &[u8],
+    trailer: &[u8],
+    lossy_q: Option<u8>,
+    zstd_level: i32,
+) -> Result<(EncodedBlock, Option<Vec<u8>>), String> {
+    let raw_len = u32::try_from(prefix.len() + pcm.len() + trailer.len()).map_err(|_| "audio block exceeds 4 GiB")?;
+    if let Some(q) = lossy_q
+        && let Some((payload, Some(rebuilt))) = audio_media::encode_audio_media_block(meta, prefix, pcm, trailer, Some(q), zstd_level)?
+    {
+        let h = xxh64(&payload, 0);
+        return Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: TRANSFORM_AUDIO_MEDIA, algo_id: ALGO_LOSSY }, Some(rebuilt)));
+    }
+    let mut best_payload = audio_media::encode_audio_media_block(meta, prefix, pcm, trailer, None, zstd_level)?.map(|(p, _)| p);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_AUDIO_MEDIA } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw_len as usize);
+    let full = (!prefix.is_empty() || !trailer.is_empty()).then(|| {
+        let mut f = Vec::with_capacity(raw_len as usize);
+        f.extend_from_slice(prefix); f.extend_from_slice(pcm); f.extend_from_slice(trailer);
+        f
+    });
+    let raw_slice = full.as_deref().unwrap_or(pcm);
+    if let Ok(zraw) = zstd_ffi::compress(raw_slice, zstd_level) && zraw.len() < best_len {
+        best_payload = Some(zraw); best_t = TRANSFORM_NONE; best_a = ALGO_ZSTD;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw_slice.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a }, None))
+}
+
 /// Encodes one binary executable/archive/font block with Zero-Regret MDL over zstd/BCJ/homology.
 pub fn encode_bin_block_framed(
     raw: &[u8],
@@ -310,6 +414,15 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         }
         ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_BIN_HOMOLOGY => {
             bin_homology::decode_bin_block(payload, rec.raw_len as usize)
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_VIDEO_MEDIA => {
+            video_media::decode_video_media_gop(payload, rec.raw_len as usize)
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_IMAGE_MEDIA => {
+            image_media::decode_image_media_block(payload, rec.raw_len as usize)
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_AUDIO_MEDIA => {
+            audio_media::decode_audio_media_block(payload, rec.raw_len as usize)
         }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)

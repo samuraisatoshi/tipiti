@@ -12,24 +12,54 @@ use tipiti_core::{
 };
 
 pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
-    let (path, raw_geom) = crate::args::parse_inspect(args)?;
+    let (path, raw_geom, lossy) = crate::args::parse_inspect(args)?;
     if let Some((w, h, mode)) = raw_geom {
         let size = std::fs::metadata(&path).map_err(|e| format!("stat {}: {e}", path.display()))?.len();
         println!("File:       {}", path.display());
         println!("Container:  RAW16 (--raw-geom {}x{}:{})", w, h, mode.label());
         println!("Size:       {} ({} B)", format_size(size), size);
         println!("Strategy:   YCoCg-R/Haar-G + Hybrid 4-tap/MED + MDL(k-split+zstd / Tile64 Rice)");
+        if lossy.is_enabled() {
+            match lossy.image_quality() {
+                Some(q) => println!("Lossy:      q{q} (scope={})", lossy.scope.label()),
+                None => println!("Lossy:      skipped by scope ({})", lossy.scope.label()),
+            }
+        }
         return Ok(());
     }
     if let Some(layout) = inspect_file(&path) {
         print_tensor_layout(&path, &layout);
+        if lossy.is_enabled() {
+            println!("Lossy:      protected (always 100% lossless)");
+        }
         return Ok(());
     }
     let mut f = File::open(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
     let size = f.metadata().map_err(|e| format!("stat {}: {e}", path.display()))?.len();
     let mut head = vec![0u8; size.min(4096) as usize];
     f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let kind = classify(&path.to_string_lossy(), &head);
+    let name_str = path.to_string_lossy();
+    let mut kind = classify(&name_str, &head);
+    let img_meta = if kind == ContentKind::RawImage
+        || (matches!(kind, ContentKind::Binary | ContentKind::PreCompressed)
+            && (head.starts_with(b"II\x2A\x00") || head.starts_with(b"MM\x00\x2A")
+                || head.starts_with(b"BM") || head.starts_with(b"SDPX") || head.starts_with(b"XPDS")
+                || head.starts_with(b"\x76\x2F\x31\x01") || name_str.to_ascii_lowercase().ends_with(".tga")))
+    {
+        tipiti_core::probe_image_file(&name_str, &mut f, size).ok().flatten()
+    } else {
+        None
+    };
+    if img_meta.is_some() { kind = ContentKind::RawImage; }
+    let aud_meta = if kind == ContentKind::PcmAudio
+        || head.starts_with(b"RIFF") || head.starts_with(b"RF64")
+        || head.starts_with(b"FORM") || head.starts_with(b"caff")
+    {
+        tipiti_core::probe_audio_file(&mut f, size).ok().flatten()
+    } else {
+        None
+    };
+    if aud_meta.is_some() { kind = ContentKind::PcmAudio; }
     let ent = shannon_entropy(&head);
     println!("File:       {}", path.display());
     println!("Container:  generic ({:?})", kind);
@@ -45,17 +75,40 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
             }
             "YCoCg-R/Haar-G + Hybrid 4-tap/MED + MDL(k-split+zstd / Tile64 Rice)"
         }
-        ContentKind::RawImage => "zstd-3 (MDL)",
+        ContentKind::RawImage => {
+            if let Some(im) = img_meta {
+                println!("Image:      {}x{} {} ({})", im.width, im.height, im.pix_fmt.label(), im.container.label());
+                "IMAGE_MEDIA (IMG2 YCoCg-R + hybrid/MDL lossless / opt-in HEVC-T8 DCT lossy; alpha lossless)"
+            } else {
+                "zstd-3 (MDL)"
+            }
+        }
         ContentKind::RawVideoAvi => {
             if let Some(ai) = parse_avi_header_prefix(&head) {
-                println!("Video:      {}x{} I420", ai.video.width, ai.video.height);
+                println!("Video:      {}x{} I420 (AVI)", ai.video.width, ai.video.height);
                 if let Some(au) = ai.audio {
                     println!("Audio:      {}ch {}-bit PCM", au.channels, u16::from(au.bytes_per_sample) * 8);
                 }
             }
             "VIDEO_AVI (GOP-30 VeCtx + Hybrid Half-Pel MC + 365-ctx RC + PCM M/S)"
         }
-        ContentKind::PcmAudio => "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)",
+        ContentKind::RawVideoMedia => {
+            if let Some(vm) = tipiti_core::parse_video_header_prefix(&head) {
+                println!("Video:      {}x{} {} ({})", vm.width, vm.height, vm.pix_fmt.label(), vm.container.label());
+                if let Some(au) = vm.audio {
+                    println!("Audio:      {}ch {}-bit PCM", au.channels, u16::from(au.bytes_per_sample) * 8);
+                }
+            }
+            "VIDEO_MEDIA (VID2 GOP lossless / opt-in HEVC-T8 DCT lossy)"
+        }
+        ContentKind::PcmAudio => {
+            if let Some(am) = aud_meta {
+                println!("Audio:      {}ch {} {} Hz ({})", am.channels, am.sample_fmt.label(), am.sample_rate, am.container.label());
+                "AUDIO_MEDIA (AUD2 Mid/Side + LPC/float lossless / opt-in MDCT-1024 lossy)"
+            } else {
+                "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)"
+            }
+        }
         ContentKind::TextOrCode => "zstd-3 (MDL)",
         ContentKind::Binary => {
             if let Some(fmt) = tipiti_core::bin_bcj::detect_bin_format(&head) {
@@ -65,6 +118,24 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         }
     };
     println!("Strategy:   {}", strat);
+    if lossy.is_enabled() {
+        let status = match kind {
+            ContentKind::RawVideoAvi | ContentKind::RawVideoMedia => lossy.video_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            ContentKind::Raw16Image | ContentKind::RawImage => lossy.image_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            ContentKind::PcmAudio => lossy.audio_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            _ => "protected (always 100% lossless)".into(),
+        };
+        println!("Lossy:      {status}");
+    }
     Ok(())
 }
 

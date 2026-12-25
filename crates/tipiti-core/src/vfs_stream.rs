@@ -1,7 +1,8 @@
 // Multi-playhead stream tracking, content-aware buffer sizing, and unified decode budget.
 use crate::format::{
-    ALGO_STORE, BlockRecord, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_PCM_AUDIO,
-    TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO, TRANSFORM_VIDEO_AVI,
+    ALGO_LOSSY, ALGO_STORE, BlockRecord, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY,
+    TRANSFORM_IMAGE_MEDIA, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -38,10 +39,14 @@ pub(crate) fn effective_buffer_target(explicit: Option<usize>, cache_cap: usize,
     }
     let auto_cap = (cache_cap * 3 / 5).max(16 * 1024 * 1024).min(cache_cap);
     match rec.transform_id {
-        TRANSFORM_VIDEO_AVI => {
+        TRANSFORM_VIDEO_AVI | TRANSFORM_VIDEO_MEDIA if rec.algo_id == ALGO_LOSSY => {
+            clamp_target((rec.raw_len as usize).saturating_mul(2), 32 * 1024 * 1024, auto_cap)
+        }
+        TRANSFORM_VIDEO_AVI | TRANSFORM_VIDEO_MEDIA => {
             clamp_target((rec.raw_len as usize).saturating_mul(3), 64 * 1024 * 1024, auto_cap)
         }
-        TRANSFORM_RAW16_MEDIA | TRANSFORM_PCM_AUDIO | TRANSFORM_TENSOR_AUTO | TRANSFORM_BIN_HOMOLOGY => {
+        TRANSFORM_RAW16_MEDIA | TRANSFORM_IMAGE_MEDIA | TRANSFORM_PCM_AUDIO | TRANSFORM_AUDIO_MEDIA
+        | TRANSFORM_TENSOR_AUTO | TRANSFORM_BIN_HOMOLOGY => {
             let cap = (cache_cap / 2).max(32 * 1024 * 1024).min(cache_cap);
             clamp_target((rec.raw_len as usize).saturating_mul(4), 32 * 1024 * 1024, cap)
         }
@@ -260,5 +265,31 @@ impl DecodeBudget {
     pub fn stats(&self) -> (u64, usize) {
         let st = self.state.lock().unwrap();
         (st.waits, st.peak_inflight_bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::ALGO_MULTIPLANE;
+
+    fn mk_rec(raw_len: u32, transform_id: u8, algo_id: u8) -> BlockRecord {
+        BlockRecord { offset: 0, raw_len, comp_len: raw_len / 2, xxh64: 0, transform_id, algo_id }
+    }
+
+    #[test]
+    fn test_effective_buffer_target_lossy_and_broad_media() {
+        let mib = 1024 * 1024;
+        let cache = 1024 * mib;
+        let v_ll = mk_rec(96 * mib as u32, TRANSFORM_VIDEO_MEDIA, ALGO_MULTIPLANE);
+        let v_ls = mk_rec(96 * mib as u32, TRANSFORM_VIDEO_MEDIA, ALGO_LOSSY);
+        assert_eq!(effective_buffer_target(None, cache, &v_ll), 288 * mib);
+        assert_eq!(effective_buffer_target(None, cache, &v_ls), 192 * mib);
+
+        let img = mk_rec(12 * mib as u32, TRANSFORM_IMAGE_MEDIA, ALGO_LOSSY);
+        let aud = mk_rec(10 * mib as u32, TRANSFORM_AUDIO_MEDIA, ALGO_MULTIPLANE);
+        assert_eq!(effective_buffer_target(None, cache, &img), 48 * mib);
+        assert_eq!(effective_buffer_target(None, cache, &aud), 40 * mib);
+        assert_eq!(effective_buffer_target(Some(64 * mib), cache, &v_ls), 64 * mib);
     }
 }

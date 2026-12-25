@@ -5,6 +5,7 @@ mod media_stream;
 mod mount_cmd;
 mod tensor_stream;
 
+use args::{algo_label, transform_label, usage};
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
@@ -13,35 +14,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
-use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
-use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
-const VERSION: &str = "tipiti 1.4.0 (rust, tipiti-v1 streaming-mount + auto/bin + video-avi + pcm-ms + tensors + cloud-logs + tpl + struct + raw16 + metal4)";
-
-fn usage() -> &'static str {
-    "Usage: tipiti <command> [options]\n\
-     \n\
-     Commands:\n\
-       create <archive.tipiti> <path...>      Create an indexed Tipiti v1 archive (streaming)\n\
-       inspect <file>                         Inspect container format, dtypes, and strategy\n\
-       list <archive>                         List entries (Tipiti v1, legacy .tarl, ustar)\n\
-       extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
-       verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
-       mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
-       probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
-     \n\
-     Resource & Safety Flags:\n\
-       --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
-       --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
-       --disk-swap            Persist global dedup index on disk with bounded RAM cache\n\
-       --no-dedup             Disable cross-file/intra-file block deduplication\n\
-       --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
-       --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
-       --buffer-size SIZE     Mount streaming read-ahead buffer (default: auto)\n\
-       --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
-       --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
-       -V, --version          Show version information\n\
-       -h, --help             Show this help message\n"
-}
+use tipiti_core::format::{EncodedBlock, decode_block, encode_block_framed};
+use tipiti_core::{
+    ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef,
+    DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
+    is_ustar_archive, validate_entry_path,
+};
+const VERSION: &str = "tipiti 1.5.0 (rust, tipiti-v1 broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + tpl + struct + metal4)";
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
@@ -253,6 +232,7 @@ fn run_create_streaming(
     let mut total_raw = 0u64;
     let mut dedup_saved = 0u64;
     let mut dedup_hits = 0u64;
+    let mut lossless_protected = 0u64;
     let mut io_buf = vec![0u8; opts.cfg.page_size.min(4 * 1024 * 1024)];
 
     for (rel, full_path) in inputs {
@@ -266,18 +246,23 @@ fn run_create_streaming(
             .unwrap_or(0);
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
         if let Some((fb, ch, (ft, fa))) = media_stream::try_stream_media(
-            &full_path, opts.raw_geom, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
+            &full_path, opts.raw_geom, opts.lossy, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
         if let Some((fb, ch, (ft, fa))) = bin_stream::try_stream_binary(
             &full_path, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
-        )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
+        )? {
+            if opts.lossy.is_enabled() { lossless_protected += 1; }
+            writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue;
+        }
         if let Some(layout) = tipiti_core::tensor_parse::inspect_file(&full_path) {
+            if opts.lossy.is_enabled() { lossless_protected += 1; }
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
                 &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
                 &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
             )?;
             writer.finish_entry(pending, file_bytes, chash, ft, fa); total_raw += file_bytes; continue;
         }
+        if opts.lossy.is_enabled() { lossless_protected += 1; }
         let mut file = File::open(&full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
         let mut hasher = Xxh64Hasher::new(0);
         let mut page = Vec::new();
@@ -329,35 +314,21 @@ fn run_create_streaming(
 
     let (arch_bytes, nentries) = writer.finish()?;
     let pct = if total_raw > 0 { (arch_bytes as f64 / total_raw as f64) * 100.0 } else { 100.0 };
-    println!(
-        "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, page={}, swap={}, {} cores)",
-        opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-        format_size(dedup_saved), format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
-    );
+    if opts.lossy.is_enabled() {
+        println!(
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}, page={}, swap={}, {} cores)",
+            opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
+            format_size(dedup_saved), opts.lossy.summary_label(), lossless_protected,
+            format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
+        );
+    } else {
+        println!(
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, page={}, swap={}, {} cores)",
+            opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
+            format_size(dedup_saved), format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
+        );
+    }
     Ok(())
-}
-
-fn transform_label(t: u8) -> &'static str {
-    match t {
-        TRANSFORM_ONTOLOGY_COLUMNAR => "col",
-        TRANSFORM_RAW16_MEDIA => "r16",
-        TRANSFORM_TENSOR_AUTO => "tns",
-        TRANSFORM_LOG_TEMPLATE_COL => "log",
-        TRANSFORM_STRUCT_AUTO => "str",
-        TRANSFORM_TEXT_TEMPLATE_V2 => "tpl",
-        TRANSFORM_PCM_AUDIO => "pcm",
-        TRANSFORM_VIDEO_AVI => "vid",
-        TRANSFORM_BIN_HOMOLOGY => "bin",
-        _ => "raw",
-    }
-}
-
-fn algo_label(a: u8) -> &'static str {
-    match a {
-        ALGO_STORE => "store",
-        ALGO_MULTIPLANE => "auto",
-        _ => "zstd",
-    }
 }
 
 fn cmd_list(args: &[String]) -> Result<(), String> {

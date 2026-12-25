@@ -78,10 +78,10 @@ pub fn parse_pnm16_header(raw: &[u8]) -> Option<(Raw16Mode, u32, u32, usize)> {
     Some((mode, w, h, pos + 1))
 }
 
-#[inline] fn ycocgr_fwd(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
+#[inline] pub(crate) fn ycocgr_fwd(r: i32, g: i32, b: i32) -> (i32, i32, i32) {
     let co = r - b; let t = b + (co >> 1); let cg = g - t; (t + (cg >> 1), co, cg)
 }
-#[inline] fn ycocgr_inv(y: i32, co: i32, cg: i32) -> (i32, i32, i32) {
+#[inline] pub(crate) fn ycocgr_inv(y: i32, co: i32, cg: i32) -> (i32, i32, i32) {
     let t = y - (cg >> 1); let b = t - (co >> 1); (b + co, cg + t, b)
 }
 #[inline] fn med_pred(w: i32, n: i32, nw: i32) -> i32 {
@@ -288,7 +288,7 @@ fn dec_rice(blob: &[u8], w: usize, h: usize) -> Result<Vec<u32>, String> {
     Ok(z)
 }
 
-fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -> Option<Vec<u8>> {
+pub(crate) fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -> Option<Vec<u8>> {
     let z = hybrid_pred_enc(plane, w, h);
     match (enc_ksplit(&z, zstd_level), enc_rice(&z, w, h)) {
         (Some(ks), Some(ri)) => Some(if ri.len() < ks.len() { ri } else { ks }),
@@ -298,7 +298,7 @@ fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -> Option<Ve
     }
 }
 
-fn decode_plane(blob: &[u8], w: usize, h: usize) -> Result<Vec<i32>, String> {
+pub(crate) fn decode_plane(blob: &[u8], w: usize, h: usize) -> Result<Vec<i32>, String> {
     let z = match *blob.first().ok_or("empty plane blob")? {
         PLANE_KSPLIT => dec_ksplit(blob, w, h)?,
         PLANE_RICE => dec_rice(blob, w, h)?,
