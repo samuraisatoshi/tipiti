@@ -18,7 +18,7 @@ Follow UKAR governance before editing any file in this workspace:
 ## Brand Assets & Architecture Specs
 - `docs/assets/tipiti-banner.svg` and `docs/assets/tipiti-logo.svg`
 - `vault/00-Architecture/tarl-architecture.md`
-- `vault/00-Architecture/tarl-format-spec.md`
+- `docs/FORMAT_SPEC.md` (canonical `TPTI\x00\x01` binary format specification)
 - `vault/00-Architecture/tarl-universal-tensor-codec.md`
 - `vault/00-Architecture/tarl-v05-domain-codecs.md`
 
