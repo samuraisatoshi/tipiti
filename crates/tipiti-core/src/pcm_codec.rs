@@ -109,6 +109,34 @@ fn pull_mdl(buf: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
     }
 }
 
+fn ms_energy(a: &[i32], b: &[i32]) -> u64 {
+    let mut e = 0u64;
+    for i in 1..a.len() {
+        e = e.saturating_add((i64::from(a[i]) - i64::from(a[i - 1])).unsigned_abs());
+        e = e.saturating_add((i64::from(b[i]) - i64::from(b[i - 1])).unsigned_abs());
+    }
+    e
+}
+
+fn apply_ms_pair(chans: &mut [Vec<i32>], l_idx: usize, r_idx: usize) -> bool {
+    let raw_e = ms_energy(&chans[l_idx], &chans[r_idx]);
+    let n = chans[l_idx].len();
+    let (mut m_tmp, mut s_tmp) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for i in 0..n {
+        let side = chans[l_idx][i].wrapping_sub(chans[r_idx][i]);
+        let mid = chans[r_idx][i].wrapping_add(side >> 1);
+        m_tmp.push(mid);
+        s_tmp.push(side);
+    }
+    if ms_energy(&m_tmp, &s_tmp) < raw_e {
+        chans[l_idx] = m_tmp;
+        chans[r_idx] = s_tmp;
+        true
+    } else {
+        false
+    }
+}
+
 pub fn encode_pcm_block(
     channels: u16,
     bps: u8,
@@ -139,22 +167,19 @@ pub fn encode_pcm_block(
         }
     }
 
-    let use_ms = ch == 2;
-    if use_ms {
-        let (left, right) = chans.split_at_mut(1);
-        for (l, r) in left[0].iter_mut().zip(right[0].iter_mut()) {
-            let side = l.wrapping_sub(*r);
-            let mid = r.wrapping_add(side >> 1);
-            *l = mid;
-            *r = side;
-        }
+    let mut ms_mask = 0u8;
+    if ch >= 2 && apply_ms_pair(&mut chans, 0, 1) {
+        ms_mask |= 1;
+    }
+    if ch >= 6 && apply_ms_pair(&mut chans, 4, 5) {
+        ms_mask |= 2;
     }
 
     let mut out = Vec::with_capacity(hdr_prefix.len() + pcm.len() / 2 + tail.len());
     out.push(FORMAT_VER);
     out.push(channels as u8);
     out.push(bps);
-    out.push(u8::from(use_ms));
+    out.push(ms_mask);
     out.extend_from_slice(&u32::try_from(nframes).ok()?.to_le_bytes());
     push_mdl(&mut out, hdr_prefix, zstd_level)?;
     push_mdl(&mut out, tail, zstd_level)?;
@@ -189,12 +214,14 @@ pub fn encode_pcm_block(
 
 pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
     if payload.len() < 8 || payload[0] != FORMAT_VER { return Err("invalid pcm block header".into()); }
-    let (ch, bps, use_ms) = (usize::from(payload[1]), usize::from(payload[2]), payload[3] == 1);
+    let (ch, bps, ms_mask) = (usize::from(payload[1]), usize::from(payload[2]), payload[3]);
     let nframes = read_u32(payload, 4) as usize;
-    if !(1..=usize::from(MAX_CHANNELS)).contains(&ch) || !(bps == 2 || bps == 3) || payload[3] > 1 {
+    if !(1..=usize::from(MAX_CHANNELS)).contains(&ch) || !(bps == 2 || bps == 3) || (ms_mask & !3) != 0 {
         return Err("invalid pcm block parameters".into());
     }
-    if use_ms && ch != 2 { return Err("invalid mid/side flag for non-stereo pcm".into()); }
+    if ((ms_mask & 1) != 0 && ch < 2) || ((ms_mask & 2) != 0 && ch < 6) {
+        return Err("invalid mid/side mask for channel count".into());
+    }
     let mut pos = 8usize;
     let hdr = pull_mdl(payload, &mut pos)?;
     let tail = pull_mdl(payload, &mut pos)?;
@@ -231,13 +258,16 @@ pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u
     }
     if pos != payload.len() { return Err("trailing bytes in pcm payload".into()); }
 
-    if use_ms {
-        let (left, right) = chans.split_at_mut(1);
-        for (mid, side) in left[0].iter_mut().zip(right[0].iter_mut()) {
-            let r = mid.wrapping_sub(*side >> 1);
-            let l = r.wrapping_add(*side);
-            *mid = l;
-            *side = r;
+    for (bit, (l_idx, r_idx)) in [(1u8, (0usize, 1usize)), (2u8, (4usize, 5usize))] {
+        if (ms_mask & bit) != 0 {
+            let n = chans[l_idx].len();
+            for i in 0..n {
+                let (mid, side) = (chans[l_idx][i], chans[r_idx][i]);
+                let r = mid.wrapping_sub(side >> 1);
+                let l = r.wrapping_add(side);
+                chans[l_idx][i] = l;
+                chans[r_idx][i] = r;
+            }
         }
     }
 
@@ -329,5 +359,23 @@ mod tests {
         let dec = decode_pcm_block(&enc, raw.len()).unwrap();
         assert_eq!(dec, raw);
         assert!(enc.len() < raw.len() / 20);
+    }
+
+    #[test]
+    fn surround_51_24bit_mid_side_round_trip() {
+        let mut pcm = Vec::with_capacity(4096 * 18);
+        for i in 0..4096usize {
+            let t = i as f64 / 48000.0;
+            let f = ((2.0 * std::f64::consts::PI * 240.0 * t).sin() * 1_500_000.0) as i32;
+            let b = ((2.0 * std::f64::consts::PI * 110.0 * t).sin() * 900_000.0) as i32;
+            let s = [f, f + ((i % 7) as i32 - 3) * 40, f / 2, b / 3, b, b + ((i % 5) as i32 - 2) * 30];
+            for v in s { pcm.extend_from_slice(&v.to_le_bytes()[..3]); }
+        }
+        let wav = make_wav(6, 3, true, &pcm, b"");
+        let info = parse_wav_pcm_header(&wav).expect("parse 5.1 24-bit");
+        let end = info.header_len + info.data_len as usize;
+        let enc = encode_pcm_block(6, 3, &wav[..info.header_len], &wav[info.header_len..end], &wav[end..], 3).unwrap();
+        assert_eq!(enc[3], 3, "expected both FL/FR and BL/BR mid/side enabled");
+        assert_eq!(decode_pcm_block(&enc, wav.len()).unwrap(), wav);
     }
 }

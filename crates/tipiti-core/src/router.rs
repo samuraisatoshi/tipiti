@@ -10,6 +10,7 @@ pub enum ContentKind {
     CloudLog,
     Raw16Image,
     RawImage,
+    RawVideoAvi,
     PcmAudio,
     TextOrCode,
     Binary,
@@ -63,6 +64,9 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     }
     if crate::pcm_codec::parse_wav_pcm_header(data).is_some() {
         return ContentKind::PcmAudio;
+    }
+    if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
+        return ContentKind::RawVideoAvi;
     }
     let sample = &data[..data.len().min(4096)];
     if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
@@ -135,5 +139,7 @@ mod tests {
         let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x02\x00\x80\xbb\x00\x00\x00e\x04\x00\x06\x00\x18\x00data\x00\x00\x00\x00".to_vec();
         wav.extend(std::iter::repeat_n(0u8, 512));
         assert_eq!(classify("audio.wav", &wav), ContentKind::PcmAudio);
+        let avi = crate::avi_codec::build_synth_avi(64, 48, 2);
+        assert_eq!(classify("clip.avi", &avi), ContentKind::RawVideoAvi);
     }
 }

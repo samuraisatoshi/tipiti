@@ -1,0 +1,194 @@
+// Media container & raw sample streaming (RAW16, WAV/PCM, and parallel-GOP RIFF/AVI).
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+use tipiti_core::avi_codec::scan_avi_gop_segments;
+use tipiti_core::format::{
+    EncodedBlock, encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
+};
+use tipiti_core::{
+    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, Raw16Mode, TRANSFORM_NONE,
+    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI, Xxh64Hasher,
+    parse_pnm16_header, parse_wav_pcm_header,
+};
+
+pub type StreamSummary = (u64, u64, (u8, u8));
+
+pub fn try_stream_media(
+    full_path: &Path,
+    raw_geom: Option<(u32, u32, Raw16Mode)>,
+    writer: &mut ArchiveWriter,
+    cores: usize,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    if let Some(s) = try_stream_raw16(full_path, raw_geom, writer, archive_path, headroom)? {
+        return Ok(Some(s));
+    }
+    if let Some(s) = try_stream_wav_pcm(full_path, writer, archive_path, headroom)? {
+        return Ok(Some(s));
+    }
+    try_stream_avi_video(full_path, writer, cores, archive_path, headroom)
+}
+
+/// Checks if a file is a 16-bit P6/P5 image or matches explicit `--raw-geom`, and streams it.
+pub fn try_stream_raw16(
+    full_path: &Path,
+    raw_geom: Option<(u32, u32, Raw16Mode)>,
+    writer: &mut ArchiveWriter,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
+    let (mode, w, h, hdr_len) = if let Some((gw, gh, gm)) = raw_geom {
+        let expected = (gw as u64) * (gh as u64) * (gm.bytes_per_pixel() as u64);
+        if file_size != expected { return Ok(None); }
+        (gm, gw, gh, 0usize)
+    } else {
+        let mut head = vec![0u8; file_size.min(4096) as usize];
+        f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", full_path.display()))?;
+        let Some((pm, pw, ph, phdr)) = parse_pnm16_header(&head) else { return Ok(None); };
+        let expected = (pw as u64) * (ph as u64) * (pm.bytes_per_pixel() as u64);
+        if file_size != phdr as u64 + expected { return Ok(None); }
+        (pm, pw, ph, phdr)
+    };
+
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let mut hdr_buf = vec![0u8; hdr_len];
+    if hdr_len > 0 { f.read_exact(&mut hdr_buf).map_err(|e| format!("read header: {e}"))?; }
+    let row_bytes = (w as usize) * mode.bytes_per_pixel();
+    let is_bayer = matches!(mode, Raw16Mode::Bayer16Le | Raw16Mode::Bayer16Be);
+    let max_strip_bytes = 16usize * 1024 * 1024;
+    let strip_rows = if (h as usize) * row_bytes <= max_strip_bytes {
+        h
+    } else {
+        let r = (max_strip_bytes / row_bytes.max(1)).max(if is_bayer { 2 } else { 1 }) as u32;
+        if is_bayer { (r & !1).max(2) } else { r }
+    };
+
+    let mut hasher = Xxh64Hasher::new(0);
+    if hdr_len > 0 { hasher.update(&hdr_buf); }
+    let (mut rem_rows, mut first_hdr, mut first_meta, mut used_r16) = (h, Some(hdr_buf), None, false);
+    while rem_rows > 0 {
+        let take_rows = rem_rows.min(strip_rows);
+        let mut pixels = vec![0u8; take_rows as usize * row_bytes];
+        f.read_exact(&mut pixels).map_err(|e| format!("read pixels: {e}"))?;
+        hasher.update(&pixels);
+        let prefix = first_hdr.take().unwrap_or_default();
+        tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pixels.len()) as u64, headroom)?;
+        let blk = encode_raw16_block_framed(mode, w, take_rows, &prefix, &pixels, 3)?;
+        let rec = writer.write_encoded_block(blk)?;
+        if rec.transform_id == TRANSFORM_RAW16_MEDIA && rec.algo_id == ALGO_MULTIPLANE {
+            used_r16 = true;
+            first_meta = Some((TRANSFORM_RAW16_MEDIA, ALGO_MULTIPLANE));
+        } else if !used_r16 && first_meta.is_none() {
+            first_meta = Some((rec.transform_id, rec.algo_id));
+        }
+        rem_rows -= take_rows;
+    }
+    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
+}
+
+/// Streams a 16/24-bit WAV/PCM file in frame-aligned blocks while preserving header and tail.
+pub fn try_stream_wav_pcm(
+    full_path: &Path,
+    writer: &mut ArchiveWriter,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
+    if file_size < 44 { return Ok(None); }
+    let mut head = vec![0u8; file_size.min(4096) as usize];
+    f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", full_path.display()))?;
+    let Some(info) = parse_wav_pcm_header(&head) else { return Ok(None); };
+    let data_end = (info.header_len as u64).checked_add(info.data_len);
+    if data_end.is_none_or(|e| e > file_size) { return Ok(None); }
+
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let mut hdr_buf = vec![0u8; info.header_len];
+    f.read_exact(&mut hdr_buf).map_err(|e| format!("read wav header: {e}"))?;
+    let mut hasher = Xxh64Hasher::new(0);
+    hasher.update(&hdr_buf);
+
+    let frame_bytes = usize::from(info.channels) * usize::from(info.bytes_per_sample);
+    let chunk_bytes = ((DEFAULT_BLOCK_SIZE / frame_bytes.max(1)).max(1) * frame_bytes) as u64;
+    let tail_len = (file_size - data_end.unwrap()) as usize;
+    let (mut rem, mut first_hdr, mut first_meta, mut used_pcm) = (info.data_len, Some(hdr_buf), None, false);
+
+    while rem > 0 || first_hdr.is_some() {
+        let take = rem.min(chunk_bytes) as usize;
+        let mut pcm = vec![0u8; take];
+        if take > 0 { f.read_exact(&mut pcm).map_err(|e| format!("read wav pcm: {e}"))?; hasher.update(&pcm); }
+        rem -= take as u64;
+        let tail = if rem == 0 && tail_len > 0 {
+            let mut t = vec![0u8; tail_len];
+            f.read_exact(&mut t).map_err(|e| format!("read wav tail: {e}"))?;
+            hasher.update(&t);
+            t
+        } else { Vec::new() };
+        let prefix = first_hdr.take().unwrap_or_default();
+        tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pcm.len() + tail.len()) as u64, headroom)?;
+        let blk = encode_pcm_block_framed(info.channels, info.bytes_per_sample, &prefix, &pcm, &tail, 3)?;
+        let rec = writer.write_encoded_block(blk)?;
+        if rec.transform_id == TRANSFORM_PCM_AUDIO && rec.algo_id == ALGO_MULTIPLANE {
+            used_pcm = true;
+            first_meta = Some((TRANSFORM_PCM_AUDIO, ALGO_MULTIPLANE));
+        } else if !used_pcm && first_meta.is_none() {
+            first_meta = Some((rec.transform_id, rec.algo_id));
+        }
+    }
+    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
+}
+
+/// Streams a RIFF/AVI (I420 + optional PCM) file encoding GOP segments in parallel across cores.
+pub fn try_stream_avi_video(
+    full_path: &Path,
+    writer: &mut ArchiveWriter,
+    cores: usize,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
+    let Some((info, segs)) = scan_avi_gop_segments(&mut f, file_size)? else {
+        return Ok(None);
+    };
+
+    let mut hasher = Xxh64Hasher::new(0);
+    let (mut first_meta, mut used_vid) = (None, false);
+    let batch_cap = cores.clamp(1, 4);
+    let mut idx = 0usize;
+
+    while idx < segs.len() {
+        let end = (idx + batch_cap).min(segs.len());
+        let mut jobs = Vec::with_capacity(end - idx);
+        let mut est_bytes = 0u64;
+        for seg in &segs[idx..end] {
+            let len = (seg.end - seg.start) as usize;
+            let mut raw = vec![0u8; len];
+            f.seek(SeekFrom::Start(seg.start)).map_err(|e| format!("seek AVI segment: {e}"))?;
+            f.read_exact(&mut raw).map_err(|e| format!("read AVI segment: {e}"))?;
+            hasher.update(&raw);
+            est_bytes += len as u64;
+            jobs.push((seg.clone(), raw));
+        }
+        tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
+        let encoded: Vec<Result<EncodedBlock, String>> =
+            tipiti_hw::parallel_map(jobs, cores, |(seg, raw)| {
+                encode_avi_gop_block_framed(&info, &seg, &raw, 3)
+            });
+        for r in encoded {
+            let rec = writer.write_encoded_block(r?)?;
+            if rec.transform_id == TRANSFORM_VIDEO_AVI && rec.algo_id == ALGO_MULTIPLANE {
+                used_vid = true;
+                first_meta = Some((TRANSFORM_VIDEO_AVI, ALGO_MULTIPLANE));
+            } else if !used_vid && first_meta.is_none() {
+                first_meta = Some((rec.transform_id, rec.algo_id));
+            }
+        }
+        idx = end;
+    }
+    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
+}
