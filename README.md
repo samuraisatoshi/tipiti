@@ -88,5 +88,5 @@ Source-Available Non-Commercial & Copyleft License (`LicenseRef-Tipiti-NC-MITNC-
 
 - **Personal, independent professional, and research use:** free of charge.
 - **Non-commercial distribution inside another product:** allowed if the incorporating product is also released as open source under the same license.
-- **Commercial use inside another product or service:** requires a separate prior written Commercial License authorized by the author.
+- **Commercial products, public or private commercial streaming services (e.g., Netflix, Disney+, YouTube, VOD/OTT/CDN platforms), and any derivation or combination of the Work or its methodology:** require a separate prior written Commercial License authorized by the author; unauthorized commercial use or methodological derivation infringes the Copyright Holder's rights.
 - **MITNC-1.0 (`NO CLAUDE`) clause:** excludes Anthropic, PBC, its Affiliates, and associated systems/models from accessing, copying, training on, evaluating on, or otherwise using the Work.
