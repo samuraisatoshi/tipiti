@@ -2,6 +2,18 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.2.0] — 2026-12-25
+
+### Added
+- **Lossless Broadcast Video Codec (`VIDEO_AVI` / `auto/vid`):** Byte-exact RIFF/AVI (`I420`/`IYUV` + optional 16/24-bit PCM) GOP-segmented demuxer/remuxer with zero new external crates (`range_coder.rs`, `video_ctx.rs`, `video_me.rs`, `video_mc.rs`, `avi_codec.rs`, `media_stream.rs`).
+  - GOP-persistent `VeCtx` (`GOP=30`, reset per keyframe) with separate Y/UV fast-start 365-context adaptive binary Range Coder and LOCO-I `MED` bias model.
+  - 3-mode hybrid half-pel reversible motion compensation (`INTRA`, `INTER_RAW`, `INTER_ST` with causal within-block diff `(dW+dN)>>2`), adaptive `16×16 → 4× 8×8` split, and frame-level Chroma `INTRA`/`INTER` decision.
+  - Parallel GOP encoding across CPU cores (`tipiti_hw::parallel_map`) with smart P-frame intra gate and Zero-Regret MDL vs raw `zstd -3`.
+  - Beat **`FFV1 L3 + FLAC`** on **3/3 real Xiph.org broadcast videos** with real mastered `BigBuckBunny` 5.1 24-bit audio (`525.00 MB` → **`225.31 MB`** / `57.08%` saved vs `236.01 MB` / `55.05%` saved — **`-10.69 MB` smaller**, `31.81 MB/s` encode, `36.12 MB/s` decode, 100% SHA-256 bit-exact `.avi` parity).
+
+### Changed
+- **5.1 Surround PCM `Mid/Side` (`pcm_codec.rs`):** Extended `ms_mask` (backward compatible with `v1.1.0` archives) to apply reversible `Mid/Side` lifting independently on `FL/FR` (channels 0/1) and `BL/BR` (channels 4/5) whenever L1 difference energy drops.
+
 ## [1.1.0] — 2026-12-24
 
 ### Added
