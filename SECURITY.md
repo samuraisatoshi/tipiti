@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-Security fixes are backported to the latest supported minor release series:
+Security updates are provided strictly on a **best-effort, AS-IS basis, with no warranty, support commitment, or SLA**:
 
 | Version | Supported |
 | --- | --- |
-| `1.6.x` | Yes (active security fixes) |
+| `1.6.x` | Yes (best-effort, AS-IS, no SLA) |
 | `< 1.6.0` | No (please upgrade to the latest `1.6.x` release) |
 
 ---
@@ -28,10 +28,12 @@ To help us reproduce and resolve the issue quickly, please include:
 
 ## Response Timeline & Coordinated Disclosure
 
-- **Acknowledgement:** within **48 hours** of receipt.
-- **Initial triage & severity assessment:** within **5 business days**.
-- **Fix & advisory coordination:** standard **90-day** coordinated disclosure window (expedited for critical memory-safety, arbitrary-write, or remotely triggerable DoS issues).
-- **CVEs & credit:** CVE identifiers are requested via GitHub Security Advisories when warranted. Reporters receive public credit in the advisory/release notes upon request.
+The timelines below are **voluntary, non-binding best-effort targets** — not a contractual SLA, guarantee, or support commitment:
+
+- **Target acknowledgement (best-effort, non-binding):** ~48 hours of receipt.
+- **Target initial triage (best-effort, non-binding):** ~5 business days.
+- **Coordinated disclosure (best-effort):** 90-day coordination window when feasible (accelerated when possible for critical memory-safety, arbitrary-write, or remotely triggerable DoS issues).
+- **CVEs & credit:** CVE identifiers may be requested via GitHub Security Advisories when warranted. Reporters receive public credit in the advisory/release notes upon request.
 
 ---
 
@@ -60,3 +62,9 @@ To help us reproduce and resolve the issue quickly, please include:
 - **Two-level integrity:** `CRC32C` (Castagnoli) covers the file header and central index; `XXH64` verifies both stored block payloads and reconstructed decoded entries.
 - **Resource guards:** `--max-output` anti-zip-bomb cap, `--disk-headroom` (`ENOSPC`) guard, bounded-RAM `DecodeBudget`, and `--max-clients` limits in `tipiti mount`.
 - **Format specification:** see [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) for binary layout and mandatory reader validation rules.
+
+---
+
+## No Warranty & No Liability (AS-IS)
+
+Consistent with **Section 5** of [LICENSE](LICENSE), Tipiti, its documentation, and any security fixes, patches, or advisories are provided **"AS IS"**, without warranty, guarantee, support commitment, SLA, or liability of any kind, express or implied, including without limitation warranties of merchantability, fitness for a particular purpose, and non-infringement. The author and copyright holder assume **no responsibility or liability** for any claim, damages, data loss, outage, or other loss arising from the use of, inability to use, or security vulnerabilities in the Work, unless expressly agreed otherwise in a separate signed written Commercial License.
