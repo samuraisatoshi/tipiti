@@ -122,3 +122,42 @@ Notable per-file wins (`Tipiti v1.3.0` vs `Tipiti v1.2.0` / `zstd -3`):
 - `btop` (`1,244,152 B`): `502,156 B` (`v1.2.0`) / `500,897 B` (`zstd -3`) / `416,514 B` (`zstd -19`) → **`409,262 B`** (`auto/bin`, beats even `zstd -19`).
 - `rg` (`6,589,088 B`): `1,926,997 B` (`v1.2.0`) / `1,882,543 B` (`zstd -3`) → **`1,699,730 B`** (`auto/bin`, **`-182,813 B`** vs `zstd -3`).
 - `go` (`16,087,906 B`): `6,439,120 B` (`v1.2.0`) / `6,395,981 B` (`zstd -3`) → **`6,012,619 B`** (`auto/bin`, **`-383,362 B`** vs `zstd -3`).
+
+## 11. High-Throughput Multi-Client Streaming Mount (`tipiti mount v1.4.0`)
+
+Measured on Apple M5 (10 cores, 32 GiB RAM) over loopback NFSv3 TCP (`--serve-only`, `depth=16 × 1 MiB`) with **100% SHA-256 parity** and zero disk extraction. Animated architecture walkthrough: [`docs/assets/tipiti-v14-streaming-mount.mp4`](assets/tipiti-v14-streaming-mount.mp4) ([GIF preview](assets/tipiti-v14-streaming-mount.gif)).
+
+### 11.1 `v1.3.0` vs `v1.4.0` Cold & Warm Streaming
+
+| File (Route) | Original | Compressed | `v1.3.0` (64M, `d=1`) | `v1.3.0` (1G, `d=1`) | **`v1.4.0` (1G auto, `d=16`)** | Gain vs `v1.3.0` (1G) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `video_1080p.avi` (`auto/vid`, cold) | `373.30 MB` | `17.40 MB` *(bundle, 4.44%)* | `1.31 MB/s` *(10 MiB win)* | `96.13 MB/s` | **`220.21 MB/s`** *(sweep: `224.41`)* | **`2.29×`** (`168×` vs 64M) |
+| `video_1080p.avi` (`auto/vid`, warm) | `373.30 MB` | idem | `1.41 MB/s` *(10 MiB win)* | `432.99 MB/s` | **`2,270.82 MB/s`** *(sweep: `2,344.90`)* | **`5.24×`** (`1,610×` vs 64M) |
+| `cinema_rgb16.ppm` (`auto/r16`, cold) | `4.72 MB` | idem | `321.19 MB/s` | `312.02 MB/s` | **`599.86 MB/s`** *(7.9 ms)* | **`1.92×`** |
+| `cinema_rgb16.ppm` (`auto/r16`, warm) | `4.72 MB` | idem | `1,378.28 MB/s` | `1,385.33 MB/s` | **`2,195.17 MB/s`** *(2.1 ms)* | **`1.58×`** |
+| `cmake` (`auto/bin`, cold) | `14.08 MB` | idem | `420.38 MB/s` | `416.50 MB/s` | **`506.74 MB/s`** *(27.8 ms)* | **`1.22×`** |
+| `cmake` (`auto/bin`, warm) | `14.08 MB` | idem | `1,178.11 MB/s` | `1,168.70 MB/s` | **`2,135.81 MB/s`** *(6.6 ms)* | **`1.83×`** |
+| `cloud_logs.log` (`auto/log`, cold / warm) | `4.64 MB` | `53.1 KB` *(98.85% saved)* | — | — | **`909.50 / 2,087.42 MB/s`** *(5.1 / 2.2 ms)* | `peak_buf=4.4 MiB` |
+
+*(224.41 MB/s cold equals **2.88× real-time** 1080p25 `I420` playback at `77.8 MB/s`. Live HTTP `206` bridge with `ffmpeg` proxy transcoding ran `/video_1080p.avi` at **`208.38 MB/s` cold / `1,426.45 MB/s` warm** and `/live_lossless.mp4` fMP4 at **`286.1 fps` (`11.4×` real-time)**.)*
+
+### 11.2 Parameterized `--buffer-size` Sweep, Reverse Playback & Oversized Hot-Slot (`video_1080p.avi`)
+
+| Mode / Configuration | Cold | Warm | Hits | Misses | Prefetched | Evictions | Peak Buffer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `--buffer-size auto` *(cache 1 GiB)* | **`224.41 MB/s`** *(1,663.5 ms)* | **`2,344.90 MB/s`** *(159.2 ms)* | `690` (`95.8%`) | `1` | `3` | `0` | `356.0 MiB` |
+| `--buffer-size 32M` *(cache 1 GiB)* | `119.42 MB/s` *(3,125.8 ms)* | `2,206.48 MB/s` *(169.2 ms)* | `680` (`94.4%`) | `4` | `0` | `0` | `356.0 MiB` |
+| `--buffer-size 128M` *(cache 1 GiB)* | `218.37 MB/s` *(1,709.5 ms)* | `2,226.87 MB/s` *(167.6 ms)* | `687` (`95.4%`) | `1` | `3` | `0` | `356.0 MiB` |
+| `--buffer-size 256M` *(cache 1 GiB)* | `212.98 MB/s` *(1,752.7 ms)* | `2,168.72 MB/s` *(172.1 ms)* | `690` (`95.8%`) | `1` | `3` | `0` | `356.0 MiB` |
+| `--cache-size 256M --buffer-size 128M` | **`204.26 MB/s`** *(1,827.5 ms)* | — | `320` (`88.9%`) | `1` | `3` | **`2`** | **`178.0 MiB`** |
+| Reverse (`GOP 3→2→1→0`, `256M`) | `[818.01, 750.68, 0.49, 0.37]` ms | — | `2` (`50.0%`) | `2` | `2` | `0` | `356.0 MiB` |
+| Oversized GOP (`--cache-size 32M`, 10 MiB) | `13.42 MB/s` *(781.1 ms, `10.2×` vs `v1.3.0`)* | — | `9` (`90.0%`) | `1` | `0` | `0` | hot-slot |
+
+### 11.3 Multi-Client Concurrency, Fairness & Resource Caps
+
+| Scenario | Total Volume | Result | `VfsStats` Highlights |
+| --- | ---: | --- | --- |
+| 6 concurrent clients on same 1080p AVI | `2.24 GB` *(SHA-256 ok)* | **`1,120.12 MB/s`** aggregate *(1,847.5–1,853.0 ms/client)* | `hits=2,128 [98.5%]`, `misses=1`, `coalesced=31`, `streams=6`, `peak_inflight=267.0 MiB` |
+| 2 opposite playheads on same AVI (`0→1` vs `3→2`) | `1.0 MiB` reads | fwd `[916.63, 0.14]` ms / rev `[977.37, 0.21]` ms | `streams=2`, **`cancelled=0`**, `misses=2`, `prefetched=2` |
+| Fairness (*flooder* AVI vs light HTML+MP4) | 20 light reads | **`p50 = 0.05 ms`** *(19/20 in `0.04–0.47 ms`)* | `streams=4`, `decode_waits=1`, `hits=341 [89.7%]` |
+| Tight cap (`256M` cache / `128M` buf / `4` workers) × 4 | `1.49 GB` *(SHA-256 ok)* | **`700.41 MB/s`** aggregate *(2,090.7–2,095.9 ms/client)* | **`peak_buf=178.0 MiB`**, **`peak_inflight=178.0 MiB`**, `misses=1`, `evictions=2` |

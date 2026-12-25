@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
 use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
-const VERSION: &str = "tipiti 1.3.0 (rust, tipiti-v1 auto/bin + video-avi + pcm-ms + tensors + cloud-logs + tpl + struct + raw16 + mount + metal4)";
+const VERSION: &str = "tipiti 1.4.0 (rust, tipiti-v1 streaming-mount + auto/bin + video-avi + pcm-ms + tensors + cloud-logs + tpl + struct + raw16 + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
@@ -36,6 +36,7 @@ fn usage() -> &'static str {
        --no-dedup             Disable cross-file/intra-file block deduplication\n\
        --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
        --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
+       --buffer-size SIZE     Mount streaming read-ahead buffer (default: auto)\n\
        --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
        --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
        -V, --version          Show version information\n\
@@ -477,17 +478,13 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
             batch_bytes = 0;
             let results: Vec<Result<(), String>> =
                 tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-            for r in results {
-                r?;
-            }
+            for r in results { r?; }
         }
     }
     if !batch.is_empty() {
         let results: Vec<Result<(), String>> =
             tipiti_hw::parallel_map(batch, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-        for r in results {
-            r?;
-        }
+        for r in results { r?; }
     }
     println!(
         "OK: {} ({} entries, {} unique / {} total blocks verified across {} cores, page={})",

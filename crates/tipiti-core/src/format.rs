@@ -323,6 +323,23 @@ impl ArchiveReader {
         Ok(buf)
     }
 
+    /// Lock-free positional read for concurrent VFS workers (`pread` on Unix).
+    pub fn read_raw_block_at(&self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
+        let mut buf = vec![0u8; rec.comp_len as usize];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            self.file.read_exact_at(&mut buf, rec.offset).map_err(|e| format!("pread block: {e}"))?;
+        }
+        #[cfg(not(unix))]
+        {
+            let mut fh = self.file.try_clone().map_err(|e| format!("clone archive handle: {e}"))?;
+            fh.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
+            fh.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
+        }
+        Ok(buf)
+    }
+
     /// Streams one entry block-by-block to `writer`, enforcing `remaining_budget` and XXH64.
     pub fn extract_entry_streaming<W: Write>(
         &mut self,

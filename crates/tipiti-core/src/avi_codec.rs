@@ -289,40 +289,39 @@ pub fn decode_avi_gop_block(payload: &[u8], expected_raw_len: usize) -> Result<V
     pos = a_end;
 
     let mut ctx = VeCtx::new();
-    let (mut v_frames, mut prev_fr): (Vec<Vec<u8>>, Option<Vec<u8>>) = (Vec::with_capacity(n_frames), None);
-    for fi in 0..n_frames {
-        if pos + 4 > payload.len() { return Err("truncated AVI frame length".into()); }
-        let flen = r_u32(payload, pos) as usize;
-        pos += 4;
-        let fend = pos.checked_add(flen).ok_or("AVI frame overflow")?;
-        if fend > payload.len() { return Err("truncated AVI frame payload".into()); }
-        let fr = decode_frame_h5(&mut ctx, &payload[pos..fend], prev_fr.as_deref(), w, h, fi == 0)?;
-        pos = fend;
-        prev_fr = Some(fr.clone());
-        v_frames.push(fr);
-    }
-    if pos != payload.len() { return Err("trailing bytes in AVI video payload".into()); }
-
     let mut out = vec![0u8; expected_raw_len];
-    let (mut cursor, mut spos, mut vi, mut apos) = (0usize, 0usize, 0usize, 0usize);
+    let (mut cursor, mut spos, mut apos, mut vi) = (0usize, 0usize, 0usize, 0usize);
+    let mut prev_vid: Option<(usize, usize)> = None;
     for i in 0..n_spans {
         let base = i * 9;
         let (off, len, kind) = (r_u32(&span_bytes, base) as usize, r_u32(&span_bytes, base + 4) as usize, span_bytes[base + 8]);
+        let span_end = off.checked_add(len).filter(|&e| e <= expected_raw_len).ok_or("AVI span out of bounds")?;
         let gap = off.checked_sub(cursor).ok_or("AVI span overlap")?;
+        if spos + gap > skel.len() { return Err("AVI skeleton gap out of bounds".into()); }
         out[cursor..off].copy_from_slice(&skel[spos..spos + gap]);
         spos += gap;
         if kind == 0 {
-            let fr = v_frames.get(vi).ok_or("AVI video frame index out of bounds")?;
+            if vi >= n_frames { return Err("AVI extra video span".into()); }
+            if pos + 4 > payload.len() { return Err("truncated AVI frame length".into()); }
+            let flen = r_u32(payload, pos) as usize;
+            pos += 4;
+            let fend = pos.checked_add(flen).ok_or("AVI frame overflow")?;
+            if fend > payload.len() { return Err("truncated AVI frame payload".into()); }
+            let prev = prev_vid.map(|(s, e)| &out[s..e]);
+            let fr = decode_frame_h5(&mut ctx, &payload[pos..fend], prev, w, h, vi == 0)?;
             if fr.len() != len { return Err("AVI video frame length mismatch".into()); }
-            out[off..off + len].copy_from_slice(fr);
+            out[off..span_end].copy_from_slice(&fr);
+            pos = fend;
+            prev_vid = Some((off, span_end));
             vi += 1;
         } else {
             if apos + len > audio.len() { return Err("AVI audio slice out of bounds".into()); }
-            out[off..off + len].copy_from_slice(&audio[apos..apos + len]);
+            out[off..span_end].copy_from_slice(&audio[apos..apos + len]);
             apos += len;
         }
-        cursor = off + len;
+        cursor = span_end;
     }
+    if vi != n_frames || pos != payload.len() { return Err("trailing bytes in AVI video payload".into()); }
     let rem = expected_raw_len - cursor;
     if spos + rem != skel.len() { return Err("AVI skeleton tail mismatch".into()); }
     out[cursor..].copy_from_slice(&skel[spos..]);

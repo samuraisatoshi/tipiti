@@ -63,6 +63,27 @@ impl ResourceConfig {
     pub fn disk_swap_cache_entries(&self) -> usize {
         4096
     }
+
+    /// RAM-tiered default cache size for `tipiti mount` (fits multi-frame 1080p GOPs).
+    pub fn default_mount_cache_bytes(total_ram_bytes: u64) -> usize {
+        let bytes = if total_ram_bytes <= 4 * GIB {
+            128 * MIB
+        } else if total_ram_bytes <= 8 * GIB {
+            256 * MIB
+        } else if total_ram_bytes <= 16 * GIB {
+            512 * MIB
+        } else {
+            1024 * MIB
+        };
+        bytes as usize
+    }
+
+    /// Default streaming read-ahead buffer derived from the mount cache ceiling.
+    pub fn default_mount_buffer_bytes(cache_bytes: usize) -> usize {
+        (cache_bytes / 2)
+            .clamp((16 * MIB) as usize, (512 * MIB) as usize)
+            .min(cache_bytes)
+    }
 }
 
 /// Parses binary human sizes (`K`, `M`, `G`, `T`, optional `B`/`iB`) or plain byte counts.
@@ -133,5 +154,13 @@ mod tests {
         let high = ResourceConfig::from_ram(32 * GIB);
         assert_eq!(high.page_size as u64, 256 * MIB);
         assert!(high.validate().is_ok());
+        assert_eq!(ResourceConfig::default_mount_cache_bytes(4 * GIB) as u64, 128 * MIB);
+        assert_eq!(ResourceConfig::default_mount_cache_bytes(8 * GIB) as u64, 256 * MIB);
+        assert_eq!(ResourceConfig::default_mount_cache_bytes(16 * GIB) as u64, 512 * MIB);
+        assert_eq!(ResourceConfig::default_mount_cache_bytes(32 * GIB) as u64, 1024 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((128 * MIB) as usize) as u64, 64 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((256 * MIB) as usize) as u64, 128 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((512 * MIB) as usize) as u64, 256 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((1024 * MIB) as usize) as u64, 512 * MIB);
     }
 }
