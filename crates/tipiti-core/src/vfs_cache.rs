@@ -1,7 +1,11 @@
-// Concurrent zero-copy LRU block cache with single-flight coalescing and adaptive read-ahead.
-use crate::format::{ArchiveReader, BlockRecord, decode_block};
+// Concurrent zero-copy LRU cache with intelligent bidirectional streaming buffer and read-ahead.
+use crate::format::{
+    ALGO_STORE, ArchiveReader, BlockRecord, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_PCM_AUDIO,
+    TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO, TRANSFORM_VIDEO_AVI, decode_block,
+};
+use crate::resources::ResourceConfig;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
@@ -13,7 +17,35 @@ pub struct VfsStats {
     pub cache_misses: u64,
     pub coalesced_waits: u64,
     pub prefetch_completed: u64,
+    pub prefetch_cancelled: u64,
+    pub evictions: u64,
     pub bytes_served: u64,
+    pub peak_cache_bytes: usize,
+    pub buffer_target_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AccessMode {
+    ColdStart,
+    SeqForward,
+    SeqBackward,
+    RandomScrub,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StreamTrack {
+    last_blk: usize,
+    dir: i8,
+    streak: u32,
+    rand_streak: u32,
+    mode: AccessMode,
+    epoch: u64,
+}
+
+struct CacheEntry {
+    last_used: u64,
+    unread_prefetch: bool,
+    data: Arc<Vec<u8>>,
 }
 
 enum InFlightState {
@@ -24,13 +56,14 @@ enum InFlightState {
 type InFlightSlot = Arc<(Mutex<InFlightState>, Condvar)>;
 
 struct CacheState {
-    entries: HashMap<BlockKey, (u64, Arc<Vec<u8>>)>,
+    entries: HashMap<BlockKey, CacheEntry>,
     oversized_hot: Option<(BlockKey, Arc<Vec<u8>>)>,
     in_flight: HashMap<BlockKey, InFlightSlot>,
     cache_bytes: usize,
+    peak_cache_bytes: usize,
     cache_cap: usize,
     tick: u64,
-    seq_track: HashMap<u64, (usize, u32)>,
+    streams: HashMap<u64, StreamTrack>,
 }
 
 impl CacheState {
@@ -39,32 +72,51 @@ impl CacheState {
             || self.oversized_hot.as_ref().is_some_and(|(k, _)| *k == key)
     }
 
-    fn insert(&mut self, key: BlockKey, data: Arc<Vec<u8>>) {
+    fn insert(&mut self, key: BlockKey, data: Arc<Vec<u8>>, from_prefetch: bool) -> u64 {
         self.tick = self.tick.wrapping_add(1);
         let now = self.tick;
         let len = data.len();
         if len > self.cache_cap {
             self.oversized_hot = Some((key, data));
-            return;
+            return 0;
         }
-        if let Some((_, prev)) = self.entries.remove(&key) {
-            self.cache_bytes = self.cache_bytes.saturating_sub(prev.len());
+        if let Some(prev) = self.entries.remove(&key) {
+            self.cache_bytes = self.cache_bytes.saturating_sub(prev.data.len());
         }
+        let mut evicted = 0u64;
+        // Evict consumed entries before unread prefetched look-ahead blocks.
         while self.cache_bytes + len > self.cache_cap && !self.entries.is_empty() {
-            let Some(ok) = self.entries.iter().min_by_key(|(_, (t, _))| *t).map(|(&k, _)| k) else {
+            let Some(ok) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| (e.unread_prefetch, e.last_used))
+                .map(|(&k, _)| k)
+            else {
                 break;
             };
-            if let Some((_, evicted)) = self.entries.remove(&ok) {
-                self.cache_bytes = self.cache_bytes.saturating_sub(evicted.len());
+            if let Some(old) = self.entries.remove(&ok) {
+                self.cache_bytes = self.cache_bytes.saturating_sub(old.data.len());
+                evicted += 1;
             }
         }
         self.cache_bytes += len;
-        self.entries.insert(key, (now, data));
+        self.peak_cache_bytes = self.peak_cache_bytes.max(self.cache_bytes);
+        self.entries.insert(
+            key,
+            CacheEntry { last_used: now, unread_prefetch: from_prefetch, data },
+        );
+        evicted
     }
 }
 
+struct PrefetchJob {
+    node_id: u64,
+    epoch: u64,
+    rec: BlockRecord,
+}
+
 struct PrefetchQueue {
-    jobs: VecDeque<BlockRecord>,
+    jobs: VecDeque<PrefetchJob>,
     queued_bytes: usize,
     queued_keys: HashSet<BlockKey>,
     shutdown: bool,
@@ -76,7 +128,10 @@ struct Counters {
     misses: AtomicU64,
     coalesced: AtomicU64,
     prefetched: AtomicU64,
+    cancelled: AtomicU64,
+    evictions: AtomicU64,
     bytes_served: AtomicU64,
+    buffer_target: AtomicUsize,
 }
 
 pub struct BlockCache {
@@ -84,8 +139,33 @@ pub struct BlockCache {
     state: Arc<Mutex<CacheState>>,
     queue: Arc<(Mutex<PrefetchQueue>, Condvar)>,
     workers: Vec<thread::JoinHandle<()>>,
+    explicit_buffer_bytes: Option<usize>,
     max_readahead: usize,
     counters: Arc<Counters>,
+}
+
+fn clamp_target(val: usize, lo: usize, hi: usize) -> usize {
+    val.max(lo.min(hi)).min(hi)
+}
+
+fn effective_buffer_target(explicit: Option<usize>, cache_cap: usize, rec: &BlockRecord) -> usize {
+    if let Some(b) = explicit {
+        return b.min(cache_cap);
+    }
+    let auto_cap = (cache_cap * 3 / 5).max(16 * 1024 * 1024).min(cache_cap);
+    match rec.transform_id {
+        TRANSFORM_VIDEO_AVI => {
+            clamp_target((rec.raw_len as usize).saturating_mul(3), 64 * 1024 * 1024, auto_cap)
+        }
+        TRANSFORM_RAW16_MEDIA | TRANSFORM_PCM_AUDIO | TRANSFORM_TENSOR_AUTO | TRANSFORM_BIN_HOMOLOGY => {
+            let cap = (cache_cap / 2).max(32 * 1024 * 1024).min(cache_cap);
+            clamp_target((rec.raw_len as usize).saturating_mul(4), 32 * 1024 * 1024, cap)
+        }
+        _ if rec.algo_id == ALGO_STORE => {
+            (32 * 1024 * 1024).min((cache_cap / 2).max(16 * 1024 * 1024)).min(cache_cap)
+        }
+        _ => (16 * 1024 * 1024).min((cache_cap / 2).max(8 * 1024 * 1024)).min(cache_cap),
+    }
 }
 
 fn decode_and_store(
@@ -94,17 +174,25 @@ fn decode_and_store(
     key: BlockKey,
     rec: &BlockRecord,
     slot: &InFlightSlot,
+    from_prefetch: bool,
+    counters: &Counters,
 ) -> Result<Arc<Vec<u8>>, String> {
     let res = reader
         .read_raw_block_at(rec)
         .and_then(|payload| decode_block(rec, &payload))
         .map(Arc::new);
-    {
+    let evicted = {
         let mut st = state.lock().unwrap();
-        if let Ok(ref data) = res {
-            st.insert(key, Arc::clone(data));
-        }
+        let ev = if let Ok(ref data) = res {
+            st.insert(key, Arc::clone(data), from_prefetch)
+        } else {
+            0
+        };
         st.in_flight.remove(&key);
+        ev
+    };
+    if evicted > 0 {
+        counters.evictions.fetch_add(evicted, Ordering::Relaxed);
     }
     let (lock, cv) = &**slot;
     let mut guard = lock.lock().unwrap();
@@ -120,7 +208,7 @@ fn prefetch_worker(
     counters: Arc<Counters>,
 ) {
     loop {
-        let rec = {
+        let job = {
             let (lock, cv) = &*queue;
             let mut q = lock.lock().unwrap();
             while !q.shutdown && q.jobs.is_empty() {
@@ -129,15 +217,19 @@ fn prefetch_worker(
             if q.shutdown && q.jobs.is_empty() {
                 break;
             }
-            let Some(rec) = q.jobs.pop_front() else { continue };
-            let key = (rec.offset, rec.comp_len);
+            let Some(job) = q.jobs.pop_front() else { continue };
+            let key = (job.rec.offset, job.rec.comp_len);
             q.queued_keys.remove(&key);
-            q.queued_bytes = q.queued_bytes.saturating_sub(rec.raw_len as usize);
-            rec
+            q.queued_bytes = q.queued_bytes.saturating_sub(job.rec.raw_len as usize);
+            job
         };
-        let key = (rec.offset, rec.comp_len);
+        let key = (job.rec.offset, job.rec.comp_len);
         let slot = {
             let mut st = state.lock().unwrap();
+            if st.streams.get(&job.node_id).is_some_and(|t| t.epoch != job.epoch) {
+                counters.cancelled.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
             if st.is_cached(key) || st.in_flight.contains_key(&key) {
                 continue;
             }
@@ -145,25 +237,34 @@ fn prefetch_worker(
             st.in_flight.insert(key, Arc::clone(&slot));
             slot
         };
-        if decode_and_store(&reader, &state, key, &rec, &slot).is_ok() {
+        if decode_and_store(&reader, &state, key, &job.rec, &slot, true, &counters).is_ok() {
             counters.prefetched.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
 
 impl BlockCache {
-    pub fn new(reader: Arc<ArchiveReader>, cache_cap: usize, workers: usize, readahead: usize) -> Self {
+    pub fn new(
+        reader: Arc<ArchiveReader>,
+        cache_cap: usize,
+        buffer_bytes: Option<usize>,
+        workers: usize,
+        readahead: usize,
+    ) -> Self {
         let cap = cache_cap.max(1024 * 1024);
         let n_workers = workers.clamp(1, 16);
-        let max_ra = if readahead == 0 { (n_workers * 2).clamp(4, 16) } else { readahead };
+        let init_target = buffer_bytes
+            .unwrap_or_else(|| ResourceConfig::default_mount_buffer_bytes(cap))
+            .min(cap);
         let state = Arc::new(Mutex::new(CacheState {
             entries: HashMap::new(),
             oversized_hot: None,
             in_flight: HashMap::new(),
             cache_bytes: 0,
+            peak_cache_bytes: 0,
             cache_cap: cap,
             tick: 0,
-            seq_track: HashMap::new(),
+            streams: HashMap::new(),
         }));
         let queue = Arc::new((
             Mutex::new(PrefetchQueue {
@@ -175,12 +276,21 @@ impl BlockCache {
             Condvar::new(),
         ));
         let counters = Arc::new(Counters::default());
+        counters.buffer_target.store(init_target, Ordering::Relaxed);
         let mut handles = Vec::with_capacity(n_workers);
         for _ in 0..n_workers {
             let (r, s, q, c) = (Arc::clone(&reader), Arc::clone(&state), Arc::clone(&queue), Arc::clone(&counters));
             handles.push(thread::spawn(move || prefetch_worker(r, s, q, c)));
         }
-        Self { reader, state, queue, workers: handles, max_readahead: max_ra, counters }
+        Self {
+            reader,
+            state,
+            queue,
+            workers: handles,
+            explicit_buffer_bytes: buffer_bytes.map(|b| b.min(cap)),
+            max_readahead: readahead,
+            counters,
+        }
     }
 
     pub fn get_or_decode(&self, rec: &BlockRecord) -> Result<Arc<Vec<u8>>, String> {
@@ -194,9 +304,10 @@ impl BlockCache {
             let mut st = self.state.lock().unwrap();
             st.tick = st.tick.wrapping_add(1);
             let now = st.tick;
-            if let Some((last_used, data)) = st.entries.get_mut(&key) {
-                *last_used = now;
-                Action::Hit(Arc::clone(data))
+            if let Some(entry) = st.entries.get_mut(&key) {
+                entry.last_used = now;
+                entry.unread_prefetch = false;
+                Action::Hit(Arc::clone(&entry.data))
             } else if let Some((_, data)) = st.oversized_hot.as_ref().filter(|(k, _)| *k == key) {
                 Action::Hit(Arc::clone(data))
             } else if let Some(existing) = st.in_flight.get(&key) {
@@ -216,61 +327,146 @@ impl BlockCache {
                 self.counters.coalesced.fetch_add(1, Ordering::Relaxed);
                 let (lock, cv) = &*slot;
                 let mut guard = lock.lock().unwrap();
-                loop {
+                let res = loop {
                     match &*guard {
                         InFlightState::Pending => guard = cv.wait(guard).unwrap(),
-                        InFlightState::Ready(res) => return res.clone(),
+                        InFlightState::Ready(res) => break res.clone(),
                     }
+                };
+                if res.is_ok()
+                    && let Some(e) = self.state.lock().unwrap().entries.get_mut(&key)
+                {
+                    e.unread_prefetch = false;
                 }
+                res
             }
             Action::Decode(slot) => {
                 self.counters.misses.fetch_add(1, Ordering::Relaxed);
-                decode_and_store(&self.reader, &self.state, key, rec, &slot)
+                decode_and_store(&self.reader, &self.state, key, rec, &slot, false, &self.counters)
             }
         }
     }
 
-    /// Detects sequential block progression and queues upcoming blocks within cache budget.
+    /// Adapts direction, byte window, watermark refill, and seek cancellation per file.
     pub fn note_access_and_prefetch(&self, node_id: u64, cur_blk: usize, file_blocks: &[BlockRecord]) {
-        let (cands, budget) = {
+        let Some(cur_rec) = file_blocks.get(cur_blk) else { return };
+        let cur_raw_len = cur_rec.raw_len as usize;
+        let (cands, cur_gen, seek_occurred, q_budget) = {
             let mut st = self.state.lock().unwrap();
-            let prev = st.seq_track.get(&node_id).copied();
-            if prev.is_some_and(|(last, _)| last == cur_blk) {
+            let prev = st.streams.get(&node_id).copied();
+            if prev.is_some_and(|p| p.last_blk == cur_blk) {
                 return;
             }
-            let streak = match prev {
-                Some((last, s)) if last.checked_add(1) == Some(cur_blk) => (s + 1).min(32),
-                _ => 0,
+            let target = effective_buffer_target(self.explicit_buffer_bytes, st.cache_cap, cur_rec);
+            self.counters.buffer_target.store(target, Ordering::Relaxed);
+            let (track, seek_occurred) = match prev {
+                None => (
+                    StreamTrack {
+                        last_blk: cur_blk,
+                        dir: 1,
+                        streak: 0,
+                        rand_streak: 0,
+                        mode: if cur_blk == 0 { AccessMode::ColdStart } else { AccessMode::RandomScrub },
+                        epoch: 1,
+                    },
+                    false,
+                ),
+                Some(p) if cur_blk > p.last_blk && cur_blk - p.last_blk <= 2 => (
+                    StreamTrack {
+                        last_blk: cur_blk, dir: 1, streak: (p.streak + 1).min(64),
+                        rand_streak: 0, mode: AccessMode::SeqForward, epoch: p.epoch,
+                    },
+                    false,
+                ),
+                Some(p) if p.last_blk > cur_blk && p.last_blk - cur_blk <= 2 => (
+                    StreamTrack {
+                        last_blk: cur_blk, dir: -1, streak: (p.streak + 1).min(64),
+                        rand_streak: 0, mode: AccessMode::SeqBackward, epoch: p.epoch,
+                    },
+                    false,
+                ),
+                Some(p) => (
+                    StreamTrack {
+                        last_blk: cur_blk,
+                        dir: if cur_blk > p.last_blk { 1 } else { -1 },
+                        streak: 0,
+                        rand_streak: (p.rand_streak + 1).min(16),
+                        mode: AccessMode::RandomScrub,
+                        epoch: p.epoch + 1,
+                    },
+                    true,
+                ),
             };
-            st.seq_track.insert(node_id, (cur_blk, streak));
-            let want = if streak == 0 {
-                if cur_blk == 0 { 2.min(self.max_readahead) } else { 1 }
-            } else {
-                (1 + streak as usize * 2).min(self.max_readahead)
+            st.streams.insert(node_id, track);
+            let (desired_bytes, mut max_steps) = match track.mode {
+                AccessMode::ColdStart => ((target / 2).max(cur_raw_len.saturating_mul(2)).min(target), 256),
+                AccessMode::SeqForward | AccessMode::SeqBackward => {
+                    let b = if track.streak == 1 { (target * 3 / 4).max(cur_raw_len).min(target) } else { target };
+                    (b, 256)
+                }
+                AccessMode::RandomScrub if track.rand_streak >= 2 => (0, 0),
+                AccessMode::RandomScrub => (cur_raw_len.min(target), 1),
             };
-            let start = cur_blk.saturating_add(1);
-            let end = start.saturating_add(want).min(file_blocks.len());
+            if self.max_readahead > 0 {
+                max_steps = max_steps.min(self.max_readahead);
+            }
+            let mut ready_bytes = 0usize;
+            let mut cand_bytes = 0usize;
             let mut out = Vec::new();
-            for rec in file_blocks.get(start..end).unwrap_or(&[]) {
-                if (rec.raw_len as usize) > st.cache_cap {
+            let mut pos = cur_blk as isize;
+            for _ in 0..max_steps {
+                pos += track.dir as isize;
+                if pos < 0 || pos >= file_blocks.len() as isize {
+                    break;
+                }
+                let rec = &file_blocks[pos as usize];
+                let sz = rec.raw_len as usize;
+                // Skip oversized blocks so prefetch never evicts `oversized_hot`.
+                if sz > st.cache_cap {
                     continue;
                 }
                 let key = (rec.offset, rec.comp_len);
-                if !st.is_cached(key) && !st.in_flight.contains_key(&key) {
+                if st.is_cached(key) || st.in_flight.contains_key(&key) {
+                    ready_bytes = ready_bytes.saturating_add(sz);
+                } else if ready_bytes.saturating_add(cand_bytes).saturating_add(sz) <= desired_bytes
+                    || (ready_bytes == 0 && out.is_empty() && sz <= desired_bytes)
+                {
+                    cand_bytes = cand_bytes.saturating_add(sz);
                     out.push(rec.clone());
+                } else {
+                    break;
                 }
             }
-            (out, (st.cache_cap / 2).max(16 * 1024 * 1024))
+            if !seek_occurred && desired_bytes > 0 && ready_bytes >= desired_bytes * 3 / 4 {
+                out.clear();
+            }
+            (out, track.epoch, seek_occurred, target.max(st.cache_cap / 2))
         };
-        if cands.is_empty() {
+        if cands.is_empty() && !seek_occurred {
             return;
         }
         let mut pushed = 0usize;
+        let mut cancelled = 0u64;
         {
             let (lock, cv) = &*self.queue;
             let mut q = lock.lock().unwrap();
             if q.shutdown {
                 return;
+            }
+            if seek_occurred {
+                let mut i = 0usize;
+                while i < q.jobs.len() {
+                    if q.jobs[i].node_id == node_id && q.jobs[i].epoch != cur_gen {
+                        if let Some(old) = q.jobs.remove(i) {
+                            let ok = (old.rec.offset, old.rec.comp_len);
+                            q.queued_keys.remove(&ok);
+                            q.queued_bytes = q.queued_bytes.saturating_sub(old.rec.raw_len as usize);
+                            cancelled += 1;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
             }
             for rec in cands {
                 let key = (rec.offset, rec.comp_len);
@@ -278,12 +474,12 @@ impl BlockCache {
                     continue;
                 }
                 let sz = rec.raw_len as usize;
-                if q.queued_bytes > 0 && q.queued_bytes.saturating_add(sz) > budget {
+                if q.queued_bytes > 0 && q.queued_bytes.saturating_add(sz) > q_budget {
                     break;
                 }
                 q.queued_bytes = q.queued_bytes.saturating_add(sz);
                 q.queued_keys.insert(key);
-                q.jobs.push_back(rec);
+                q.jobs.push_back(PrefetchJob { node_id, epoch: cur_gen, rec });
                 pushed += 1;
             }
             if pushed == 1 {
@@ -292,6 +488,9 @@ impl BlockCache {
                 cv.notify_all();
             }
         }
+        if cancelled > 0 {
+            self.counters.cancelled.fetch_add(cancelled, Ordering::Relaxed);
+        }
     }
 
     pub fn record_bytes(&self, n: u64) {
@@ -299,12 +498,17 @@ impl BlockCache {
     }
 
     pub fn stats(&self) -> VfsStats {
+        let peak_cache_bytes = self.state.lock().unwrap().peak_cache_bytes;
         VfsStats {
             cache_hits: self.counters.hits.load(Ordering::Relaxed),
             cache_misses: self.counters.misses.load(Ordering::Relaxed),
             coalesced_waits: self.counters.coalesced.load(Ordering::Relaxed),
             prefetch_completed: self.counters.prefetched.load(Ordering::Relaxed),
+            prefetch_cancelled: self.counters.cancelled.load(Ordering::Relaxed),
+            evictions: self.counters.evictions.load(Ordering::Relaxed),
             bytes_served: self.counters.bytes_served.load(Ordering::Relaxed),
+            peak_cache_bytes,
+            buffer_target_bytes: self.counters.buffer_target.load(Ordering::Relaxed),
         }
     }
 }

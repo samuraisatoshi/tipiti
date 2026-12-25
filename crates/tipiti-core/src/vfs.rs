@@ -11,13 +11,14 @@ pub const DEFAULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Copy)]
 pub struct VfsOptions {
     pub cache_bytes: usize,
+    pub buffer_bytes: Option<usize>,
     pub workers: usize,
     pub readahead: usize,
 }
 
 impl Default for VfsOptions {
     fn default() -> Self {
-        Self { cache_bytes: DEFAULT_CACHE_BYTES, workers: 4, readahead: 0 }
+        Self { cache_bytes: DEFAULT_CACHE_BYTES, buffer_bytes: None, workers: 4, readahead: 0 }
     }
 }
 
@@ -78,7 +79,10 @@ pub struct VirtualFs {
 
 impl VirtualFs {
     pub fn open(path: &Path, cache_cap_bytes: usize) -> Result<Self, String> {
-        Self::open_with_options(path, VfsOptions { cache_bytes: cache_cap_bytes, workers: 4, readahead: 0 })
+        Self::open_with_options(
+            path,
+            VfsOptions { cache_bytes: cache_cap_bytes, buffer_bytes: None, workers: 4, readahead: 0 },
+        )
     }
 
     /// Opens an archive index and initializes the concurrent block cache and read-ahead pool.
@@ -157,7 +161,7 @@ impl VirtualFs {
             }
         }
 
-        let cache = BlockCache::new(Arc::clone(&reader), opts.cache_bytes, opts.workers, opts.readahead);
+        let cache = BlockCache::new(Arc::clone(&reader), opts.cache_bytes, opts.buffer_bytes, opts.workers, opts.readahead);
         Ok(Self { reader, nodes, total_raw, cache })
     }
 
@@ -328,7 +332,10 @@ mod tests {
         w.finish_entry(p1, seq_all.len() as u64, xxh64(&seq_all, 0), 0, 1);
         w.finish().unwrap();
 
-        let vfs = Arc::new(VirtualFs::open_with_options(&arch, VfsOptions { cache_bytes: 1024 * 1024, workers: 4, readahead: 4 }).unwrap());
+        let vfs = Arc::new(VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 1024 * 1024, buffer_bytes: None, workers: 4, readahead: 4 },
+        ).unwrap());
         let _ = std::fs::remove_file(&arch);
         let ov_id = vfs.lookup(1, "oversized.bin").unwrap();
         let results: Vec<Vec<u8>> = std::thread::scope(|s| {
@@ -357,5 +364,71 @@ mod tests {
         }
         assert_eq!(rebuilt, seq_all);
         assert!(vfs.stats().prefetch_completed >= 1);
+    }
+
+    #[test]
+    fn test_buffer_intelligence_byte_budget_reverse_seek_and_eviction() {
+        let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let arch = std::env::temp_dir().join(format!("tipiti-vfs-buf-{ns}.tipiti"));
+        let mut w = ArchiveWriter::create(&arch).unwrap();
+        let p = w.begin_entry("stream.bin".into(), 0o644, 1_700_000_000_000_000_000).unwrap();
+        let mut all = Vec::new();
+        for bi in 0..12u8 {
+            let blk: Vec<u8> = (0..(256 * 1024)).map(|i| ((i * 11) as u8).wrapping_add(bi.wrapping_mul(17))).collect();
+            all.extend_from_slice(&blk);
+            w.write_encoded_block(encode_block_framed(ContentKind::Binary, &blk, 3).unwrap()).unwrap();
+        }
+        w.finish_entry(p, all.len() as u64, xxh64(&all, 0), 0, 1);
+        w.finish().unwrap();
+
+        // 1. Byte-budgeted parameterized buffer (readahead=0) fills ahead sequentially.
+        let vfs = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 4 * 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 4, readahead: 0 },
+        ).unwrap();
+        let fid = vfs.lookup(1, "stream.bin").unwrap();
+        let bsz = 256 * 1024u64;
+        assert_eq!(vfs.read_range(fid, 0, bsz as u32).unwrap().0, &all[..bsz as usize]);
+        assert_eq!(vfs.read_range(fid, bsz, bsz as u32).unwrap().0, &all[bsz as usize..(2 * bsz) as usize]);
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(vfs.stats().prefetch_completed >= 2, "stats={:?}", vfs.stats());
+        assert_eq!(vfs.stats().buffer_target_bytes, 1024 * 1024);
+
+        // 2. Reverse playback (11 -> 10 -> 9 -> 8) triggers backward read-ahead so 7 hits cache.
+        let vfs_rev = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 4 * 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 4, readahead: 0 },
+        ).unwrap();
+        let rfid = vfs_rev.lookup(1, "stream.bin").unwrap();
+        for bi in [11u64, 10, 9, 8] {
+            let off = bi * bsz;
+            assert_eq!(vfs_rev.read_range(rfid, off, bsz as u32).unwrap().0, &all[off as usize..(off + bsz) as usize]);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let hits_before = vfs_rev.stats().cache_hits;
+        let off7 = 7 * bsz;
+        assert_eq!(vfs_rev.read_range(rfid, off7, bsz as u32).unwrap().0, &all[off7 as usize..(off7 + bsz) as usize]);
+        assert!(vfs_rev.stats().cache_hits > hits_before, "expected reverse hit: {:?}", vfs_rev.stats());
+
+        // 3. Tight cache exercises buffer-aware eviction and scrub throttling with exact parity.
+        let vfs_ev = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 1024 * 1024, buffer_bytes: Some(512 * 1024), workers: 2, readahead: 0 },
+        ).unwrap();
+        let efid = vfs_ev.lookup(1, "stream.bin").unwrap();
+        for bi in 0..6u64 {
+            let off = bi * bsz;
+            assert_eq!(vfs_ev.read_range(efid, off, bsz as u32).unwrap().0, &all[off as usize..(off + bsz) as usize]);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        for bi in [11u64, 2, 9, 0, 7] {
+            let off = bi * bsz;
+            assert_eq!(vfs_ev.read_range(efid, off, bsz as u32).unwrap().0, &all[off as usize..(off + bsz) as usize]);
+        }
+        let st = vfs_ev.stats();
+        assert!(st.evictions >= 1, "expected evictions >= 1, got {st:?}");
+        assert!(st.peak_cache_bytes > 0 && st.peak_cache_bytes <= 1024 * 1024, "bad peak: {st:?}");
+        assert_eq!(st.buffer_target_bytes, 512 * 1024);
+        let _ = std::fs::remove_file(&arch);
     }
 }

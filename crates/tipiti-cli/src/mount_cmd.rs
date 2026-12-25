@@ -9,25 +9,25 @@ use tipiti_core::nfs3::Nfs3Server;
 use tipiti_core::vfs::{VfsOptions, VirtualFs};
 use tipiti_core::{ResourceConfig, format_size};
 
-fn nfs_opts(port: u16, linux: bool) -> String {
+fn nfs_opts(port: u16, linux: bool, nfs_ra: usize) -> String {
     if linux {
         format!("nolock,soft,intr,vers=3,tcp,rsize=1048576,actimeo=300,port={port},mountport={port},ro")
     } else {
-        format!("nolocks,soft,intr,deadtimeout=5,vers=3,tcp,rsize=1048576,readahead=16,acregmin=60,acregmax=300,acdirmin=60,acdirmax=300,port={port},mountport={port},ro")
+        format!("nolocks,soft,intr,deadtimeout=5,vers=3,tcp,rsize=1048576,readahead={nfs_ra},acregmin=60,acregmax=300,acdirmin=60,acdirmax=300,port={port},mountport={port},ro")
     }
 }
 
-fn mount_nfs(port: u16, mnt: &Path) -> Result<(), String> {
+fn mount_nfs(port: u16, mnt: &Path, nfs_ra: usize) -> Result<(), String> {
     let export = format!("127.0.0.1:/tipiti-{port}");
     #[cfg(target_os = "macos")]
     let status = Command::new("/sbin/mount_nfs")
-        .args(["-o", &nfs_opts(port, false), &export])
+        .args(["-o", &nfs_opts(port, false, nfs_ra), &export])
         .arg(mnt)
         .status()
         .map_err(|e| format!("failed to run /sbin/mount_nfs: {e}"))?;
     #[cfg(target_os = "linux")]
     let status = Command::new("mount")
-        .args(["-t", "nfs", "-o", &nfs_opts(port, true), &export])
+        .args(["-t", "nfs", "-o", &nfs_opts(port, true, nfs_ra), &export])
         .arg(mnt)
         .status()
         .map_err(|e| format!("failed to run mount: {e}"))?;
@@ -50,7 +50,20 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
     let default_cache = ResourceConfig::default_mount_cache_bytes(tipiti_hw::total_ram_bytes());
     let default_workers = tipiti_hw::available_cores().clamp(2, 8);
     let opts = crate::args::parse_mount(raw_args, default_cache, default_workers)?;
-    let vfs_opts = VfsOptions { cache_bytes: opts.cache_bytes, workers: opts.workers, readahead: opts.readahead };
+    let vfs_opts = VfsOptions {
+        cache_bytes: opts.cache_bytes,
+        buffer_bytes: opts.buffer_bytes,
+        workers: opts.workers,
+        readahead: opts.readahead,
+    };
+    let eff_buf = opts
+        .buffer_bytes
+        .unwrap_or_else(|| ResourceConfig::default_mount_buffer_bytes(opts.cache_bytes));
+    let nfs_ra = (eff_buf / (1024 * 1024)).clamp(4, 64);
+    let buf_label = match opts.buffer_bytes {
+        Some(b) => format_size(b as u64),
+        None => format!("auto(<={})", format_size(eff_buf as u64)),
+    };
     let vfs = VirtualFs::open_with_options(&opts.archive, vfs_opts)?;
     let files = vfs.node_count().saturating_sub(1);
     let raw_bytes = vfs.total_raw_bytes();
@@ -59,7 +72,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
     let port = srv.port();
     let stop = srv.shutdown_handle();
     let ra_label = if opts.readahead == 0 {
-        format!("auto({})", (opts.workers * 2).clamp(4, 16))
+        "auto".to_string()
     } else {
         opts.readahead.to_string()
     };
@@ -69,22 +82,22 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
 
     if opts.serve_only {
         println!(
-            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3, cache={}, workers={}, readahead={})",
+            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3, cache={}, buffer={}, workers={}, readahead={})",
             opts.archive.display(), files, format_size(raw_bytes), port,
-            format_size(opts.cache_bytes as u64), opts.workers, ra_label
+            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label
         );
-        println!("hint: mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false));
+        println!("hint: mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra));
     } else if let Some(mnt) = &opts.mountpoint {
         fs::create_dir_all(mnt).map_err(|e| format!("create mountpoint {}: {e}", mnt.display()))?;
-        if let Err(e) = mount_nfs(port, mnt) {
+        if let Err(e) = mount_nfs(port, mnt, nfs_ra) {
             stop.store(true, Ordering::Relaxed);
             let _ = server_thread.join();
             return Err(e);
         }
         println!(
-            "mounted {} -> {} ({} entries, {} raw, ro NFSv3 127.0.0.1:{}, cache={}, workers={}, readahead={})",
+            "mounted {} -> {} ({} entries, {} raw, ro NFSv3 127.0.0.1:{}, cache={}, buffer={}, workers={}, readahead={})",
             opts.archive.display(), mnt.display(), files, format_size(raw_bytes), port,
-            format_size(opts.cache_bytes as u64), opts.workers, ra_label
+            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label
         );
     }
 
@@ -101,8 +114,10 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
     let total = st.cache_hits + st.cache_misses + st.coalesced_waits;
     let hit_pct = if total > 0 { st.cache_hits as f64 * 100.0 / total as f64 } else { 0.0 };
     println!(
-        "unmounted cleanly (served={}, hits={} [{:.1}%], misses={}, coalesced={}, prefetched={})",
-        format_size(st.bytes_served), st.cache_hits, hit_pct, st.cache_misses, st.coalesced_waits, st.prefetch_completed
+        "unmounted cleanly (served={}, hits={} [{:.1}%], misses={}, coalesced={}, prefetched={}, cancelled={}, evictions={}, peak_buf={})",
+        format_size(st.bytes_served), st.cache_hits, hit_pct, st.cache_misses,
+        st.coalesced_waits, st.prefetch_completed, st.prefetch_cancelled,
+        st.evictions, format_size(st.peak_cache_bytes as u64)
     );
     Ok(())
 }

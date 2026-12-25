@@ -1,6 +1,6 @@
 // CLI flag parsing for tipiti inspect, create, extract, and verify commands.
 use std::path::PathBuf;
-use tipiti_core::{Raw16Mode, ResourceConfig, parse_size};
+use tipiti_core::{Raw16Mode, ResourceConfig, format_size, parse_size};
 
 pub type RawGeom = (u32, u32, Raw16Mode);
 
@@ -28,6 +28,7 @@ pub struct MountOpts {
     pub archive: PathBuf,
     pub mountpoint: Option<PathBuf>,
     pub cache_bytes: usize,
+    pub buffer_bytes: Option<usize>,
     pub workers: usize,
     pub readahead: usize,
     pub port: u16,
@@ -149,6 +150,8 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
 
 pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize) -> Result<MountOpts, String> {
     let mut cache_bytes = default_cache;
+    let mut cache_explicit = false;
+    let mut buffer_bytes: Option<usize> = None;
     let mut workers = default_workers;
     let mut readahead = 0usize;
     let mut port = 0u16;
@@ -157,7 +160,22 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
-            "--cache-size" => cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize,
+            "--cache-size" => {
+                cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize;
+                cache_explicit = true;
+            }
+            "--buffer-size" => {
+                let raw = next_val(args, &mut i, "--buffer-size")?;
+                if raw.eq_ignore_ascii_case("auto") || raw.trim() == "0" {
+                    buffer_bytes = None;
+                } else {
+                    let b = parse_size(raw)? as usize;
+                    if b < 1024 * 1024 {
+                        return Err("--buffer-size must be at least 1M or 'auto'".into());
+                    }
+                    buffer_bytes = Some(b);
+                }
+            }
             "--workers" => workers = next_val(args, &mut i, "--workers")?.parse().map_err(|_| "invalid --workers")?,
             "--readahead" => readahead = next_val(args, &mut i, "--readahead")?.parse().map_err(|_| "invalid --readahead")?,
             "--port" => port = next_val(args, &mut i, "--port")?.parse().map_err(|_| "invalid --port")?,
@@ -168,7 +186,19 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
         i += 1;
     }
     if positional.is_empty() || positional.len() > 2 {
-        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--workers N] [--readahead N] [--port PORT]".into());
+        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--buffer-size SIZE|auto] [--workers N] [--readahead N] [--port PORT]".into());
+    }
+    cache_bytes = cache_bytes.max(1024 * 1024);
+    if let Some(buf) = buffer_bytes {
+        if cache_explicit && buf > cache_bytes {
+            return Err(format!(
+                "--buffer-size ({}) cannot exceed --cache-size ({})",
+                format_size(buf as u64), format_size(cache_bytes as u64)
+            ));
+        }
+        if !cache_explicit && buf.saturating_mul(2) > cache_bytes {
+            cache_bytes = buf.saturating_mul(2);
+        }
     }
     let archive = positional.remove(0);
     let mountpoint = positional.pop();
@@ -176,7 +206,31 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
         return Err("mountpoint is required unless --serve-only is set".into());
     }
     Ok(MountOpts {
-        archive, mountpoint, cache_bytes: cache_bytes.max(1024 * 1024),
+        archive, mountpoint, cache_bytes, buffer_bytes,
         workers: workers.clamp(1, 16), readahead, port, serve_only,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sv(xs: &[&str]) -> Vec<String> { xs.iter().map(|s| (*s).into()).collect() }
+
+    #[test]
+    fn test_parse_mount_buffer_size_options() {
+        let mib = 1024 * 1024;
+        let o1 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "64M"]), 512 * mib, 4).unwrap();
+        assert_eq!(o1.buffer_bytes, Some(64 * mib));
+        assert_eq!(o1.cache_bytes, 512 * mib);
+
+        let o2 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "auto"]), 512 * mib, 4).unwrap();
+        assert_eq!(o2.buffer_bytes, None);
+
+        let o3 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "1G"]), 512 * mib, 4).unwrap();
+        assert_eq!(o3.buffer_bytes, Some(1024 * mib));
+        assert_eq!(o3.cache_bytes, 2048 * mib);
+
+        assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "256M", "--cache-size", "128M"]), 512 * mib, 4).is_err());
+        assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "512K"]), 512 * mib, 4).is_err());
+    }
 }

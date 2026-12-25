@@ -36,6 +36,7 @@ fn usage() -> &'static str {
        --no-dedup             Disable cross-file/intra-file block deduplication\n\
        --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
        --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
+       --buffer-size SIZE     Mount streaming read-ahead buffer (default: auto)\n\
        --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
        --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
        -V, --version          Show version information\n\
@@ -477,17 +478,13 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
             batch_bytes = 0;
             let results: Vec<Result<(), String>> =
                 tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-            for r in results {
-                r?;
-            }
+            for r in results { r?; }
         }
     }
     if !batch.is_empty() {
         let results: Vec<Result<(), String>> =
             tipiti_hw::parallel_map(batch, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-        for r in results {
-            r?;
-        }
+        for r in results { r?; }
     }
     println!(
         "OK: {} ({} entries, {} unique / {} total blocks verified across {} cores, page={})",
