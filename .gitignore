@@ -7,3 +7,5 @@ target/
 lab/
 vault/
 docs/wiki/
+benchmarks/cache/
+benchmarks/out/

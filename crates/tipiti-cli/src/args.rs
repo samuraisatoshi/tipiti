@@ -22,6 +22,7 @@ pub fn usage() -> &'static str {
      \n\
      Resource, Lossy & Safety Flags:\n\
        --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
+       --threads N            Limit worker threads for create/extract/verify (default: auto)\n\
        --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
        --disk-swap            Persist global dedup index on disk with bounded RAM cache\n\
        --no-dedup             Disable cross-file/intra-file block deduplication\n\
@@ -71,6 +72,7 @@ pub struct CreateOpts {
     pub cfg: ResourceConfig,
     pub raw_geom: Option<RawGeom>,
     pub lossy: LossyConfig,
+    pub threads: Option<usize>,
 }
 
 fn finalize_lossy(
@@ -107,11 +109,13 @@ pub struct ExtractOpts {
     pub wanted: Vec<String>,
     pub max_output: u64,
     pub disk_headroom: u64,
+    pub threads: Option<usize>,
 }
 
 pub struct VerifyOpts {
     pub archive: PathBuf,
     pub page_size: usize,
+    pub threads: Option<usize>,
 }
 
 pub struct MountOpts {
@@ -124,6 +128,14 @@ pub struct MountOpts {
     pub max_clients: usize,
     pub port: u16,
     pub serve_only: bool,
+}
+
+fn parse_threads(raw: &str) -> Result<usize, String> {
+    let n: usize = raw.parse().map_err(|_| "invalid --threads (expected integer >= 1)")?;
+    if n == 0 {
+        return Err("--threads must be >= 1".into());
+    }
+    Ok(n)
 }
 
 fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -178,11 +190,12 @@ pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>, Lossy
 
 pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOpts, String> {
     let mut positional = Vec::new();
-    let (mut raw_geom, mut preset, mut quality, mut scope) = (None, None, None, None);
+    let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             "--page-size" => cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
+            "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
             "--memory-limit" => cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?,
             "--disk-headroom" => cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
             "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
@@ -206,13 +219,14 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, lossy })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, lossy, threads })
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
     let mut dest = PathBuf::from(".");
     let mut max_output = cfg.max_output;
     let mut disk_headroom = cfg.disk_headroom;
+    let mut threads = None;
     let mut positional = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
@@ -220,6 +234,7 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
             "-C" => dest = PathBuf::from(next_val(args, &mut i, "-C")?),
             "--max-output" => max_output = parse_size(next_val(args, &mut i, "--max-output")?)?,
             "--disk-headroom" => disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
+            "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for extract")),
             p => positional.push(p.to_string()),
         }
@@ -229,16 +244,18 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
         return Err("usage: tipiti extract <archive.tipiti> [-C dir] [--max-output SIZE] [entry...]".into());
     }
     let archive = PathBuf::from(positional.remove(0));
-    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom })
+    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom, threads })
 }
 
 pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts, String> {
     let mut page_size = cfg.page_size;
+    let mut threads = None;
     let mut positional = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             "--page-size" => page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
+            "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for verify")),
             p => positional.push(PathBuf::from(p)),
         }
@@ -247,7 +264,7 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
     if positional.len() != 1 {
         return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
     }
-    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024) })
+    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024), threads })
 }
 
 pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize) -> Result<MountOpts, String> {
@@ -349,6 +366,10 @@ mod tests {
         assert_eq!(c1.lossy.image_quality(), None);
         let c2 = parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "100"]), base.clone()).unwrap();
         assert!(!c2.lossy.is_enabled());
+        assert_eq!(parse_create(&sv(&["a.tipiti", "in.txt", "--threads", "1"]), base.clone()).unwrap().threads, Some(1));
+        assert_eq!(parse_extract(&sv(&["a.tipiti", "--threads", "4"]), &base).unwrap().threads, Some(4));
+        assert_eq!(parse_verify(&sv(&["a.tipiti", "--threads", "2"]), &base).unwrap().threads, Some(2));
+        assert!(parse_create(&sv(&["a.tipiti", "in.txt", "--threads", "0"]), base.clone()).is_err());
         assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "0"]), base.clone()).is_err());
         assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "101"]), base.clone()).is_err());
         assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--lossy", "high", "--quality", "80"]), base.clone()).is_err());

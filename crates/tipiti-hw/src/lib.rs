@@ -15,6 +15,12 @@ pub struct ProbeReport {
 }
 
 pub fn available_cores() -> usize {
+    if let Ok(v) = std::env::var("TIPITI_THREADS")
+        && let Ok(n) = v.trim().parse::<usize>()
+        && n >= 1
+    {
+        return n;
+    }
     thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
 }
 

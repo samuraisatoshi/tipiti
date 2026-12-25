@@ -228,7 +228,7 @@ fn run_create_streaming(
     inputs: Vec<(String, PathBuf)>,
     dedup: &mut DedupStore,
 ) -> Result<(), String> {
-    let cores = tipiti_hw::available_cores();
+    let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
     let mut writer = ArchiveWriter::create(&opts.archive)?;
     let mut total_raw = 0u64;
@@ -386,7 +386,7 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_extract(raw_args, &base_cfg)?;
     let reader = ArchiveReader::open(&opts.archive)?;
-    let cores = tipiti_hw::available_cores();
+    let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let targets: Vec<_> = reader
         .entries
         .iter()
@@ -430,7 +430,7 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_verify(raw_args, &base_cfg)?;
     let mut reader = ArchiveReader::open(&opts.archive)?;
-    let cores = tipiti_hw::available_cores();
+    let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let total_refs = reader.blocks.len();
 
     // Verify each unique physical block once, in RAM-bounded paged batches.
