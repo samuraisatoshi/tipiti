@@ -14,7 +14,7 @@ All notable changes to **Tipiti** are documented here.
   - **6 concurrent clients on same 1080p AVI (`2.24 GB`):** **`1,120.12 MB/s`** aggregate (`misses=1`, `98.5%` hits, `5.5 ms` spread).
   - **Fairness under flood:** light HTML/MP4 client achieves **`p50 = 0.05 ms`** (`19/20` reads `0.04–0.47 ms`).
   - **Tight cap (`256M` cache / `128M` buffer / `4` workers × 4 clients):** **`700.41 MB/s`** aggregate, **`peak_buf=178.0 MiB`**, **`peak_inflight=178.0 MiB`**.
-- **Architecture Demo Video (`docs/assets/tipiti-v14-streaming-mount.mp4` & `.gif`):** 32-second 1280×720@30fps visual walkthrough covering multi-client topology, video, RAW16, HTML/HTTP `206`, real-time logs, and resource governance.
+- **Architecture Demo Videos (`docs/assets/tipiti-v14-streaming-mount-{en-US,pt-BR}.{mp4,gif}`):** Bilingual (`en-US` and `pt-BR`) 32-second 1280×720@30fps visual walkthroughs covering multi-client topology, video, RAW16, HTML/HTTP `206`, real-time logs, and resource governance.
 
 ### Fixed
 - **macOS `mount_nfs` safety & `wsize=0`:** Switched defaults to `soft,intr,deadtimeout=5`, unique per-port `fsid`, export `/tipiti-{port}`, dynamic `readahead=`, and `wtmax/wtpref = 65_536`.

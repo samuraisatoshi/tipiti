@@ -28,11 +28,11 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 ## Topologia e Demo de Streaming (`v1.4.0`)
 
 <p align="center">
-  <a href="docs/assets/tipiti-v14-streaming-mount.mp4">
-    <img src="docs/assets/tipiti-v14-streaming-mount.gif" alt="Topologia Multi-Cliente do Tipiti v1.4.0 Streaming Mount" width="760" />
+  <a href="docs/assets/tipiti-v14-streaming-mount-pt-BR.mp4">
+    <img src="docs/assets/tipiti-v14-streaming-mount-pt-BR.gif" alt="Topologia Multi-Cliente do Tipiti v1.4.0 Streaming Mount" width="760" />
   </a>
   <br />
-  <sub>Clique na prévia para abrir o vídeo HD completo de 32s (<a href="docs/assets/tipiti-v14-streaming-mount.mp4"><code>docs/assets/tipiti-v14-streaming-mount.mp4</code></a>, 1280×720@30fps).</sub>
+  <sub>Clique na prévia para abrir o vídeo HD completo de 32s (<a href="docs/assets/tipiti-v14-streaming-mount-pt-BR.mp4"><code>pt-BR</code></a> · <a href="docs/assets/tipiti-v14-streaming-mount-en-US.mp4"><code>en-US</code></a>, 1280×720@30fps).</sub>
 </p>
 
 - **Vídeo Lossless 1080p (`auto/vid`):** Dual playhead (frente + reverso, `cancelled=0`), **`224,4 MB/s` frio (`2,88×` tempo real)** / **`2.345 MB/s` quente**, **`1.120,1 MB/s`** agregados em 6 clientes simultâneos (`misses=1`, single-flight).

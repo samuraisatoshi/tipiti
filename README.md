@@ -29,11 +29,11 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 ## Streaming Mount Topology & Demo (`v1.4.0`)
 
 <p align="center">
-  <a href="docs/assets/tipiti-v14-streaming-mount.mp4">
-    <img src="docs/assets/tipiti-v14-streaming-mount.gif" alt="Tipiti v1.4.0 Multi-Client Streaming Mount Topology" width="760" />
+  <a href="docs/assets/tipiti-v14-streaming-mount-en-US.mp4">
+    <img src="docs/assets/tipiti-v14-streaming-mount-en-US.gif" alt="Tipiti v1.4.0 Multi-Client Streaming Mount Topology" width="760" />
   </a>
   <br />
-  <sub>Click the preview above to open the full 32s HD MP4 (<a href="docs/assets/tipiti-v14-streaming-mount.mp4"><code>docs/assets/tipiti-v14-streaming-mount.mp4</code></a>, 1280×720@30fps).</sub>
+  <sub>Click the preview above to open the full 32s HD MP4 (<a href="docs/assets/tipiti-v14-streaming-mount-en-US.mp4"><code>en-US</code></a> · <a href="docs/assets/tipiti-v14-streaming-mount-pt-BR.mp4"><code>pt-BR</code></a>, 1280×720@30fps).</sub>
 </p>
 
 - **Lossless 1080p Video (`auto/vid`):** Dual independent playheads (forward + reverse prefetch, `cancelled=0`), **`224.4 MB/s` cold (`2.88×` real-time)** / **`2,345 MB/s` warm**, **`1,120.1 MB/s`** aggregate across 6 concurrent clients (`misses=1`, single-flight).
