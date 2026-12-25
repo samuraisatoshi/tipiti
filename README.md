@@ -22,6 +22,7 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 - **Generalized Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers.
 - **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
 - **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
+- **Broad Media Formats & Opt-In Lossy Streaming (`v1.5.0`)**: Lossless default (`SHA-256` exact) across **video** (`AVI`, `Y4M` 8/10/16-bit, `MOV` `v210`/`2vuy`, `MKV` raw), **images** (`PPM`/`PGM` 8/16-bit, `BMP`, `TGA`, `TIFF`, `DNG` Bayer16, `DPX` 10/16-bit, `OpenEXR` `HALF`/`FLOAT`, `.raw`), and **audio** (`WAV` 8–32f, `RF64`, `AIFF`/`AIFC`, `CAF` 1–8 ch). Opt-in `--lossy near|high|balanced|streaming`, `--quality 1..100`, and `--lossy-scope all|video|image|audio` apply strictly to uncompressed media (non-media files remain 100% lossless; RGBA and OpenEXR float32 alpha stay bit-exact). Streams 1080p `lossy/vid` at **`694.1 MB/s` cold** (`4.0×` faster than lossless).
 - **Read-Only Virtual Disk (`tipiti mount v1.4.0`)**: Pure-Rust zero-copy `Arc<Vec<u8>>` VFS + pipelined loopback NFSv3 (`RpcPool` fair round-robin, `write_vectored`, lock-free `pread`) with content-aware bidirectional streaming buffer (`--buffer-size SIZE|auto`), multi-playhead tracking (`4` cursors per `(client, file)`), unified core/RAM `DecodeBudget`, 4-slot oversized LRU, and `--max-clients` caps. Streams 1080p lossless video at **`224.4 MB/s` cold / `2.34 GB/s` warm** and **`1,120.1 MB/s` across 6 concurrent clients** with zero extraction and zero kernel extensions.
 - **Giant-File Safety & Hardware Dispatch**: RAM-tiered paged streaming, 128-bit cross-file deduplication with `--disk-swap`, `--disk-headroom` (`ENOSPC`) guard, `--max-output` anti-zip-bomb guard, multi-core CPU parallelism, and Metal 4 zero-copy dedup fingerprinting (`56.05 GB/s` on Apple M5).
 - **Backwards Compatibility**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives.
@@ -45,8 +46,11 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 
 Percentages show **Space Saved** (higher is better). Full methodology and provenance live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.4.0`** | Advantage vs Competitor |
+| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.5.0`** | Advantage vs Competitor |
 |---|---:|---:|---:|---|
+| 1080p `I420` AVI (`--lossy streaming`, `lossy/vid`) | `373.30 MB` | — | **`7.54 MB` (`97.98%`)** | Cold NFSv3 mount: **`694.1 MB/s`** (`4.0×` vs ll) |
+| `cinema_rgb16.tiff` / `half_rgba.exr` (`auto/img` / `bal`) | `4.72 / 6.30 MB` | — | **`1.95 / 1.08 MB`** ll · **`0.01 / 0.31 MB`** bal | **`57.7 / 54.0 dB`**, **alpha `0` diff** |
+| `studio_24.{rf64,aiff,caf}` / `5.1 CAF` (`auto/aud`) | `2.88 / 8.64 MB` | — | **`0.14 / 0.26 MB` (`95.0 / 97.0%`)** | Broadband MDCT `bal`: **`76.02%` (`38.3 dB`)** |
 | 24 real binaries (ARM64/Fat/`.dylib`/fonts, `auto/bin`) | `108.8 MB` | `43.09 MB` (`60.39%`) | **`38.76 MB` (`64.37%`)** | **`-4.33 MB` vs `zstd -3`** / **`-5.79 MB` vs `v1.2.0`** |
 | Real Xiph.org video suite (3 `.avi` `I420` + 5.1, `auto/vid`) | `525.00 MB` | `360.99 MB` (`31.24%`) | **`225.31 MB` (`57.08%`)** | Beats **`FFV1 L3 + FLAC`** (`236.01 MB`, **`-10.69 MB` smaller**) |
 | Cloud logs `cloud_logs.log` (40k lines, `auto/log`) | `4.64 MB` | `639.2 KB` (`86.21%`) | **`53.1 KB` (`98.85%`)** | **`12.04×` smaller** (`47.8×` single-block) |
@@ -74,7 +78,7 @@ cargo build --release     # builds target/release/tipiti
 cargo test --workspace    # runs full unit and integration suite
 
 ./target/release/tipiti inspect model.gguf
-./target/release/tipiti create archive.tipiti path/to/files [--disk-swap] [--raw-geom WxH:rgb16|bayer16|gray16]
+./target/release/tipiti create archive.tipiti path/to/files [--disk-swap] [--raw-geom WxH:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
 ./target/release/tipiti list archive.tipiti
 ./target/release/tipiti verify archive.tipiti
 ./target/release/tipiti extract archive.tipiti -C out/ [entry...]

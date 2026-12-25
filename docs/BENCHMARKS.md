@@ -1,4 +1,4 @@
-# Tipiti v1.2.0 — Reproducible Benchmarks & Evidence
+# Tipiti v1.5.0 — Reproducible Benchmarks & Evidence
 
 All measurements ran on **Apple M5** (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory, macOS 27.2.1, `rustc 1.100.1`, `libzstd 1.5.7`, `ffmpeg 8.1.2`).
 Every compressed archive passed **100% byte-exact SHA-256 round-trip parity**. Percentages show **Space Saved** (higher is better).
@@ -161,3 +161,74 @@ Measured on Apple M5 (10 cores, 32 GiB RAM) over loopback NFSv3 TCP (`--serve-on
 | 2 opposite playheads on same AVI (`0→1` vs `3→2`) | `1.0 MiB` reads | fwd `[916.63, 0.14]` ms / rev `[977.37, 0.21]` ms | `streams=2`, **`cancelled=0`**, `misses=2`, `prefetched=2` |
 | Fairness (*flooder* AVI vs light HTML+MP4) | 20 light reads | **`p50 = 0.05 ms`** *(19/20 in `0.04–0.47 ms`)* | `streams=4`, `decode_waits=1`, `hits=341 [89.7%]` |
 | Tight cap (`256M` cache / `128M` buf / `4` workers) × 4 | `1.49 GB` *(SHA-256 ok)* | **`700.41 MB/s`** aggregate *(2,090.7–2,095.9 ms/client)* | **`peak_buf=178.0 MiB`**, **`peak_inflight=178.0 MiB`**, `misses=1`, `evictions=2` |
+
+## 12. Broad Media Format Coverage & Opt-In Lossy Streaming (`v1.5.0`)
+
+Lossless (`SHA-256` bit-exact) remains the default everywhere. Opt-in `--lossy near|high|balanced|streaming`, `--quality 1..100`, and `--lossy-scope all|video|image|audio` apply strictly to uncompressed media — **never** to logs, NDJSON, structs, binaries, or AI tensors (`protected=N`). Alpha channels in RGBA images (including IEEE-754 32-bit float OpenEXR alpha) remain **100% lossless** in every mode.
+
+### 12.1 Broad Video Formats (`AVI`, `Y4M`, `MOV`, `MKV`) & Live Streaming Mount
+
+**Real Xiph.org 3-clip broadcast suite** (`518.40 MB` pure `I420`: `pedestrian_area` 1080p 60f, `ducks_take_off` 720p 120f, `shields` 720p 120f — `enc == dec` zero drift):
+
+| Preset / Reference | Original | Compressed | Space Saved | PSNR (Y / UV) | SSIM (Y) | Throughput (enc / dec) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tipiti `near` (`q92`, HEVC-`T8` DCT) | `518.40 MB` | `165.94 MB` | `67.99%` | `49.03 / 47.26 dB` | `0.99608` | `60.5 / 390.7 MB/s` *(8c)* |
+| Tipiti `high` (`q82`, HEVC-`T8` DCT) | `518.40 MB` | `109.80 MB` | `78.82%` | `44.31 / 43.96 dB` | `0.98913` | `62.4 / 414.7 MB/s` *(8c)* |
+| Tipiti `balanced` (`q68`, HEVC-`T8` DCT) | `518.40 MB` | `62.54 MB` | `87.94%` | `40.50 / 41.39 dB` | `0.97609` | `56.2 / 347.5 MB/s` *(8c)* |
+| Tipiti `streaming` (`q52`, HEVC-`T8` DCT) | `518.40 MB` | `36.17 MB` | `93.02%` | `38.04 / 39.50 dB` | `0.96188` | `65.3 / 516.5 MB/s` *(8c)* |
+| `libx264 fast CRF 18` *(ref)* | `518.40 MB` | `16.88 MB` | `96.74%` | `37.60 dB` | — | `142.7 / 903.7 MB/s` |
+| `libx264 fast CRF 23` *(ref)* | `518.40 MB` | `6.59 MB` | `98.73%` | `35.36 dB` | — | `145.4 / 1,163.2 MB/s` |
+| `libx264 fast CRF 28` *(ref)* | `518.40 MB` | `3.16 MB` | `99.39%` | `32.96 dB` | — | `171.1 / 1,455.8 MB/s` |
+
+**Multi-format `tipiti` CLI + live loopback NFSv3 mount (`depth=16 × 1 MiB`):**
+
+| File / Format | Original | Lossless (`auto/vid` / MDL) | Opt-In Lossy (`lossy/vid`) | Delta / Mount Cold Throughput |
+| --- | ---: | ---: | ---: | --- |
+| `video_1080p.avi` (120f `I420`) | `373.30 MB` | `11.91 MB` (`96.81%`, `42.9/224.0 MB/s`) | `bal`: `10.39 MB` (`97.22%`, `236.1/1,644.4 MB/s`) · `str`: **`7.54 MB` (`97.98%`)** | Cold mount: `172.9` → **`694.1 MB/s` (`4.0×` faster)** |
+| `sample.y4m` (30f `420`) | `93.31 MB` | `2.90 MB` (`96.89%`, `18.6/104.2 MB/s`) | `bal`: `2.45 MB` (`97.37%`, `61.6/504.1 MB/s`) | `-0.45 MB`, `4.8×` faster verify |
+| `sample_422p10.y4m` (30f 10-bit) | `248.83 MB` | `8.02 MB` (`96.78%`, `569.0/1,650.4 MB/s`) | `bal`: `2.67 MB` (`98.93%`, `193.4/1,653.9 MB/s`) | **`-5.35 MB` (`3.0×` smaller)** |
+| `sample_v210.mov` (30f 10-bit) | `165.89 MB` | `6.71 MB` (`95.96%`, `zstd/raw` MDL) | `bal`: `2.69 MB` (`98.38%`, `105.9/691.7 MB/s`) | **`-4.02 MB` (`2.5×` smaller)** |
+| `sample_raw.mkv` (30f `I420`) | `93.31 MB` | `2.90 MB` (`96.89%`, `17.6/97.4 MB/s`) | `bal`: `2.46 MB` (`97.37%`, `55.3/518.2 MB/s`) | `-0.44 MB`, `5.3×` faster verify |
+
+### 12.2 Broad Image Formats (`PPM`/`PGM`, `BMP`, `TGA`, `TIFF`, `DNG`, `DPX`, `OpenEXR`, `.raw`) — Alpha Always Lossless
+
+Real-corpus `cinema_rgb16.raw` (`1024×768` RGB48) and `sensor_bayer14.raw` (`2048×1536` 14-bit Bayer), including real `ffmpeg`-encoded `TIFF` and 10-bit `DPX`. Every lossless file passed **100% SHA-256 parity**; every RGBA format had **`0` mismatched alpha bytes** in lossy mode.
+
+| File / Format | Original | Lossless (`SHA-256` OK) | `--lossy balanced` (`q68`) | RGB PSNR | Alpha Diff |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cinema_rgb8.ppm` (`P6` 8-bit) | `2.36 MB` | `0.37 MB` (`84.15%`, `auto/img`) | `0.01 MB` (`99.48%`, `lossy/img`) | `52.53 dB` | — |
+| `cinema_rgb16.ppm` (`P6` 16-bit) | `4.72 MB` | `1.95 MB` (`58.74%`, `auto/r16`) | `0.01 MB` (`99.84%`, `lossy/img`) | `57.65 dB` | — |
+| `cinema_rgb24.bmp` (24-bit) | `2.36 MB` | `0.37 MB` (`84.15%`, `auto/img`) | `0.01 MB` (`99.47%`, `lossy/img`) | `52.53 dB` | — |
+| `cinema_rgba32.bmp` (32-bit BGRA) | `3.15 MB` | `0.38 MB` (`88.02%`, `auto/img`) | `0.02 MB` (`99.51%`, `lossy/img`) | `52.53 dB` | **`0`** |
+| `cinema_rgba32.tga` (32-bit + v2 ftr) | `3.15 MB` | `0.38 MB` (`88.02%`, `auto/img`) | `0.02 MB` (`99.51%`, `lossy/img`) | `52.53 dB` | **`0`** |
+| `cinema_rgb16.tiff` (`ffmpeg` raw) | `4.72 MB` | `1.95 MB` (`58.75%`, `auto/img`) | `0.01 MB` (`99.80%`, `lossy/img`) | `57.67 dB` | — |
+| `cinema_rgba8.tiff` (8-bit RGBA) | `3.15 MB` | `0.38 MB` (`88.02%`, `auto/img`) | `0.02 MB` (`99.51%`, `lossy/img`) | `52.53 dB` | **`0`** |
+| `sensor_bayer14.dng` (TIFF-EP CFA) | `6.29 MB` | `2.74 MB` (`56.45%`, `auto/img`) | `0.01 MB` (`99.84%`, `lossy/img`) | `45.02 dB` | — |
+| `cinema_10bit.dpx` (`ffmpeg` 10-bit) | `3.15 MB` | `0.48 MB` (`84.70%`, `auto/img`) | `0.01 MB` (`99.74%`, `lossy/img`) | `57.01 dB` | — |
+| `cinema_half_rgba.exr` (`HALF` RGBA) | `6.30 MB` | `1.08 MB` (`82.88%`, `auto/img`) | `0.31 MB` (`95.13%`, `lossy/img`)* | `54.04 dB` | **`0`** |
+| `cinema_float_rgb.exr` (`FLOAT` RGB) | `9.45 MB` | `3.19 MB` (`66.22%`, `auto/img`) | `0.01 MB` (`99.88%`, `lossy/img`) | `54.06 dB` | — |
+| `cinema_rgb16.raw` (`--raw-geom`) | `4.72 MB` | `1.95 MB` (`58.74%`, `auto/r16`) | `0.01 MB` (`99.84%`, `lossy/img`) | `57.65 dB` | — |
+
+*\*`cinema_half_rgba.exr` gradient alpha is preserved lossless (~0.29 MB of 0.31 MB). Preset ladders: `cinema_rgb16.tiff` (`near` `0.39%` / `65.93 dB`, `bal` `0.20%` / `57.67 dB`, `str` `0.19%` / `52.89 dB`); `cinema_half_rgba.exr` (`near` `5.06%` / `61.21 dB`, `bal` `4.87%` / `54.04 dB`, `str` `4.85%` / `50.34 dB`). Live 5-image NFSv3 mount (`23.61 MB`): lossless `6.63 MB` (`268.5 MB/s`) vs balanced `0.35 MB` (`268.1 MB/s`), 100% SHA-256 OK.*
+
+### 12.3 Broad Audio Formats (`WAV`, `RF64`, `AIFF`, `AIFC`, `CAF`) — Lossless LPC/Float vs Opt-In MDCT-1024
+
+| File / Format (48 kHz) | Original | Lossless (`auto/pcm` / `auto/aud`) | `--lossy balanced` (`q68`) | SNR (`bal`) | Enc / Ver (lossless) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `studio_16.wav` (2ch 16-bit) | `1.92 MB` | `0.07 MB` (`96.51%`, `auto/pcm`) | `0.59 MB` (`69.25%`) | `38.55 dB` | `99.1 / 136.2 MB/s` |
+| `studio_24.wav` (2ch 24-bit) | `2.88 MB` | `0.22 MB` (`92.49%`, `auto/pcm`) | `0.38 MB` (`86.85%`) | `38.55 dB` | `157.5 / 278.4 MB/s` |
+| `studio_32f.wav` (2ch float32) | `3.84 MB` | `0.25 MB` (`93.57%`, `auto/aud`) | `0.38 MB` (`90.05%`) | `38.55 dB` | `378.6 / 439.6 MB/s` |
+| `studio_24.rf64` (2ch 24-bit) | `2.88 MB` | `0.14 MB` (`94.97%`, `auto/aud`) | `0.38 MB` (`86.85%`) | `38.55 dB` | `232.2 / 282.5 MB/s` |
+| `studio_24.aiff` (2ch 24-bit BE) | `2.88 MB` | `0.14 MB` (`94.97%`, `auto/aud`) | `0.38 MB` (`86.85%`) | `38.55 dB` | `197.5 / 212.1 MB/s` |
+| `studio_32f.aifc` (2ch `fl32`) | `3.84 MB` | `0.25 MB` (`93.57%`, `auto/aud`) | `0.38 MB` (`90.05%`) | `38.55 dB` | `391.9 / 443.1 MB/s` |
+| `studio_24.caf` (2ch 24-bit) | `2.88 MB` | `0.14 MB` (`94.97%`, `auto/aud`) | `0.38 MB` (`86.85%`) | `38.55 dB` | `209.4 / 238.3 MB/s` |
+| `surround51_24.caf` (6ch 5.1) | `8.64 MB` | `0.26 MB` (`96.99%`, `auto/aud`) | `0.64 MB` (`92.56%`) | `38.87 dB` | `387.4 / 570.6 MB/s` |
+| `sample_24bit.wav` (pure sine) | `1.44 MB` | `0.003 MB` (`99.79%`, `auto/pcm`) | `0.06 MB` (`95.96%`) | `38.84 dB` | `116.7 / 133.7 MB/s` |
+| `broadband_24.wav` *(pink + tones)* | `2.88 MB` | `2.08 MB` (`27.68%`, `zstd -3`: `1.15%`) | **`0.69 MB` (`76.02%`)** | **`38.27 dB`** | — |
+
+*`broadband_24.wav` MDCT-1024 preset ladder: `near` (`q92`) `1.12 MB` (`61.26%` saved, **`53.54 dB`**), `high` (`q82`) `0.89 MB` (`69.20%`, **`45.65 dB`**), `balanced` (`q68`) `0.69 MB` (`76.02%`, **`38.27 dB`**), `streaming` (`q52`) `0.43 MB` (`85.05%`, **`31.19 dB`**). On clean harmonic stems, lossless LPC (`3–7.5%`, `0.21%`) already outperforms fixed-band MDCT, so lossless remains recommended for clean stems while MDCT targets broadband/noisy/foley tracks. Live 5-track studio NFSv3 mount (`21.12 MB`): lossless `1.01 MB` (`363.6 MB/s`) vs balanced `2.16 MB` (`225.4 MB/s`).*
+
+### 12.4 Non-Media Lossless Protection Contract
+
+- Verified by `crates/tipiti-cli/tests/lossy_contract.rs`: logs, NDJSON, text/code, binary structs, executables, and AI tensors are **never** altered even under `--lossy streaming` (`protected=N` reported on `create`).
+- Pre-compressed formats (`MP4`/`H.264`/`HEVC`/`AV1`, `PNG`, `JPEG`, `WebP`, `FLAC`, `MP3`, `OGG`, A-law WAV, RLE TGA/DPX, compressed TIFF/EXR) stay `store/raw` or `zstd/raw`.

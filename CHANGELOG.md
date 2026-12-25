@@ -2,6 +2,22 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.5.0] — 2026-12-25
+
+### Added
+- **Opt-In Lossy Media Mode & Non-Media Lossless Protection (`lossy.rs`, `dct_t8.rs`, `args.rs`, `lossy_contract.rs`):** Lossless (`SHA-256` bit-exact) remains the default everywhere. New `--lossy near|high|balanced|streaming`, `--quality 1..100` (`100` = lossless), and `--lossy-scope all|video|image|audio` flags accelerate streaming and reduce size on uncompressed media **only** — logs, NDJSON, structs, binaries, and AI tensors are always protected (`protected=N`). Added container IDs `ALGO_LOSSY = 3`, `TRANSFORM_VIDEO_MEDIA = 14`, `TRANSFORM_IMAGE_MEDIA = 15`, `TRANSFORM_AUDIO_MEDIA = 16`, and content-aware lossy buffer sizing in `vfs_stream.rs`.
+- **Broad Video Coverage & `VID2` HEVC-`T8` DCT GOP Codec (`video_pix.rs`, `video_demux.rs`, `video_demux_mkv.rs`, `video_dct.rs`, `video_media.rs`):** Added **AVI** (`I420`/`IYUV`/`YV12`/`NV12`/`YUY2`/`UYVY`/`RGB24`), **Y4M** (`420`/`422`/`444`, 8/10/16-bit), **MOV/QT raw** (`2vuy`, `v210`, `raw ` + PCM), and **MKV raw** (`V_UNCOMPRESSED` + `V_MS/VFW/FOURCC` + `A_PCM/INT/LIT`) with lossless and opt-in `T8` `8×8` DCT + skip-block + half-pel MC + weak deblocking.
+  - **`video_1080p.avi` (`373.30 MB`, 120f) live NFSv3 mount:** lossless `11.91 MB` (`172.9 MB/s` cold) → `--lossy streaming` **`7.54 MB` (`97.98%` saved, `694.1 MB/s` cold — `4.0×` faster)**.
+  - Real `ffmpeg` `sample.y4m` (`93.31 MB`), `sample_422p10.y4m` (`248.83 MB`), `sample_v210.mov` (`165.89 MB`), and `sample_raw.mkv` (`93.31 MB`) all pass lossless and `--lossy balanced`.
+- **Broad Image Coverage & `IMG2` Lossless-Alpha Codec (`image_pix.rs`, `image_demux.rs`, `image_demux_pro.rs`, `image_dct.rs`, `image_media.rs`):** Added **PPM/PGM** (8/16-bit), **BMP** (24/32-bit, 4-byte padded stride), **TGA** (8/24/32-bit + v2.0 footer), **TIFF** uncompressed (8/16-bit LE/BE, header-first & EOF-IFD), **DNG/TIFF-EP** Bayer16 (`SubIFDs`), **DPX** (8/10-bit Method A/B/16-bit `SDPX`/`XPDS`), **OpenEXR** uncompressed (`HALF`/float32), and `--raw-geom` `.raw`. Alpha channels (including IEEE-754 32-bit float OpenEXR alpha) are **always 100% lossless** in every mode (`alpha_diff=0`).
+  - Added EXR `f16_to_ord` DCT scale tuning (`shift=2, depth_mul=4.0`), raising `cinema_half_rgba.exr` at `balanced` from `34.47 dB` to **`54.04 dB`** (`near`: **`61.21 dB`**, `streaming`: **`50.34 dB`**) and `cinema_float_rgb.exr` to **`54.06 dB`** at **`0.12%`** size (`9.45 MB → 0.01 MB`).
+- **Broad Audio Coverage & `AUD2` MDCT-1024 Codec (`audio_demux.rs`, `audio_mdct.rs`, `audio_media.rs`):** Added **WAV** (8/16/24/32i/32f/extensible), **RF64** (`ds64`), **AIFF/AIFC** (`NONE`/`sowt`/`fl32`), and **CAF** (`lpcm` LE/BE/float, 1–8 ch) with lossless LPC/float + adaptive `Mid/Side` and opt-in `O(N log N)` MDCT-1024 (24 Bark bands, Princen-Bradley sine window overlap-add).
+  - **Broadband textured audio (`2.88 MB` pink noise + tones):** `zstd -3` `1.15%` → lossless `27.68%` (`2.08 MB`) → `near` `61.26%` (`53.54 dB`) → `balanced` **`76.02%` (`0.69 MB`, `38.27 dB`)** → `streaming` **`85.05%` (`0.43 MB`, `31.19 dB`)**.
+  - **6-ch 5.1 `surround51_24.caf` (`8.64 MB`):** lossless **`0.26 MB` (`96.99%` saved, `387.4 / 570.6 MB/s`)**.
+
+### Fixed
+- **RFC 9559 MKV `UncompressedFourCC` & 8-byte EBML VINT mask (`video_demux_mkv.rs`):** Parse `0x2EB524` directly under `Video` (`0xE0`) and guard `len == 8` shift (`wrapping_shr(8)` wrapped to `0` on `u8`), fixing real `ffmpeg`-muxed raw MKV files.
+
 ## [1.4.0] — 2026-12-25
 
 ### Added

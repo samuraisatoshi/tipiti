@@ -21,6 +21,7 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 - **Templates de Texto Generalizados (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 streams globais tipados extraindo UUIDv4, hexadecimais (`>=12` chars), enums entre aspas, IPv4 e inteiros DoD ZigZag.
 - **Logs de Nuvem (`LOG_TEMPLATE_COL`)**: extração de templates com promoção de zero-padding por coluna (`\x01P`), `i128` DoD ZigZag varint e 4 planos de octetos IPv4.
 - **NDJSON Estruturado (`ONTOLOGY_COLUMNAR`)**: codificação colunar por esquema alinhada por linha.
+- **Cobertura Ampla de Mídia & Lossy Opt-In (`v1.5.0`)**: Padrão lossless (`SHA-256` exato) em **vídeo** (`AVI`, `Y4M` 8/10/16-bit, `MOV` `v210`/`2vuy`, `MKV` raw), **imagem** (`PPM`/`PGM` 8/16-bit, `BMP`, `TGA`, `TIFF`, `DNG` Bayer16, `DPX` 10/16-bit, `OpenEXR` `HALF`/`FLOAT`, `.raw`) e **áudio** (`WAV` 8–32f, `RF64`, `AIFF`/`AIFC`, `CAF` 1–8 ch). As flags opt-in `--lossy near|high|balanced|streaming`, `--quality 1..100` e `--lossy-scope all|video|image|audio` atuam apenas em mídia não comprimida (não-mídia permanece 100% lossless; canal alpha RGBA e float32 OpenEXR fica sempre bit-exato). Entrega 1080p `lossy/vid` a **`694,1 MB/s` frio** (`4,0×` vs lossless).
 - **Disco Virtual Somente Leitura (`tipiti mount v1.4.0`)**: VFS em Rust puro zero-copy (`Arc<Vec<u8>>`) + NFSv3 pipelined (`RpcPool` *round-robin* justo, `write_vectored`, `pread` lock-free) com buffer bidirecional consciente de conteúdo (`--buffer-size SIZE|auto`), múltiplos playheads (`4` cursores por `(cliente, arquivo)`), `DecodeBudget` unificado de cores/RAM, `oversized_hot` com 4 slots LRU e teto `--max-clients`. Entrega vídeo 1080p lossless a **`224,4 MB/s` frio / `2,34 GB/s` quente** e **`1.120,1 MB/s` com 6 clientes simultâneos**, sem extração nem extensões de kernel.
 - **Arquivos Gigantes & Hardware**: paginação em RAM limitada, deduplicação 128-bit com `--disk-swap`, guarda `--disk-headroom`, limite anti-zip-bomb `--max-output`, paralelismo CPU e Metal 4 zero-copy (`56,05 GB/s` no Apple M5).
 - **Retrocompatibilidade**: grava `tipiti v1` (`TPTI\x00\x01` / `ITPT`), lê arquivos legados `.tarl` v1 (`TARL\x00\x01` / `LRAT`) e lista arquivos POSIX `ustar`.
@@ -44,8 +45,11 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 
 Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, **melhor**). Detalhes completos em [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.4.0`** | Vantagem |
+| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.5.0`** | Vantagem |
 |---|---:|---:|---:|---|
+| 1080p `I420` AVI (`--lossy streaming`, `lossy/vid`) | `373,30 MB` | — | **`7,54 MB` (`97,98%`)** | Mount frio NFSv3: **`694,1 MB/s`** (`4,0×` vs ll) |
+| `cinema_rgb16.tiff` / `half_rgba.exr` (`auto/img` / `bal`) | `4,72 / 6,30 MB` | — | **`1,95 / 1,08 MB`** ll · **`0,01 / 0,31 MB`** bal | **`57,7 / 54,0 dB`**, **alpha `0` diff** |
+| `studio_24.{rf64,aiff,caf}` / `5.1 CAF` (`auto/aud`) | `2,88 / 8,64 MB` | — | **`0,14 / 0,26 MB` (`95,0 / 97,0%`)** | MDCT banda larga `bal`: **`76,02%` (`38,3 dB`)** |
 | 24 binários reais (ARM64/Fat/`.dylib`/fontes, `auto/bin`) | `108,8 MB` | `43,09 MB` (`60,39%`) | **`38,76 MB` (`64,37%`)** | **`-4,33 MB` vs `zstd -3`** / **`-5,79 MB` vs `v1.2.0`** |
 | Vídeos reais Xiph.org (3 `.avi` `I420` + 5.1, `auto/vid`) | `525,00 MB` | `360,99 MB` (`31,24%`) | **`225,31 MB` (`57,08%`)** | Bate **`FFV1 L3 + FLAC`** (`236,01 MB`, **`-10,69 MB` menor**) |
 | Logs `cloud_logs.log` (40k linhas, `auto/log`) | `4,64 MB` | `639,2 KB` (`86,21%`) | **`53,1 KB` (`98,85%`)** | **`12,04×` menor** (`47,8×` bloco único) |
@@ -71,7 +75,7 @@ cargo build --release
 cargo test --workspace
 
 ./target/release/tipiti inspect model.gguf
-./target/release/tipiti create arquivo.tipiti caminho/ [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16]
+./target/release/tipiti create arquivo.tipiti caminho/ [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
 ./target/release/tipiti list arquivo.tipiti
 ./target/release/tipiti verify arquivo.tipiti
 ./target/release/tipiti extract arquivo.tipiti -C saida/
