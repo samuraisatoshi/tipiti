@@ -1,7 +1,7 @@
 // Tipiti v1 indexed binary container (reads legacy TARL v1 too).
 pub use crate::block_codec::{
-    EncodedBlock, decode_block, encode_block_framed, encode_pcm_block_framed,
-    encode_raw16_block_framed, encode_tensor_block_framed,
+    EncodedBlock, decode_block, encode_avi_gop_block_framed, encode_block_framed,
+    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
 };
 use crate::checksum::{Xxh64Hasher, crc32c};
 use crate::dedup::DedupRef;
@@ -33,6 +33,7 @@ pub const TRANSFORM_LOG_TEMPLATE_COL: u8 = 8;
 pub const TRANSFORM_STRUCT_AUTO: u8 = 9;
 pub const TRANSFORM_TEXT_TEMPLATE_V2: u8 = 10;
 pub const TRANSFORM_PCM_AUDIO: u8 = 11;
+pub const TRANSFORM_VIDEO_AVI: u8 = 12;
 
 #[derive(Debug, Clone)]
 pub struct BlockRecord {

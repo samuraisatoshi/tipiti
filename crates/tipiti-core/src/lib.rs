@@ -1,4 +1,5 @@
 // Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
+pub mod avi_codec;
 pub mod block_codec;
 pub mod checksum;
 pub mod columnar;
@@ -7,6 +8,7 @@ pub mod format;
 pub mod log_template;
 pub mod nfs3;
 pub mod pcm_codec;
+pub mod range_coder;
 pub mod raw16_codec;
 pub mod resources;
 pub mod router;
@@ -17,8 +19,12 @@ mod tensor_safetensors;
 pub mod text_template_v2;
 mod text_tokens;
 pub mod vfs;
+mod video_ctx;
+mod video_mc;
+mod video_me;
 pub mod zstd_ffi;
 
+pub use avi_codec::{AviInfo, parse_avi_header_prefix};
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
 pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
@@ -26,8 +32,9 @@ pub use format::{
     BlockRecord, DEFAULT_BLOCK_SIZE, FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC,
     HEADER_SIZE, PendingEntry, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
     TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2,
-    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
+    encode_tensor_block_framed,
 };
 pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
