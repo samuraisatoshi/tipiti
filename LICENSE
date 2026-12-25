@@ -15,8 +15,9 @@ Subject to compliance with Sections 2, 3, and 4, permission is hereby granted,
 free of charge, to any person or entity — EXCEPT any Excluded Party defined in
 Section 4 — obtaining a copy of the Work to use, copy, modify, study, and
 execute the Work for:
-(a) personal use, use as an independent professional or freelancer
-    ("profissional autônomo"), or academic and independent research; and
+(a) personal use, self-service use by an independent professional or freelancer
+    ("profissional autônomo") in their own independent practice (subject
+    strictly to Section 3(b)), or academic and independent research; and
 (b) non-commercial distribution or incorporation into another non-commercial
     product, solely in compliance with Section 2.
 
@@ -43,7 +44,8 @@ enterprise, or internal production infrastructure) — is NOT permitted under th
 license without a separate prior written Commercial License signed and authorized
 by the Copyright Holder (Júlio Fábio Chagas / Samuraisatoshi).
 
-(b) Derivations, Reimplementations, and Methodology Alterations or Combinations.
+(b) Derivations, Reimplementations, Methodology Combinations, and Independent
+Professional Boundary.
 Any derivative work, modification, port, translation, architectural adaptation,
 or reimplementation of the Work by or for any commercial product or commercial
 streaming service likewise requires a separate prior written Commercial License.
@@ -54,6 +56,19 @@ architecture, bidirectional multi-playhead buffering, and core/memory resource
 governance) with other systems or algorithms for commercial use without a prior
 written Commercial License is strictly prohibited and infringes the Copyright
 Holder's rights.
+
+Clarification for Independent Professionals ("profissionais autônomos"): an
+independent professional or freelancer may use the Work free of charge solely
+as a self-service tool in the course of their own independent professional work
+(for example, compressing, archiving, or locally mounting their own files and
+projects). This self-service permission does NOT authorize any independent
+professional, freelancer, agency, or contractor to use, deploy, adapt, derive,
+or combine the Work or its methodology to provide services, consulting,
+pipelines, or operations to commercial streaming companies, nor to resell,
+sublicense, white-label, or supply the Work, any derivative work, or any
+methodological combination to the commercial streaming, VOD, OTT, broadcast,
+CDN, or media-distribution industry — all of which require a separate prior
+written Commercial License.
 
 (c) No Implied Grant; Infringement and Automatic Termination.
 No license, permission, covenant, or right of any kind — whether under copyright,
