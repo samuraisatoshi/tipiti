@@ -5,11 +5,13 @@ use std::path::Path;
 use tipiti_core::avi_codec::scan_avi_gop_segments;
 use tipiti_core::format::{
     EncodedBlock, encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
+    encode_video_media_gop_framed,
 };
+use tipiti_core::video_demux::scan_video_gop_segments;
 use tipiti_core::{
-    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, LossyConfig, Raw16Mode,
-    TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI, Xxh64Hasher,
-    parse_pnm16_header, parse_wav_pcm_header,
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, LossyConfig,
+    Raw16Mode, TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI,
+    TRANSFORM_VIDEO_MEDIA, Xxh64Hasher, parse_pnm16_header, parse_wav_pcm_header,
 };
 
 pub type StreamSummary = (u64, u64, (u8, u8));
@@ -17,7 +19,7 @@ pub type StreamSummary = (u64, u64, (u8, u8));
 pub fn try_stream_media(
     full_path: &Path,
     raw_geom: Option<(u32, u32, Raw16Mode)>,
-    _lossy: LossyConfig,
+    lossy: LossyConfig,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
@@ -29,7 +31,13 @@ pub fn try_stream_media(
     if let Some(s) = try_stream_wav_pcm(full_path, writer, archive_path, headroom)? {
         return Ok(Some(s));
     }
-    try_stream_avi_video(full_path, writer, cores, archive_path, headroom)
+    let vq = lossy.video_quality();
+    if vq.is_none()
+        && let Some(s) = try_stream_avi_video(full_path, writer, cores, archive_path, headroom)?
+    {
+        return Ok(Some(s));
+    }
+    try_stream_broad_video(full_path, vq, writer, cores, archive_path, headroom)
 }
 
 /// Checks if a file is a 16-bit P6/P5 image or matches explicit `--raw-geom`, and streams it.
@@ -186,6 +194,60 @@ pub fn try_stream_avi_video(
                 used_vid = true;
                 first_meta = Some((TRANSFORM_VIDEO_AVI, ALGO_MULTIPLANE));
             } else if !used_vid && first_meta.is_none() {
+                first_meta = Some((rec.transform_id, rec.algo_id));
+            }
+        }
+        idx = end;
+    }
+    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
+}
+
+/// Streams broad uncompressed video (AVI/Y4M/MOV/MKV) in parallel GOPs (lossless or lossy DCT).
+pub fn try_stream_broad_video(
+    full_path: &Path,
+    lossy_q: Option<u8>,
+    writer: &mut ArchiveWriter,
+    cores: usize,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
+    let Some((meta, segs)) = scan_video_gop_segments(&mut f, file_size)? else { return Ok(None); };
+
+    let (mut hasher, mut first_meta, mut used_lossy, mut used_vid) = (Xxh64Hasher::new(0), None, false, false);
+    let batch_cap = cores.clamp(1, 4);
+    let mut idx = 0usize;
+    while idx < segs.len() {
+        let end = (idx + batch_cap).min(segs.len());
+        let mut jobs = Vec::with_capacity(end - idx);
+        let mut est_bytes = 0u64;
+        for seg in &segs[idx..end] {
+            let len = (seg.end - seg.start) as usize;
+            let mut raw = vec![0u8; len];
+            f.seek(SeekFrom::Start(seg.start)).map_err(|e| format!("seek video GOP: {e}"))?;
+            f.read_exact(&mut raw).map_err(|e| format!("read video GOP: {e}"))?;
+            est_bytes += len as u64;
+            jobs.push((seg.clone(), raw));
+        }
+        tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
+        type GopJobOut = Result<(EncodedBlock, Option<Vec<u8>>, Vec<u8>), String>;
+        let encoded: Vec<GopJobOut> =
+            tipiti_hw::parallel_map(jobs, cores, |(seg, raw)| {
+                let (blk, rebuilt) = encode_video_media_gop_framed(&meta, &seg, &raw, lossy_q, 3)?;
+                Ok((blk, rebuilt, raw))
+            });
+        for r in encoded {
+            let (blk, rebuilt, raw) = r?;
+            hasher.update(rebuilt.as_deref().unwrap_or(&raw));
+            let rec = writer.write_encoded_block(blk)?;
+            if rec.algo_id == ALGO_LOSSY && rec.transform_id == TRANSFORM_VIDEO_MEDIA {
+                used_lossy = true;
+                first_meta = Some((TRANSFORM_VIDEO_MEDIA, ALGO_LOSSY));
+            } else if !used_lossy && rec.transform_id == TRANSFORM_VIDEO_MEDIA && rec.algo_id == ALGO_MULTIPLANE {
+                used_vid = true;
+                first_meta = Some((TRANSFORM_VIDEO_MEDIA, ALGO_MULTIPLANE));
+            } else if !used_lossy && !used_vid && first_meta.is_none() {
                 first_meta = Some((rec.transform_id, rec.algo_id));
             }
         }

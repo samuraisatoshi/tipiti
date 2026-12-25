@@ -27,8 +27,13 @@ pub mod vfs;
 mod vfs_cache;
 mod vfs_stream;
 mod video_ctx;
+pub mod video_dct;
+pub mod video_demux;
+mod video_demux_mkv;
 mod video_mc;
 mod video_me;
+pub mod video_media;
+pub mod video_pix;
 pub mod zstd_ffi;
 
 pub use avi_codec::{AviInfo, parse_avi_header_prefix};
@@ -42,9 +47,12 @@ pub use format::{
     TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
     TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
     encode_avi_gop_block_framed, encode_bin_block_framed, encode_pcm_block_framed,
-    encode_raw16_block_framed, encode_tensor_block_framed, is_lossy_algo,
+    encode_raw16_block_framed, encode_tensor_block_framed, encode_video_media_gop_framed,
+    is_lossy_algo,
 };
 pub use lossy::{LossyConfig, LossyPreset, LossyScope};
+pub use video_demux::{VideoContainer, VideoTrackMeta, parse_video_header_prefix};
+pub use video_pix::VideoPixFmt;
 pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};

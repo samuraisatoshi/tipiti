@@ -57,12 +57,21 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         ContentKind::RawImage => "zstd-3 (MDL)",
         ContentKind::RawVideoAvi => {
             if let Some(ai) = parse_avi_header_prefix(&head) {
-                println!("Video:      {}x{} I420", ai.video.width, ai.video.height);
+                println!("Video:      {}x{} I420 (AVI)", ai.video.width, ai.video.height);
                 if let Some(au) = ai.audio {
                     println!("Audio:      {}ch {}-bit PCM", au.channels, u16::from(au.bytes_per_sample) * 8);
                 }
             }
             "VIDEO_AVI (GOP-30 VeCtx + Hybrid Half-Pel MC + 365-ctx RC + PCM M/S)"
+        }
+        ContentKind::RawVideoMedia => {
+            if let Some(vm) = tipiti_core::parse_video_header_prefix(&head) {
+                println!("Video:      {}x{} {} ({})", vm.width, vm.height, vm.pix_fmt.label(), vm.container.label());
+                if let Some(au) = vm.audio {
+                    println!("Audio:      {}ch {}-bit PCM", au.channels, u16::from(au.bytes_per_sample) * 8);
+                }
+            }
+            "VIDEO_MEDIA (VID2 GOP lossless / opt-in HEVC-T8 DCT lossy)"
         }
         ContentKind::PcmAudio => "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)",
         ContentKind::TextOrCode => "zstd-3 (MDL)",
@@ -76,7 +85,7 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
     println!("Strategy:   {}", strat);
     if lossy.is_enabled() {
         let status = match kind {
-            ContentKind::RawVideoAvi => lossy.video_quality().map_or_else(
+            ContentKind::RawVideoAvi | ContentKind::RawVideoMedia => lossy.video_quality().map_or_else(
                 || format!("skipped by scope ({})", lossy.scope.label()),
                 |q| format!("q{q} (scope={})", lossy.scope.label()),
             ),

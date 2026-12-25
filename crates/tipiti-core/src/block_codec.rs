@@ -19,6 +19,8 @@ use crate::struct_codec;
 use crate::tensor_codec;
 use crate::tensor_parse::TensorDtype;
 use crate::text_template_v2;
+use crate::video_demux::VideoTrackMeta;
+use crate::video_media;
 use crate::zstd_ffi;
 
 pub struct EncodedBlock {
@@ -251,6 +253,35 @@ pub fn encode_avi_gop_block_framed(
     Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
 }
 
+/// Encodes one broad video GOP (AVI/Y4M/MOV/MKV) lossless or opt-in lossy DCT.
+pub fn encode_video_media_gop_framed(
+    meta: &VideoTrackMeta,
+    seg: &AviGopSegment,
+    raw: &[u8],
+    lossy_q: Option<u8>,
+    zstd_level: i32,
+) -> Result<(EncodedBlock, Option<Vec<u8>>), String> {
+    let raw_len = u32::try_from(raw.len()).map_err(|_| "video GOP segment exceeds 4 GiB")?;
+    if let Some(q) = lossy_q
+        && let Some((payload, Some(rebuilt))) = video_media::encode_video_media_gop(meta, seg, raw, Some(q), zstd_level)?
+    {
+        let h = xxh64(&payload, 0);
+        return Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: TRANSFORM_VIDEO_MEDIA, algo_id: ALGO_LOSSY }, Some(rebuilt)));
+    }
+    let mut best_payload = video_media::encode_video_media_gop(meta, seg, raw, None, zstd_level)?.map(|(p, _)| p);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_VIDEO_MEDIA } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw.len());
+    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level) && zraw.len() < best_len {
+        best_payload = Some(zraw);
+        best_t = TRANSFORM_NONE;
+        best_a = ALGO_ZSTD;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok((EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a }, None))
+}
+
 /// Encodes one binary executable/archive/font block with Zero-Regret MDL over zstd/BCJ/homology.
 pub fn encode_bin_block_framed(
     raw: &[u8],
@@ -313,7 +344,7 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
             bin_homology::decode_bin_block(payload, rec.raw_len as usize)
         }
         ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_VIDEO_MEDIA => {
-            Err("VIDEO_MEDIA decoder is scheduled for Sprint 2".into())
+            video_media::decode_video_media_gop(payload, rec.raw_len as usize)
         }
         ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_IMAGE_MEDIA => {
             Err("IMAGE_MEDIA decoder is scheduled for Sprint 3".into())

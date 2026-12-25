@@ -11,6 +11,7 @@ pub enum ContentKind {
     Raw16Image,
     RawImage,
     RawVideoAvi,
+    RawVideoMedia,
     PcmAudio,
     TextOrCode,
     Binary,
@@ -59,14 +60,17 @@ pub fn is_ustar_archive(head: &[u8]) -> bool {
 }
 
 pub fn classify(name: &str, data: &[u8]) -> ContentKind {
+    if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
+        return ContentKind::RawVideoAvi;
+    }
+    if crate::video_demux::parse_video_header_prefix(data).is_some() {
+        return ContentKind::RawVideoMedia;
+    }
     if is_precompressed_magic(data) {
         return ContentKind::PreCompressed;
     }
     if crate::pcm_codec::parse_wav_pcm_header(data).is_some() {
         return ContentKind::PcmAudio;
-    }
-    if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
-        return ContentKind::RawVideoAvi;
     }
     let sample = &data[..data.len().min(4096)];
     if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
