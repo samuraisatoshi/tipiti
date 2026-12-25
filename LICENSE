@@ -4,9 +4,11 @@ SPDX-License-Identifier: LicenseRef-Tipiti-NC-MITNC-1.0
 Copyright (c) 2026, Júlio Fábio Chagas (Samuraisatoshi)
 All rights reserved.
 
-This license governs all software, source code, research, prose, documentation,
-benchmarks, datasets, weights, configurations, and associated files contained in
-this repository (collectively, the "Work").
+This license governs all software, source code, methodologies, codec
+architectures, pipeline designs, buffering and streaming algorithms,
+specifications, research, prose, documentation, benchmarks, datasets, weights,
+configurations, and associated files contained in this repository, as well as
+any alteration, combination, or derivation thereof (collectively, the "Work").
 
 1. PERMITTED FREE USE (PERSONAL, INDEPENDENT PROFESSIONAL, RESEARCH & NON-COMMERCIAL).
 Subject to compliance with Sections 2, 3, and 4, permission is hereby granted,
@@ -28,12 +30,40 @@ derivative work or incorporating non-commercial product publicly available as
 open source under this same license, preserving Sections 2, 3, and 4 in full.
 Any purported license or sublicense to an Excluded Party is void.
 
-3. COMMERCIAL PRODUCT RESTRICTION AND COMMERCIAL LICENSING.
-Incorporating, bundling, embedding, distributing, sublicensing, selling, or
-otherwise exploiting the Work (or any derivative work) as part of another
-commercial product or commercial service is NOT permitted under this license
-without a separate prior written Commercial License signed and authorized by
-the Copyright Holder (Júlio Fábio Chagas / Samuraisatoshi).
+3. COMMERCIAL USE, STREAMING SERVICES & METHODOLOGY RESTRICTION.
+(a) Commercial Products and Public or Private Commercial Streaming Services.
+Incorporating, bundling, embedding, deploying, operating, hosting, sublicensing,
+selling, or otherwise exploiting the Work (in whole or in part) in any commercial
+product, commercial service, or public or private commercial streaming, VOD, OTT,
+broadcast, CDN, cloud media-storage, media-transcoding, or media-distribution
+service — including, without limitation, services such as Netflix, Disney+,
+YouTube, Prime Video, Apple TV+, Max, Twitch, Spotify, or any comparable public
+or private commercial streaming or media-hosting platform (whether consumer-facing,
+enterprise, or internal production infrastructure) — is NOT permitted under this
+license without a separate prior written Commercial License signed and authorized
+by the Copyright Holder (Júlio Fábio Chagas / Samuraisatoshi).
+
+(b) Derivations, Reimplementations, and Methodology Alterations or Combinations.
+Any derivative work, modification, port, translation, architectural adaptation,
+or reimplementation of the Work by or for any commercial product or commercial
+streaming service likewise requires a separate prior written Commercial License.
+Furthermore, altering the Work's methodology, creating any derivation of its
+methodology, or combining its methodology (including, without limitation, its
+content-aware routing, lossless or lossy codec pipelines, GOP/block streaming
+architecture, bidirectional multi-playhead buffering, and core/memory resource
+governance) with other systems or algorithms for commercial use without a prior
+written Commercial License is strictly prohibited and infringes the Copyright
+Holder's rights.
+
+(c) No Implied Grant; Infringement and Automatic Termination.
+No license, permission, covenant, or right of any kind — whether under copyright,
+patent, trade secret, database right, or contract — is granted for commercial
+exploitation of the Work or for any derivation, alteration, or combination of
+its methodology. Any unauthorized commercial use, derivation, alteration, or
+combination without a prior written Commercial License constitutes both a breach
+of this license and an infringement of the Copyright Holder's rights, and
+automatically terminates all rights granted to the breaching party under this
+license, to the fullest extent permitted by applicable law.
 
 4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (MITNC-1.0 CLAUSE).
 This Section 4 is a limitation on the scope of the license grant and an express
