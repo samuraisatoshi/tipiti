@@ -19,9 +19,68 @@ pub const FOOTER_MAGIC: &[u8; 4] = b"ITPT";
 pub const LEGACY_FOOTER_MAGIC: &[u8; 4] = b"LRAT";
 pub const HEADER_SIZE: usize = 64;
 pub const BLOCK_HDR_SIZE: usize = 20;
+pub const BLOCK_REC_SIZE: usize = 28;
+pub const ENTRY_REC_SIZE: usize = 48;
 pub const FOOTER_SIZE: usize = 32;
 pub const FORMAT_VERSION: u16 = 1;
 pub const DEFAULT_BLOCK_SIZE: usize = 1024 * 1024;
+pub const DEFAULT_MAX_INDEX_BYTES: u64 = 256 * 1024 * 1024;
+pub const DEFAULT_MAX_BLOCK_COMP_LEN: u32 = 512 * 1024 * 1024;
+pub const DEFAULT_MAX_BLOCK_RAW_LEN: u32 = 512 * 1024 * 1024;
+pub const DEFAULT_MAX_BLOCKS: usize = 8_000_000;
+pub const DEFAULT_MAX_ENTRIES: usize = 4_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReaderLimits {
+    pub max_index_bytes: u64,
+    pub max_block_comp_len: u32,
+    pub max_block_raw_len: u32,
+    pub max_blocks: usize,
+    pub max_entries: usize,
+}
+
+impl Default for ReaderLimits {
+    fn default() -> Self {
+        Self {
+            max_index_bytes: DEFAULT_MAX_INDEX_BYTES,
+            max_block_comp_len: DEFAULT_MAX_BLOCK_COMP_LEN,
+            max_block_raw_len: DEFAULT_MAX_BLOCK_RAW_LEN,
+            max_blocks: DEFAULT_MAX_BLOCKS,
+            max_entries: DEFAULT_MAX_ENTRIES,
+        }
+    }
+}
+
+fn rd_u16(b: &[u8], off: usize) -> Result<u16, String> {
+    let s = b.get(off..off + 2).ok_or("truncated u16 field")?;
+    Ok(u16::from_le_bytes([s[0], s[1]]))
+}
+fn rd_u32(b: &[u8], off: usize) -> Result<u32, String> {
+    let s = b.get(off..off + 4).ok_or("truncated u32 field")?;
+    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+fn rd_u64(b: &[u8], off: usize) -> Result<u64, String> {
+    let s = b.get(off..off + 8).ok_or("truncated u64 field")?;
+    Ok(u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
+}
+fn rd_i64(b: &[u8], off: usize) -> Result<i64, String> {
+    Ok(i64::from_le_bytes(rd_u64(b, off)?.to_le_bytes()))
+}
+
+fn validate_block_record(rec: &BlockRecord, file_len: u64, index_offset: u64, limits: &ReaderLimits) -> Result<usize, String> {
+    if rec.comp_len > limits.max_block_comp_len {
+        return Err(format!("block comp_len {} exceeds limit {}", rec.comp_len, limits.max_block_comp_len));
+    }
+    if rec.raw_len > limits.max_block_raw_len {
+        return Err(format!("block raw_len {} exceeds limit {}", rec.raw_len, limits.max_block_raw_len));
+    }
+    let min_off = (HEADER_SIZE + BLOCK_HDR_SIZE) as u64;
+    let block_end = rec.offset.checked_add(rec.comp_len as u64).ok_or("block offset overflow")?;
+    if rec.offset < min_off || block_end > index_offset || block_end > file_len {
+        return Err("block offset or length out of archive bounds".into());
+    }
+    usize::try_from(rec.comp_len).map_err(|_| "block comp_len exceeds address space".into())
+}
 
 pub const ALGO_STORE: u8 = 0;
 pub const ALGO_ZSTD: u8 = 1;
@@ -215,13 +274,21 @@ impl ArchiveWriter {
 
 pub struct ArchiveReader {
     file: File,
+    file_len: u64,
+    index_offset: u64,
+    limits: ReaderLimits,
     pub blocks: Vec<BlockRecord>,
     pub entries: Vec<ArchiveEntry>,
 }
 
 impl ArchiveReader {
-    /// Opens a Tipiti v1 (or legacy TARL v1) archive reading only header, footer, and index.
+    /// Opens a Tipiti v1 (or legacy TARL v1) archive using default safety limits.
     pub fn open(path: &Path) -> Result<Self, String> {
+        Self::open_with_limits(path, ReaderLimits::default())
+    }
+
+    /// Opens an archive enforcing `limits` before any untrusted heap allocation.
+    pub fn open_with_limits(path: &Path, limits: ReaderLimits) -> Result<Self, String> {
         let mut file = File::open(path).map_err(|e| format!("open archive: {e}"))?;
         let total = file.metadata().map_err(|e| format!("stat archive: {e}"))?.len();
         if total < (HEADER_SIZE + FOOTER_SIZE) as u64 {
@@ -230,12 +297,10 @@ impl ArchiveReader {
 
         let mut hdr = [0u8; HEADER_SIZE];
         file.read_exact(&mut hdr).map_err(|e| format!("read header: {e}"))?;
-        let h_ok = &hdr[0..6] == HEADER_MAGIC || &hdr[0..6] == LEGACY_HEADER_MAGIC;
-        if !h_ok {
+        if &hdr[0..6] != HEADER_MAGIC && &hdr[0..6] != LEGACY_HEADER_MAGIC {
             return Err("invalid Tipiti v1 header magic".into());
         }
-        let expected_hcrc = u32::from_le_bytes(hdr[20..24].try_into().unwrap());
-        if crc32c(&hdr[0..20]) != expected_hcrc {
+        if crc32c(&hdr[0..20]) != rd_u32(&hdr, 20)? {
             return Err("Tipiti v1 header CRC32C mismatch".into());
         }
 
@@ -247,94 +312,124 @@ impl ArchiveReader {
         if !is_new && !is_leg {
             return Err("invalid Tipiti v1 footer magic".into());
         }
-        let version = u16::from_le_bytes(ftr[24..26].try_into().unwrap());
+        let version = rd_u16(&ftr, 24)?;
         if version != FORMAT_VERSION {
             return Err(format!("unsupported Tipiti format version {version}"));
         }
-        let index_offset = u64::from_le_bytes(ftr[0..8].try_into().unwrap());
-        let index_size = u64::from_le_bytes(ftr[8..16].try_into().unwrap());
-        let entry_count = u32::from_le_bytes(ftr[16..20].try_into().unwrap()) as usize;
-        let expected_icrc = u32::from_le_bytes(ftr[20..24].try_into().unwrap());
-        if index_offset + index_size + FOOTER_SIZE as u64 != total {
+        let index_offset = rd_u64(&ftr, 0)?;
+        let index_size = rd_u64(&ftr, 8)?;
+        let entry_count = rd_u32(&ftr, 16)? as usize;
+        let expected_icrc = rd_u32(&ftr, 20)?;
+        let index_end = index_offset
+            .checked_add(index_size)
+            .and_then(|v| v.checked_add(FOOTER_SIZE as u64))
+            .ok_or("archive footer offset overflow")?;
+        if index_offset < HEADER_SIZE as u64 || index_end != total {
             return Err("corrupt archive footer offsets".into());
         }
+        if index_size > limits.max_index_bytes {
+            return Err(format!("archive index size {index_size} exceeds limit {}", limits.max_index_bytes));
+        }
+        let idx_len = usize::try_from(index_size).map_err(|_| "archive index size exceeds address space")?;
         file.seek(SeekFrom::Start(index_offset)).map_err(|e| format!("seek index: {e}"))?;
-        let mut idx = vec![0u8; index_size as usize];
+        let mut idx = vec![0u8; idx_len];
         file.read_exact(&mut idx).map_err(|e| format!("read index: {e}"))?;
         if crc32c(&idx) != expected_icrc {
             return Err("Tipiti v1 index CRC32C mismatch".into());
         }
 
         let mut p = 0usize;
-        if p + 4 > idx.len() {
+        if idx.len() < 4 {
             return Err("truncated block count".into());
         }
-        let bcount = u32::from_le_bytes(idx[p..p + 4].try_into().unwrap()) as usize;
+        let bcount = rd_u32(&idx, p)? as usize;
         p += 4;
+        if bcount > limits.max_blocks {
+            return Err(format!("archive block count {bcount} exceeds limit {}", limits.max_blocks));
+        }
+        let blocks_bytes = bcount.checked_mul(BLOCK_REC_SIZE).ok_or("block table size overflow")?;
+        let blocks_end = p.checked_add(blocks_bytes).ok_or("block table offset overflow")?;
+        if blocks_end > idx.len() {
+            return Err("truncated block table".into());
+        }
         let mut blocks = Vec::with_capacity(bcount);
         for _ in 0..bcount {
-            if p + 28 > idx.len() {
-                return Err("truncated block record".into());
-            }
-            blocks.push(BlockRecord {
-                offset: u64::from_le_bytes(idx[p..p + 8].try_into().unwrap()),
-                raw_len: u32::from_le_bytes(idx[p + 8..p + 12].try_into().unwrap()),
-                comp_len: u32::from_le_bytes(idx[p + 12..p + 16].try_into().unwrap()),
-                xxh64: u64::from_le_bytes(idx[p + 16..p + 24].try_into().unwrap()),
-                transform_id: idx[p + 24],
-                algo_id: idx[p + 25],
-            });
-            p += 28;
+            let rec = BlockRecord {
+                offset: rd_u64(&idx, p)?,
+                raw_len: rd_u32(&idx, p + 8)?,
+                comp_len: rd_u32(&idx, p + 12)?,
+                xxh64: rd_u64(&idx, p + 16)?,
+                transform_id: *idx.get(p + 24).ok_or("truncated block record")?,
+                algo_id: *idx.get(p + 25).ok_or("truncated block record")?,
+            };
+            validate_block_record(&rec, total, index_offset, &limits)?;
+            blocks.push(rec);
+            p += BLOCK_REC_SIZE;
         }
 
-        let entry_rec_size = 48usize;
-        let pool_len_off = p + entry_count * entry_rec_size;
-        if pool_len_off + 4 > idx.len() {
+        if entry_count > limits.max_entries {
+            return Err(format!("archive entry count {entry_count} exceeds limit {}", limits.max_entries));
+        }
+        let entries_bytes = entry_count.checked_mul(ENTRY_REC_SIZE).ok_or("entry table size overflow")?;
+        let pool_len_off = p.checked_add(entries_bytes).ok_or("entry table offset overflow")?;
+        if pool_len_off.checked_add(4).is_none_or(|v| v > idx.len()) {
             return Err("truncated entry table".into());
         }
-        let pool_len = u32::from_le_bytes(idx[pool_len_off..pool_len_off + 4].try_into().unwrap()) as usize;
+        let pool_len = rd_u32(&idx, pool_len_off)? as usize;
         let pool_start = pool_len_off + 4;
-        if pool_start + pool_len > idx.len() {
+        let pool_end = pool_start.checked_add(pool_len).ok_or("path pool size overflow")?;
+        if pool_end > idx.len() {
             return Err("truncated path pool".into());
         }
-        let pool = &idx[pool_start..pool_start + pool_len];
+        let pool = &idx[pool_start..pool_end];
 
         let mut entries = Vec::with_capacity(entry_count);
         for _ in 0..entry_count {
-            let po = u32::from_le_bytes(idx[p..p + 4].try_into().unwrap()) as usize;
-            let pl = u32::from_le_bytes(idx[p + 4..p + 8].try_into().unwrap()) as usize;
-            let mode = u32::from_le_bytes(idx[p + 8..p + 12].try_into().unwrap());
-            let mtime_ns = i64::from_le_bytes(idx[p + 12..p + 20].try_into().unwrap());
-            let raw_size = u64::from_le_bytes(idx[p + 20..p + 28].try_into().unwrap());
-            let content_xxh64 = u64::from_le_bytes(idx[p + 28..p + 36].try_into().unwrap());
-            let first_block_idx = u32::from_le_bytes(idx[p + 36..p + 40].try_into().unwrap());
-            let block_count = u32::from_le_bytes(idx[p + 40..p + 44].try_into().unwrap());
-            let transform_id = idx[p + 44];
-            let algo_id = idx[p + 45];
-            p += entry_rec_size;
-            if po + pl > pool.len() {
-                return Err("path offset out of bounds".into());
+            let po = rd_u32(&idx, p)? as usize;
+            let pl = rd_u32(&idx, p + 4)? as usize;
+            let mode = rd_u32(&idx, p + 8)?;
+            let mtime_ns = rd_i64(&idx, p + 12)?;
+            let raw_size = rd_u64(&idx, p + 20)?;
+            let content_xxh64 = rd_u64(&idx, p + 28)?;
+            let first_block_idx = rd_u32(&idx, p + 36)?;
+            let block_count = rd_u32(&idx, p + 40)?;
+            let transform_id = *idx.get(p + 44).ok_or("truncated entry record")?;
+            let algo_id = *idx.get(p + 45).ok_or("truncated entry record")?;
+            p += ENTRY_REC_SIZE;
+            let path_end = po.checked_add(pl).ok_or("path offset overflow")?;
+            let path_bytes = pool.get(po..path_end).ok_or("path offset out of bounds")?;
+            let end_blk = (first_block_idx as usize)
+                .checked_add(block_count as usize)
+                .ok_or("entry block range overflow")?;
+            if end_blk > blocks.len() {
+                return Err("entry block range out of bounds".into());
             }
-            let path = std::str::from_utf8(&pool[po..po + pl]).map_err(|e| e.to_string())?.to_string();
+            let path = std::str::from_utf8(path_bytes).map_err(|e| e.to_string())?.to_string();
             router::validate_entry_path(&path)?;
             entries.push(ArchiveEntry {
                 path, mode, mtime_ns, raw_size, content_xxh64,
                 first_block_idx, block_count, transform_id, algo_id,
             });
         }
-        Ok(Self { file, blocks, entries })
+        Ok(Self { file, file_len: total, index_offset, limits, blocks, entries })
+    }
+
+    fn validate_block_bounds(&self, rec: &BlockRecord) -> Result<usize, String> {
+        validate_block_record(rec, self.file_len, self.index_offset, &self.limits)
     }
 
     pub fn read_raw_block(&mut self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
+        let comp_len = self.validate_block_bounds(rec)?;
         self.file.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
-        let mut buf = vec![0u8; rec.comp_len as usize];
+        let mut buf = vec![0u8; comp_len];
         self.file.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
         Ok(buf)
     }
 
     /// Lock-free positional read for concurrent VFS workers (`pread` on Unix).
     pub fn read_raw_block_at(&self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
-        let mut buf = vec![0u8; rec.comp_len as usize];
+        let comp_len = self.validate_block_bounds(rec)?;
+        let mut buf = vec![0u8; comp_len];
         #[cfg(unix)]
         {
             use std::os::unix::fs::FileExt;
@@ -357,7 +452,7 @@ impl ArchiveReader {
         remaining_budget: &mut u64,
     ) -> Result<u64, String> {
         let start = entry.first_block_idx as usize;
-        let end = start + entry.block_count as usize;
+        let end = start.checked_add(entry.block_count as usize).ok_or("block range overflow")?;
         let recs: Vec<BlockRecord> = self.blocks.get(start..end).ok_or("block range out of bounds")?.to_vec();
         let mut hasher = Xxh64Hasher::new(0);
         let mut written = 0u64;

@@ -13,7 +13,7 @@ pub fn extract_entry_parallel<W: Write>(
     page_size: usize,
 ) -> Result<u64, String> {
     let start = entry.first_block_idx as usize;
-    let end = start + entry.block_count as usize;
+    let end = start.checked_add(entry.block_count as usize).ok_or("block range overflow")?;
     let recs: &[BlockRecord] = reader.blocks.get(start..end).ok_or("block range out of bounds")?;
     let mut hasher = Xxh64Hasher::new(0);
     let (mut written, mut idx) = (0u64, 0usize);
