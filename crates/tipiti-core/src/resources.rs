@@ -77,6 +77,13 @@ impl ResourceConfig {
         };
         bytes as usize
     }
+
+    /// Default streaming read-ahead buffer derived from the mount cache ceiling.
+    pub fn default_mount_buffer_bytes(cache_bytes: usize) -> usize {
+        (cache_bytes / 2)
+            .clamp((16 * MIB) as usize, (512 * MIB) as usize)
+            .min(cache_bytes)
+    }
 }
 
 /// Parses binary human sizes (`K`, `M`, `G`, `T`, optional `B`/`iB`) or plain byte counts.
@@ -151,5 +158,9 @@ mod tests {
         assert_eq!(ResourceConfig::default_mount_cache_bytes(8 * GIB) as u64, 256 * MIB);
         assert_eq!(ResourceConfig::default_mount_cache_bytes(16 * GIB) as u64, 512 * MIB);
         assert_eq!(ResourceConfig::default_mount_cache_bytes(32 * GIB) as u64, 1024 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((128 * MIB) as usize) as u64, 64 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((256 * MIB) as usize) as u64, 128 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((512 * MIB) as usize) as u64, 256 * MIB);
+        assert_eq!(ResourceConfig::default_mount_buffer_bytes((1024 * MIB) as usize) as u64, 512 * MIB);
     }
 }

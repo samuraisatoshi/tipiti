@@ -169,7 +169,10 @@ fn test_v14_streaming_nfs_avi_raw16_binary_and_hot_slot() {
     assert!(cr.status.success(), "{}", String::from_utf8_lossy(&cr.stderr));
 
     // Small cache (1 MiB) exercises oversized hot-slot on >1 MiB blocks and prefetch on seq blocks.
-    let vfs = VirtualFs::open_with_options(&arch, VfsOptions { cache_bytes: 1024 * 1024, workers: 4, readahead: 4 }).unwrap();
+    let vfs = VirtualFs::open_with_options(
+        &arch,
+        VfsOptions { cache_bytes: 1024 * 1024, buffer_bytes: Some(512 * 1024), workers: 4, readahead: 4 },
+    ).unwrap();
     let srv = Nfs3Server::bind(vfs, 0).unwrap();
     let (port, stop, vfs_ref) = (srv.port(), srv.shutdown_handle(), srv.vfs());
     let th = thread::spawn(move || srv.serve().unwrap());
@@ -204,5 +207,48 @@ fn test_v14_streaming_nfs_avi_raw16_binary_and_hot_slot() {
     drop(c);
     stop.store(true, Ordering::Relaxed);
     th.join().unwrap();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_mount_buffer_size_cli_flags_and_validation() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let root = temp_dir("buf-cli");
+    let src = root.join("hello.bin");
+    let payload: Vec<u8> = (0..8192).map(|i| (i * 17) as u8).collect();
+    fs::write(&src, &payload).unwrap();
+    let arch = root.join("hello.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap()]).output().unwrap();
+    assert!(cr.status.success());
+
+    let bad = Command::new(tipiti_bin())
+        .args(["mount", arch.to_str().unwrap(), "--serve-only", "--buffer-size", "256M", "--cache-size", "64M"])
+        .output().unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("--buffer-size"));
+
+    let mut child = Command::new(tipiti_bin())
+        .args(["mount", arch.to_str().unwrap(), "--serve-only", "--buffer-size", "32M"])
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut banner = String::new();
+    reader.read_line(&mut banner).unwrap();
+    assert!(banner.contains("buffer=32.0 MiB"), "unexpected banner: {banner}");
+    let port: u16 = banner.split("127.0.0.1:").nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+
+    let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let fh = lookup(&mut c, 1, "hello.bin");
+    assert_eq!(read_all_pipelined(&mut c, fh, payload.len(), 4096), payload);
+    drop(c);
+
+    let pid = child.id().to_string();
+    let _ = Command::new("kill").args(["-TERM", &pid]).status();
+    let mut rest = String::new();
+    reader.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    assert!(status.success(), "expected clean SIGTERM exit, got {status}");
+    assert!(rest.contains("cancelled=") && rest.contains("peak_buf="), "missing stats: {rest}");
     let _ = fs::remove_dir_all(&root);
 }
