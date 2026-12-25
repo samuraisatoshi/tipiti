@@ -125,7 +125,7 @@ Notable per-file wins (`Tipiti v1.3.0` vs `Tipiti v1.2.0` / `zstd -3`):
 
 ## 11. High-Throughput Multi-Client Streaming Mount (`tipiti mount v1.4.0`)
 
-Measured on Apple M5 (10 cores, 32 GiB RAM) over loopback NFSv3 TCP (`--serve-only`, `depth=16 × 1 MiB`) with **100% SHA-256 parity** and zero disk extraction. Animated architecture walkthrough: [`docs/assets/tipiti-v14-streaming-mount.mp4`](assets/tipiti-v14-streaming-mount.mp4) ([GIF preview](assets/tipiti-v14-streaming-mount.gif)).
+Measured on Apple M5 (10 cores, 32 GiB RAM) over loopback NFSv3 TCP (`--serve-only`, `depth=16 × 1 MiB`) with **100% SHA-256 parity** and zero disk extraction. Animated architecture walkthrough: [`docs/assets/tipiti-v14-streaming-mount-en-US.mp4`](assets/tipiti-v14-streaming-mount-en-US.mp4) ([GIF preview](assets/tipiti-v14-streaming-mount-en-US.gif)) · Portuguese edition: [`docs/assets/tipiti-v14-streaming-mount-pt-BR.mp4`](assets/tipiti-v14-streaming-mount-pt-BR.mp4).
 
 ### 11.1 `v1.3.0` vs `v1.4.0` Cold & Warm Streaming
 
