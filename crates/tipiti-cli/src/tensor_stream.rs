@@ -38,7 +38,19 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
     let size = f.metadata().map_err(|e| format!("stat {}: {e}", path.display()))?.len();
     let mut head = vec![0u8; size.min(4096) as usize];
     f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let kind = classify(&path.to_string_lossy(), &head);
+    let name_str = path.to_string_lossy();
+    let mut kind = classify(&name_str, &head);
+    let img_meta = if kind == ContentKind::RawImage
+        || (matches!(kind, ContentKind::Binary | ContentKind::PreCompressed)
+            && (head.starts_with(b"II\x2A\x00") || head.starts_with(b"MM\x00\x2A")
+                || head.starts_with(b"BM") || head.starts_with(b"SDPX") || head.starts_with(b"XPDS")
+                || head.starts_with(b"\x76\x2F\x31\x01") || name_str.to_ascii_lowercase().ends_with(".tga")))
+    {
+        tipiti_core::probe_image_file(&name_str, &mut f, size).ok().flatten()
+    } else {
+        None
+    };
+    if img_meta.is_some() { kind = ContentKind::RawImage; }
     let ent = shannon_entropy(&head);
     println!("File:       {}", path.display());
     println!("Container:  generic ({:?})", kind);
@@ -54,7 +66,14 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
             }
             "YCoCg-R/Haar-G + Hybrid 4-tap/MED + MDL(k-split+zstd / Tile64 Rice)"
         }
-        ContentKind::RawImage => "zstd-3 (MDL)",
+        ContentKind::RawImage => {
+            if let Some(im) = img_meta {
+                println!("Image:      {}x{} {} ({})", im.width, im.height, im.pix_fmt.label(), im.container.label());
+                "IMAGE_MEDIA (IMG2 YCoCg-R + hybrid/MDL lossless / opt-in HEVC-T8 DCT lossy; alpha lossless)"
+            } else {
+                "zstd-3 (MDL)"
+            }
+        }
         ContentKind::RawVideoAvi => {
             if let Some(ai) = parse_avi_header_prefix(&head) {
                 println!("Video:      {}x{} I420 (AVI)", ai.video.width, ai.video.height);

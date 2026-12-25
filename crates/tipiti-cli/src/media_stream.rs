@@ -4,14 +4,16 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use tipiti_core::avi_codec::scan_avi_gop_segments;
 use tipiti_core::format::{
-    EncodedBlock, encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
-    encode_video_media_gop_framed,
+    EncodedBlock, encode_avi_gop_block_framed, encode_image_media_block_framed,
+    encode_pcm_block_framed, encode_raw16_block_framed, encode_video_media_gop_framed,
 };
+use tipiti_core::image_demux::{meta_from_raw_geom, probe_image_file};
 use tipiti_core::video_demux::scan_video_gop_segments;
 use tipiti_core::{
     ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, LossyConfig,
-    Raw16Mode, TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI,
-    TRANSFORM_VIDEO_MEDIA, Xxh64Hasher, parse_pnm16_header, parse_wav_pcm_header,
+    Raw16Mode, TRANSFORM_IMAGE_MEDIA, TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
+    TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA, Xxh64Hasher, parse_pnm16_header,
+    parse_wav_pcm_header,
 };
 
 pub type StreamSummary = (u64, u64, (u8, u8));
@@ -25,7 +27,15 @@ pub fn try_stream_media(
     archive_path: &Path,
     headroom: u64,
 ) -> Result<Option<StreamSummary>, String> {
-    if let Some(s) = try_stream_raw16(full_path, raw_geom, writer, archive_path, headroom)? {
+    let iq = lossy.image_quality();
+    if iq.is_none() {
+        if let Some(s) = try_stream_raw16(full_path, raw_geom, writer, archive_path, headroom)? {
+            return Ok(Some(s));
+        }
+        if let Some(s) = try_stream_broad_image(full_path, None, None, writer, cores, archive_path, headroom)? {
+            return Ok(Some(s));
+        }
+    } else if let Some(s) = try_stream_broad_image(full_path, raw_geom, iq, writer, cores, archive_path, headroom)? {
         return Ok(Some(s));
     }
     if let Some(s) = try_stream_wav_pcm(full_path, writer, archive_path, headroom)? {
@@ -248,6 +258,100 @@ pub fn try_stream_broad_video(
                 used_vid = true;
                 first_meta = Some((TRANSFORM_VIDEO_MEDIA, ALGO_MULTIPLANE));
             } else if !used_lossy && !used_vid && first_meta.is_none() {
+                first_meta = Some((rec.transform_id, rec.algo_id));
+            }
+        }
+        idx = end;
+    }
+    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
+}
+
+/// Streams broad uncompressed images (PNM/BMP/TGA/TIFF/DNG/DPX/EXR/RAW) in row-aligned strips.
+#[allow(clippy::too_many_arguments)]
+pub fn try_stream_broad_image(
+    full_path: &Path,
+    raw_geom: Option<(u32, u32, Raw16Mode)>,
+    lossy_q: Option<u8>,
+    writer: &mut ArchiveWriter,
+    cores: usize,
+    archive_path: &Path,
+    headroom: u64,
+) -> Result<Option<StreamSummary>, String> {
+    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
+    let meta = if let Some((w, h, mode)) = raw_geom {
+        match meta_from_raw_geom(w, h, mode, file_size) { Some(m) => m, None => return Ok(None) }
+    } else {
+        let name = full_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match probe_image_file(&name, &mut f, file_size)? { Some(m) => m, None => return Ok(None) }
+    };
+    let row_bytes = meta.pix_fmt.row_bytes(meta.width as usize, meta.row_stride).ok_or("bad image stride")?;
+    let max_strip_bytes = 32usize * 1024 * 1024;
+    let total_h = meta.height;
+    let strip_rows = if (total_h as usize) * row_bytes <= max_strip_bytes {
+        total_h
+    } else {
+        let r = (max_strip_bytes / row_bytes.max(1)).max(16) as u32;
+        (r & !15).max(16)
+    };
+    let mut prefix = vec![0u8; meta.pix_offset as usize];
+    f.seek(SeekFrom::Start(0)).map_err(|e| format!("seek image prefix: {e}"))?;
+    if !prefix.is_empty() { f.read_exact(&mut prefix).map_err(|e| format!("read image prefix: {e}"))?; }
+    let tail_start = meta.pix_offset + meta.pix_len;
+    let tail_len = (file_size - tail_start) as usize;
+    let mut trailer = vec![0u8; tail_len];
+    if tail_len > 0 {
+        f.seek(SeekFrom::Start(tail_start)).map_err(|e| format!("seek image trailer: {e}"))?;
+        f.read_exact(&mut trailer).map_err(|e| format!("read image trailer: {e}"))?;
+    }
+    f.seek(SeekFrom::Start(meta.pix_offset)).map_err(|e| format!("seek image body: {e}"))?;
+
+    let mut strips = Vec::new();
+    let mut y0 = 0u32;
+    while y0 < total_h {
+        let take = (total_h - y0).min(strip_rows);
+        strips.push((y0, take));
+        y0 += take;
+    }
+    let (mut hasher, mut first_meta, mut used_lossy, mut used_img) = (Xxh64Hasher::new(0), None, false, false);
+    let batch_cap = cores.clamp(1, 4);
+    let mut idx = 0usize;
+    while idx < strips.len() {
+        let end = (idx + batch_cap).min(strips.len());
+        let mut jobs = Vec::with_capacity(end - idx);
+        let mut est_bytes = 0u64;
+        for (si, &(sy, take)) in strips[idx..end].iter().enumerate() {
+            let gidx = idx + si;
+            let pfx = if gidx == 0 { std::mem::take(&mut prefix) } else { Vec::new() };
+            let trl = if gidx + 1 == strips.len() { std::mem::take(&mut trailer) } else { Vec::new() };
+            let mut body = vec![0u8; take as usize * row_bytes];
+            f.read_exact(&mut body).map_err(|e| format!("read image strip: {e}"))?;
+            let mut sm = meta;
+            sm.height = take;
+            sm.pix_offset = pfx.len() as u64;
+            sm.pix_len = body.len() as u64;
+            sm.exr_y_min = meta.exr_y_min + sy as i32;
+            est_bytes += (pfx.len() + body.len() + trl.len()) as u64;
+            jobs.push((sm, pfx, body, trl));
+        }
+        tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
+        type ImgStripOut = Result<(EncodedBlock, Option<Vec<u8>>, Vec<u8>, Vec<u8>, Vec<u8>), String>;
+        let encoded: Vec<ImgStripOut> = tipiti_hw::parallel_map(jobs, cores, |(sm, pfx, body, trl)| {
+            let (blk, rebuilt) = encode_image_media_block_framed(&sm, &pfx, &body, &trl, lossy_q, 3)?;
+            Ok((blk, rebuilt, pfx, body, trl))
+        });
+        for r in encoded {
+            let (blk, rebuilt, pfx, body, trl) = r?;
+            if let Some(rb) = rebuilt { hasher.update(&rb); }
+            else { hasher.update(&pfx); hasher.update(&body); hasher.update(&trl); }
+            let rec = writer.write_encoded_block(blk)?;
+            if rec.algo_id == ALGO_LOSSY && rec.transform_id == TRANSFORM_IMAGE_MEDIA {
+                used_lossy = true;
+                first_meta = Some((TRANSFORM_IMAGE_MEDIA, ALGO_LOSSY));
+            } else if !used_lossy && rec.transform_id == TRANSFORM_IMAGE_MEDIA && rec.algo_id == ALGO_MULTIPLANE {
+                used_img = true;
+                first_meta = Some((TRANSFORM_IMAGE_MEDIA, ALGO_MULTIPLANE));
+            } else if !used_lossy && !used_img && first_meta.is_none() {
                 first_meta = Some((rec.transform_id, rec.algo_id));
             }
         }
