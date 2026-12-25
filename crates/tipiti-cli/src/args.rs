@@ -31,6 +31,7 @@ pub struct MountOpts {
     pub buffer_bytes: Option<usize>,
     pub workers: usize,
     pub readahead: usize,
+    pub max_clients: usize,
     pub port: u16,
     pub serve_only: bool,
 }
@@ -154,6 +155,7 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
     let mut buffer_bytes: Option<usize> = None;
     let mut workers = default_workers;
     let mut readahead = 0usize;
+    let mut max_clients = 64usize;
     let mut port = 0u16;
     let mut serve_only = false;
     let mut positional = Vec::new();
@@ -178,6 +180,7 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
             }
             "--workers" => workers = next_val(args, &mut i, "--workers")?.parse().map_err(|_| "invalid --workers")?,
             "--readahead" => readahead = next_val(args, &mut i, "--readahead")?.parse().map_err(|_| "invalid --readahead")?,
+            "--max-clients" => max_clients = next_val(args, &mut i, "--max-clients")?.parse().map_err(|_| "invalid --max-clients")?,
             "--port" => port = next_val(args, &mut i, "--port")?.parse().map_err(|_| "invalid --port")?,
             "--serve-only" => serve_only = true,
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for mount")),
@@ -186,7 +189,7 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
         i += 1;
     }
     if positional.is_empty() || positional.len() > 2 {
-        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--buffer-size SIZE|auto] [--workers N] [--readahead N] [--port PORT]".into());
+        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--buffer-size SIZE|auto] [--workers N] [--readahead N] [--max-clients N] [--port PORT]".into());
     }
     cache_bytes = cache_bytes.max(1024 * 1024);
     if let Some(buf) = buffer_bytes {
@@ -207,7 +210,7 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
     }
     Ok(MountOpts {
         archive, mountpoint, cache_bytes, buffer_bytes,
-        workers: workers.clamp(1, 16), readahead, port, serve_only,
+        workers: workers.clamp(1, 16), readahead, max_clients: max_clients.clamp(1, 512), port, serve_only,
     })
 }
 
@@ -226,9 +229,10 @@ mod tests {
         let o2 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "auto"]), 512 * mib, 4).unwrap();
         assert_eq!(o2.buffer_bytes, None);
 
-        let o3 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "1G"]), 512 * mib, 4).unwrap();
+        let o3 = parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "1G", "--max-clients", "12"]), 512 * mib, 4).unwrap();
         assert_eq!(o3.buffer_bytes, Some(1024 * mib));
         assert_eq!(o3.cache_bytes, 2048 * mib);
+        assert_eq!(o3.max_clients, 12);
 
         assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "256M", "--cache-size", "128M"]), 512 * mib, 4).is_err());
         assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "512K"]), 512 * mib, 4).is_err());
