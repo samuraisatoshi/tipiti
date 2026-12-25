@@ -1,8 +1,9 @@
 // Tipiti v1 indexed binary container (reads legacy TARL v1 too).
 pub use crate::block_codec::{
-    EncodedBlock, decode_block, encode_avi_gop_block_framed, encode_bin_block_framed,
-    encode_block_framed, encode_image_media_block_framed, encode_pcm_block_framed,
-    encode_raw16_block_framed, encode_tensor_block_framed, encode_video_media_gop_framed,
+    EncodedBlock, decode_block, encode_audio_media_block_framed, encode_avi_gop_block_framed,
+    encode_bin_block_framed, encode_block_framed, encode_image_media_block_framed,
+    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
+    encode_video_media_gop_framed,
 };
 use crate::checksum::{Xxh64Hasher, crc32c};
 use crate::dedup::DedupRef;

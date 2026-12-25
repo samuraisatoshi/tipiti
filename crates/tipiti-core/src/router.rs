@@ -69,7 +69,9 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     if is_precompressed_magic(data) {
         return ContentKind::PreCompressed;
     }
-    if crate::pcm_codec::parse_wav_pcm_header(data).is_some() {
+    if crate::pcm_codec::parse_wav_pcm_header(data).is_some()
+        || crate::audio_demux::parse_audio_header_prefix(data).is_some()
+    {
         return ContentKind::PcmAudio;
     }
     if crate::raw16_codec::parse_pnm16_header(data).is_some() {

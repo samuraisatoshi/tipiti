@@ -51,6 +51,15 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         None
     };
     if img_meta.is_some() { kind = ContentKind::RawImage; }
+    let aud_meta = if kind == ContentKind::PcmAudio
+        || head.starts_with(b"RIFF") || head.starts_with(b"RF64")
+        || head.starts_with(b"FORM") || head.starts_with(b"caff")
+    {
+        tipiti_core::probe_audio_file(&mut f, size).ok().flatten()
+    } else {
+        None
+    };
+    if aud_meta.is_some() { kind = ContentKind::PcmAudio; }
     let ent = shannon_entropy(&head);
     println!("File:       {}", path.display());
     println!("Container:  generic ({:?})", kind);
@@ -92,7 +101,14 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
             }
             "VIDEO_MEDIA (VID2 GOP lossless / opt-in HEVC-T8 DCT lossy)"
         }
-        ContentKind::PcmAudio => "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)",
+        ContentKind::PcmAudio => {
+            if let Some(am) = aud_meta {
+                println!("Audio:      {}ch {} {} Hz ({})", am.channels, am.sample_fmt.label(), am.sample_rate, am.container.label());
+                "AUDIO_MEDIA (AUD2 Mid/Side + LPC/float lossless / opt-in MDCT-1024 lossy)"
+            } else {
+                "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)"
+            }
+        }
         ContentKind::TextOrCode => "zstd-3 (MDL)",
         ContentKind::Binary => {
             if let Some(fmt) = tipiti_core::bin_bcj::detect_bin_format(&head) {

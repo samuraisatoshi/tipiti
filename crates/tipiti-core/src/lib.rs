@@ -1,4 +1,7 @@
 // Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
+pub mod audio_demux;
+pub mod audio_mdct;
+pub mod audio_media;
 pub mod avi_codec;
 pub mod bin_bcj;
 pub mod bin_homology;
@@ -50,10 +53,11 @@ pub use format::{
     TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
     TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
     TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
-    encode_avi_gop_block_framed, encode_bin_block_framed, encode_image_media_block_framed,
-    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
-    encode_video_media_gop_framed, is_lossy_algo,
+    encode_audio_media_block_framed, encode_avi_gop_block_framed, encode_bin_block_framed,
+    encode_image_media_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
+    encode_tensor_block_framed, encode_video_media_gop_framed, is_lossy_algo,
 };
+pub use audio_demux::{AudioContainer, AudioSampleFmt, AudioTrackMeta, parse_audio_header_prefix, probe_audio_file};
 pub use image_demux::{meta_from_raw_geom, parse_image_header_prefix, probe_image_file};
 pub use image_pix::{ImageContainer, ImageMeta, ImagePixFmt};
 pub use lossy::{LossyConfig, LossyPreset, LossyScope};
