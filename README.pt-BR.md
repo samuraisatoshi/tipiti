@@ -14,6 +14,9 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 
 - **Auto-Codec de Tensores de IA (`GGUF v2/v3`, `Safetensors`, `.npy`)**: sem hardcoding por nome de modelo; detecta blobs sem extensão, separa expoentes/mantissas/sinais/escalas e desvia planos de alta entropia (`> 7,85 bpb`) direto para `STORE`.
 - **Mídia RAW 16-bit (`RGB48`, `Bayer RGGB`, `Gray16`)**: `YCoCg-R` / `Haar-G` em `i32` + preditor híbrido 4-tap/MED + MDL por plano entre `k`-split Escape-255 (`zstd`) e `Tile64` Golomb-Rice.
+- **Áudio WAV/PCM Lossless (`PCM_AUDIO` / `auto/pcm`)**: PCM padrão (`1`) e `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) `16/24-bit` (`1..8` canais) em streaming com `Mid/Side` estéreo, preditor linear fixo (`k=1..3`) e planos ZigZag com MDL.
+- **Structs Binários de Passo Fixo (`STRUCT_AUTO` / `auto/str`)**: sonda determinística de 32 KiB detecta `header_bytes`, `stride` (`4..=96 B`) e escolhe deltas modulares (`u64`/`u32`/`u16`), `byte_planes` ou `store`.
+- **Templates de Texto Generalizados (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 streams globais tipados extraindo UUIDv4, hexadecimais (`>=12` chars), enums entre aspas, IPv4 e inteiros DoD ZigZag.
 - **Logs de Nuvem (`LOG_TEMPLATE_COL`)**: extração de templates com promoção de zero-padding por coluna (`\x01P`), `i128` DoD ZigZag varint e 4 planos de octetos IPv4.
 - **NDJSON Estruturado (`ONTOLOGY_COLUMNAR`)**: codificação colunar por esquema alinhada por linha.
 - **Disco Virtual Somente Leitura (`tipiti mount`)**: VFS em Rust puro com cache LRU limitado e servidor ONC-RPC / MOUNT v3 + NFSv3 em loopback (`127.0.0.1`). Sem extração para disco e sem extensões de kernel.
@@ -24,9 +27,15 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 
 Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, **melhor**). Detalhes completos em [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.0.0`** | Vantagem sobre `zstd -3` |
+| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.1.0`** | Vantagem sobre `zstd -3` |
 |---|---:|---:|---:|---|
 | Logs `cloud_logs.log` (40k linhas, `auto/log`) | `4,64 MB` | `639,2 KB` (`86,21%`) | **`53,1 KB` (`98,85%`)** | **`12,04×` menor** (`47,8×` bloco único) |
+| Logs UUID/hex `backend_uuid.log` (`auto/tpl`) | `2,64 MB` | `896,7 KB` (`66,09%`) | **`648,9 KB` (`75,46%`)** | **`-247,8 KB` menor** (+9,37 pp) |
+| Structs binários `iot_telemetry.bin` (`auto/str`) | `2,40 MB` | `1,53 MB` (`36,11%`) | **`770,2 KB` (`67,91%`)** | **`1,99×` menor** (+31,80 pp) |
+| Áudio `sample_24bit.wav` (`auto/pcm`) | `1,44 MB` | `6,39 KB` (`99,56%`) | **`2,97 KB` (`99,79%`)** | **`2,15×` menor** |
+| Áudio real 5.1 `BigBuckBunny-surround.wav` (`auto/pcm`) | `515,3 MB` | `386,8 MB` (`24,95%`) | **`246,3 MB` (`52,20%`)** | **`-140,5 MB` menor** (FLAC: `55,12%`) |
+| Foto Hasselblad 16-bit `big_building.ppm` (`auto/r16`) | `234,3 MB` | `227,4 MB` (`2,94%`) | **`170,4 MB` (`27,30%`)** | Bate **`FFV1 L3`** (`26,22%`) e **`PNG16`** (`13,94%`) |
+| Suíte pública `rgb16bit` (15 arq., `imagecompression.info`) | `941,2 MB` | `828,8 MB` (`11,94%`) | **`661,3 MB` (`29,75%`)** | **`2,49×` mais economia** (`200,8 MiB` RSS) |
 | NDJSON `telemetry.ndjson` (`zstd/col`) | `257,5 KB` | `40,2 KB` (`84,40%`) | **`8,1 KB` (`96,85%`)** | **`4,95×` menor** |
 | Foto Kodak `kodim23_rgb16.ppm` (auto `P6`, MDL) | `2,36 MB` | `1,01 MB` (`57,37%`) | **`1,01 MB` (`57,35%`)** | Bate **`PNG16`** (`1,20 MB`) e **`FFV1 L3`** (`1,41 MB`) |
 | Cinema RGB48 `cinema_rgb16.raw` (`auto/r16`) | `4,72 MB` | `4,55 MB` (`3,52%`) | **`1,95 MB` (`58,74%`)** | **`2,34×` menor**, bate **`FFV1 L3`** (`2,01 MB`) |
