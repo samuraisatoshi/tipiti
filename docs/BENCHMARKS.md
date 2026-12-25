@@ -101,3 +101,24 @@ Real uncompressed `I420` `.avi` clips from **Xiph.org Derf's Collection** (`pede
 | **Total (3 clips)** | **`525.00 MB`** (`525,001,170 B`) | **`236.01 MB`** (`55.05%` saved) | **`225.31 MB`** (`57.08%` saved) | **`-10.69 MB`** (`+2.04%`) | **`31.81 / 36.12 MB/s`** |
 
 *(Reference: blind `zstd -T0 -3` compressed the same `525.00 MB` to `360.99 MB`, `31.24%` saved.)*
+
+## 10. Real Executables, Shared Libraries, Fat Mach-O & Non-Executable Binaries (`auto/bin`)
+
+Measured directly with the compiled Rust release binary (`target/release/tipiti`, `v1.3.0`, `--no-dedup`) across **24 real-world binaries + incompressible control** (`108,794,466 B` total: Rust/C/C++/Go ARM64 executables, ARM64 `.dylib` libraries, Universal Fat Mach-O binaries, `.rlib`, TrueType fonts, Tesseract OCR data, SQLite DB, and a 2 MiB deterministic pseudo-random control). All 24 archives passed `verify` and **100% SHA-256 `extract` parity**.
+
+| Group (files) | Original | `zstd -3` | Tipiti `v1.2.0` | **`Tipiti v1.3.0`** | Delta vs `zstd -3` | Delta vs `v1.2.0` | CLI enc / dec |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARM64 executables (9) | `51,021,218 B` | `18,050,430 B` | `18,243,482 B` | **`16,354,645 B`** | **`-1,695,785 B` (`-9.4%`)** | **`-1,888,837 B` (`-10.4%`)** | `11.3 / 212.3 MB/s` |
+| ARM64 `.dylib` libs (6) | `30,947,616 B` | `12,668,487 B` | `13,215,645 B` | **`11,320,416 B`** | **`-1,348,071 B` (`-10.6%`)** | **`-1,895,229 B` (`-14.3%`)** | `11.4 / 241.0 MB/s` |
+| Fat Mach-O universal (3) | `9,112,960 B` | `3,781,551 B` | `4,574,608 B` | **`2,774,029 B`** | **`-1,007,522 B` (`-26.6%`)** | **`-1,800,579 B` (`-39.4%`)** | `10.9 / 189.1 MB/s` |
+| Non-executable (5) | `15,615,520 B` | `6,496,246 B` | `6,423,199 B` | **`6,213,881 B`** | **`-282,365 B` (`-4.4%`)** | **`-209,318 B` (`-3.3%`)** | `12.5 / 112.3 MB/s` |
+| Random control (1) | `2,097,152 B` | `2,097,210 B` | `2,097,418 B` | **`2,097,414 B`** | `+204 B` (`store/raw`) | `-4 B` | `163.8 / 207.6 MB/s` |
+| **Total (24)** | **`108,794,466 B`** | **`43,093,924 B`** | **`44,554,352 B`** | **`38,760,385 B`** | **`-4,333,539 B` (`-10.1%`)** | **`-5,793,967 B` (`-13.0%`)** | **`11.7 / 192.2 MB/s`** |
+
+Notable per-file wins (`Tipiti v1.3.0` vs `Tipiti v1.2.0` / `zstd -3`):
+- `sqlite3_fat` (`6,534,336 B`): `3,641,592 B` (`v1.2.0`) / `3,089,146 B` (`zstd -3`) → **`2,124,883 B`** (`auto/bin`, **`-1,516,709 B`** vs `v1.2.0`, **`-964,263 B`** vs `zstd -3`).
+- `libx265.dylib` (`7,476,432 B`): `2,122,137 B` (`v1.2.0` `auto/str` bug) / `1,652,857 B` (`zstd -3`) → **`1,161,877 B`** (`auto/bin`, **`-960,260 B`** vs `v1.2.0`).
+- `cmake` (`14,081,864 B`): `4,224,186 B` (`v1.2.0`) / `4,140,801 B` (`zstd -3`) → **`3,543,135 B`** (`auto/bin`, **`-597,666 B`** vs `zstd -3`).
+- `btop` (`1,244,152 B`): `502,156 B` (`v1.2.0`) / `500,897 B` (`zstd -3`) / `416,514 B` (`zstd -19`) → **`409,262 B`** (`auto/bin`, beats even `zstd -19`).
+- `rg` (`6,589,088 B`): `1,926,997 B` (`v1.2.0`) / `1,882,543 B` (`zstd -3`) → **`1,699,730 B`** (`auto/bin`, **`-182,813 B`** vs `zstd -3`).
+- `go` (`16,087,906 B`): `6,439,120 B` (`v1.2.0`) / `6,395,981 B` (`zstd -3`) → **`6,012,619 B`** (`auto/bin`, **`-383,362 B`** vs `zstd -3`).

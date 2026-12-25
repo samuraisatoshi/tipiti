@@ -1,5 +1,7 @@
 // Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
 pub mod avi_codec;
+pub mod bin_bcj;
+pub mod bin_homology;
 pub mod block_codec;
 pub mod checksum;
 pub mod columnar;
@@ -30,11 +32,11 @@ pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
     ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter,
     BlockRecord, DEFAULT_BLOCK_SIZE, FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC,
-    HEADER_SIZE, PendingEntry, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
+    HEADER_SIZE, PendingEntry, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
     TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
     TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
-    encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
-    encode_tensor_block_framed,
+    encode_avi_gop_block_framed, encode_bin_block_framed, encode_pcm_block_framed,
+    encode_raw16_block_framed, encode_tensor_block_framed,
 };
 pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};

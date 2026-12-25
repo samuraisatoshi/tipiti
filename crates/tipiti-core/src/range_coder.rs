@@ -79,6 +79,17 @@ impl RcEnc {
     }
 
     #[inline]
+    pub fn enc_freq(&mut self, cum: u32, freq: u32, tot: u32) {
+        let r = self.range / tot;
+        self.low += u64::from(r) * u64::from(cum);
+        self.range = r * freq;
+        while self.range < RC_TOP {
+            self.range <<= 8;
+            self.shift_low();
+        }
+    }
+
+    #[inline]
     pub fn enc_sym_f(&mut self, st: &mut [u16], cnt: &mut [u8], err: i32) {
         if err == 0 {
             self.enc_bit_f(&mut st[0], &mut cnt[0], false);
@@ -206,6 +217,25 @@ impl<'a> RcDec<'a> {
             self.range <<= 8;
         }
         bit
+    }
+
+    #[inline]
+    pub fn dec_target(&self, tot: u32) -> u32 {
+        let r = self.range / tot;
+        if r == 0 { return tot - 1; }
+        (self.code / r).min(tot - 1)
+    }
+
+    #[inline]
+    pub fn dec_consume(&mut self, cum: u32, freq: u32, tot: u32) {
+        let r = self.range / tot;
+        self.code = self.code.wrapping_sub(r * cum);
+        self.range = r * freq;
+        while self.range < RC_TOP {
+            let b = self.next_byte();
+            self.code = (self.code << 8) | u32::from(b);
+            self.range <<= 8;
+        }
     }
 
     #[inline]
