@@ -31,7 +31,7 @@ impl SlotKind {
 
 pub(crate) fn is_lower_hex(b: u8) -> bool { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }
 pub(crate) fn hex_val(b: u8) -> u8 { if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 } }
-pub(crate) fn read_u32(data: &[u8], off: usize) -> u32 { u32::from_le_bytes(data[off..off + 4].try_into().unwrap()) }
+pub(crate) fn read_u32(data: &[u8], off: usize) -> u32 { u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) }
 
 pub(crate) fn parse_uuid(b: &[u8], start: usize) -> Option<[u8; 16]> {
     if start + 36 > b.len() { return None; }

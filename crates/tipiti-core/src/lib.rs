@@ -1,4 +1,5 @@
 // Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod audio_demux;
 pub mod audio_mdct;
 pub mod audio_media;

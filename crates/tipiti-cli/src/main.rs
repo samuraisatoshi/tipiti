@@ -1,4 +1,5 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod args;
 mod bin_stream;
 mod extract_par;
@@ -168,7 +169,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, is_eof: bool) -> (Vec<Vec<u8>>, u
                     *dedup_hits += 1;
                     writer.write_dedup_ref(unique_keys[uidx].raw_len, dref)
                 } else {
-                    let blk = enc_slots[uidx].take().expect("encoded block missing");
+                    let blk = enc_slots[uidx].take().ok_or("encoded block missing")?;
                     let rec = writer.write_encoded_block(blk)?;
                     let dref = DedupRef {
                         offset: rec.offset,

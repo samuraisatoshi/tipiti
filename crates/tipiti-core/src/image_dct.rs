@@ -184,7 +184,8 @@ pub fn decode_color_planes_dct(
     let mut slices = Vec::with_capacity(plane_count);
     let mut pos = tbl_end;
     for i in 0..plane_count {
-        let ln = u32::from_le_bytes(blob[1 + i * 4..5 + i * 4].try_into().unwrap()) as usize;
+        let o = 1 + i * 4;
+        let ln = u32::from_le_bytes([blob[o], blob[o + 1], blob[o + 2], blob[o + 3]]) as usize;
         let end = pos.checked_add(ln).ok_or("image DCT slice overflow")?;
         if end > blob.len() { return Err("truncated image DCT plane".into()); }
         slices.push(&blob[pos..end]);

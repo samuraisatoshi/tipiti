@@ -190,10 +190,10 @@ pub fn unpack_to_planar(fmt: VideoPixFmt, w: usize, h: usize, raw: &[u8]) -> Res
                 let mut x = 0usize;
                 let mut bo = 0usize;
                 while x < w {
-                    let w0 = u32::from_le_bytes(rbuf[bo..bo + 4].try_into().unwrap());
-                    let w1 = u32::from_le_bytes(rbuf[bo + 4..bo + 8].try_into().unwrap());
-                    let w2 = u32::from_le_bytes(rbuf[bo + 8..bo + 12].try_into().unwrap());
-                    let w3 = u32::from_le_bytes(rbuf[bo + 12..bo + 16].try_into().unwrap());
+                    let w0 = u32::from_le_bytes([rbuf[bo], rbuf[bo + 1], rbuf[bo + 2], rbuf[bo + 3]]);
+                    let w1 = u32::from_le_bytes([rbuf[bo + 4], rbuf[bo + 5], rbuf[bo + 6], rbuf[bo + 7]]);
+                    let w2 = u32::from_le_bytes([rbuf[bo + 8], rbuf[bo + 9], rbuf[bo + 10], rbuf[bo + 11]]);
+                    let w3 = u32::from_le_bytes([rbuf[bo + 12], rbuf[bo + 13], rbuf[bo + 14], rbuf[bo + 15]]);
                     bo += 16;
                     let ys = [w0 >> 10, w1, w1 >> 20, w2 >> 10, w3, w3 >> 20];
                     let us = [w0, w1 >> 10, w2 >> 20];

@@ -21,9 +21,9 @@ const TR_STORE: u8 = 5;
 #[derive(Clone, Copy, Debug)]
 struct FieldSpec { off: u16, sz: u16, tr: u8 }
 
-fn read_u16(b: &[u8], off: usize) -> u16 { u16::from_le_bytes(b[off..off + 2].try_into().unwrap()) }
-fn read_u32(b: &[u8], off: usize) -> u32 { u32::from_le_bytes(b[off..off + 4].try_into().unwrap()) }
-fn read_u64(b: &[u8], off: usize) -> u64 { u64::from_le_bytes(b[off..off + 8].try_into().unwrap()) }
+fn read_u16(b: &[u8], off: usize) -> u16 { u16::from_le_bytes([b[off], b[off + 1]]) }
+fn read_u32(b: &[u8], off: usize) -> u32 { u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) }
+fn read_u64(b: &[u8], off: usize) -> u64 { u64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]]) }
 fn tr_size(tr: u8) -> usize { match tr { TR_DELTA_U64 => 8, TR_DELTA_U32 => 4, TR_DELTA_U16 => 2, _ => 0 } }
 
 fn detect_stride(sample: &[u8], global_ent: f32) -> Option<usize> {

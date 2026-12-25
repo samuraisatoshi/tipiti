@@ -431,7 +431,7 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
             if payload.len() < 4 {
                 return Err("truncated transformed payload".into());
             }
-            let stage_len = u32::from_le_bytes(payload[0..4].try_into().unwrap()) as usize;
+            let stage_len = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
             let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
             match rec.transform_id {
                 TRANSFORM_ONTOLOGY_COLUMNAR => columnar::decode_ndjson(&stage),

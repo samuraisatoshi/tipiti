@@ -210,7 +210,7 @@ pub(crate) fn scan_mkv(file: &mut File, file_size: u64) -> Result<Option<(VideoT
         p = end;
     }
     let Some((meta, _, _)) = track_info else { return Ok(None); };
-    let fsz = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize).unwrap();
+    let Some(fsz) = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize) else { return Ok(None); };
     if items.iter().any(|&(_, sz, k)| k == 0 && sz as usize != fsz) || !items.iter().any(|&(_, _, k)| k == 0) { return Ok(None); }
     Ok(Some((meta, split_spans_into_gops(file_size, fsz, items)?)))
 }

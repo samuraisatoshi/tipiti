@@ -227,8 +227,8 @@ pub fn encode_channels_mdct(
     let mut all_specs: Vec<Vec<[f64; MDCT_N]>> = if nch > 1 && nframes >= 32_768 {
         std::thread::scope(|s| {
             let hs: Vec<_> = chans.iter().map(|c| s.spawn(|| analyze_channel(c, nblocks, &win))).collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        })
+            hs.into_iter().map(|h| h.join().map_err(|_| "mdct worker thread panicked".to_string())).collect::<Result<Vec<_>, _>>()
+        })?
     } else {
         chans.iter().map(|c| analyze_channel(c, nblocks, &win)).collect()
     };
@@ -276,8 +276,8 @@ pub fn encode_channels_mdct(
     let rec: Vec<Vec<f64>> = if nch > 1 && nframes >= 32_768 {
         std::thread::scope(|s| {
             let hs: Vec<_> = all_specs.iter().map(|sp| s.spawn(|| synth_channel(sp, nframes, &win))).collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        })
+            hs.into_iter().map(|h| h.join().map_err(|_| "mdct worker thread panicked".to_string())).collect::<Result<Vec<_>, _>>()
+        })?
     } else {
         all_specs.iter().map(|sp| synth_channel(sp, nframes, &win)).collect()
     };
@@ -326,8 +326,8 @@ pub fn decode_channels_mdct(blob: &[u8], nch: usize, nframes: usize) -> Result<V
     Ok(if nch > 1 && nframes >= 32_768 {
         std::thread::scope(|s| {
             let hs: Vec<_> = all_specs.iter().map(|sp| s.spawn(|| synth_channel(sp, nframes, &win))).collect();
-            hs.into_iter().map(|h| h.join().unwrap()).collect()
-        })
+            hs.into_iter().map(|h| h.join().map_err(|_| "mdct worker thread panicked".to_string())).collect::<Result<Vec<_>, _>>()
+        })?
     } else {
         all_specs.iter().map(|sp| synth_channel(sp, nframes, &win)).collect()
     })

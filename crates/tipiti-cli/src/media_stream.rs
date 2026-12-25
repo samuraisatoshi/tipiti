@@ -132,8 +132,8 @@ pub fn try_stream_wav_pcm(
     let mut head = vec![0u8; file_size.min(4096) as usize];
     f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", full_path.display()))?;
     let Some(info) = parse_wav_pcm_header(&head) else { return Ok(None); };
-    let data_end = (info.header_len as u64).checked_add(info.data_len);
-    if data_end.is_none_or(|e| e > file_size) { return Ok(None); }
+    let Some(data_end) = (info.header_len as u64).checked_add(info.data_len) else { return Ok(None); };
+    if data_end > file_size { return Ok(None); }
 
     let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
     let mut hdr_buf = vec![0u8; info.header_len];
@@ -143,7 +143,7 @@ pub fn try_stream_wav_pcm(
 
     let frame_bytes = usize::from(info.channels) * usize::from(info.bytes_per_sample);
     let chunk_bytes = ((DEFAULT_BLOCK_SIZE / frame_bytes.max(1)).max(1) * frame_bytes) as u64;
-    let tail_len = (file_size - data_end.unwrap()) as usize;
+    let tail_len = (file_size - data_end) as usize;
     let (mut rem, mut first_hdr, mut first_meta, mut used_pcm) = (info.data_len, Some(hdr_buf), None, false);
 
     while rem > 0 || first_hdr.is_some() {

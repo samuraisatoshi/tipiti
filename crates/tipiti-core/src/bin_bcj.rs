@@ -44,10 +44,10 @@ impl BinFormat {
     }
 }
 
-fn rd_u16_le(b: &[u8], off: usize) -> u16 { u16::from_le_bytes(b[off..off + 2].try_into().unwrap()) }
-fn rd_u32_le(b: &[u8], off: usize) -> u32 { u32::from_le_bytes(b[off..off + 4].try_into().unwrap()) }
-fn rd_u32_be(b: &[u8], off: usize) -> u32 { u32::from_be_bytes(b[off..off + 4].try_into().unwrap()) }
-fn rd_u64_be(b: &[u8], off: usize) -> u64 { u64::from_be_bytes(b[off..off + 8].try_into().unwrap()) }
+fn rd_u16_le(b: &[u8], off: usize) -> u16 { u16::from_le_bytes([b[off], b[off + 1]]) }
+fn rd_u32_le(b: &[u8], off: usize) -> u32 { u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) }
+fn rd_u32_be(b: &[u8], off: usize) -> u32 { u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) }
+fn rd_u64_be(b: &[u8], off: usize) -> u64 { u64::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]]) }
 
 fn is_macho_magic(b: &[u8]) -> bool {
     b.len() >= 4
@@ -173,7 +173,7 @@ pub fn arm64_bcj_slice(buf: &mut [u8], base_word: u32, encode: bool) {
     let nw = buf.len() / 4;
     for i in 0..nw {
         let pos = i * 4;
-        let mut w = u32::from_le_bytes(buf[pos..pos + 4].try_into().unwrap());
+        let mut w = u32::from_le_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]);
         let wi = base_word.wrapping_add(i as u32);
         if (w & 0x7C00_0000) == 0x1400_0000 {
             let imm = w & 0x03FF_FFFF;

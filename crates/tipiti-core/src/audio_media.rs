@@ -11,8 +11,8 @@ const FLAG_LOSSY: u8 = 1;
 const FLAG_F32_LL: u8 = 2;
 
 #[inline] fn r_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
-#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 
 fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) {
     let (flag, payload) = if !data.is_empty() {
@@ -97,7 +97,7 @@ fn read_sample_i32(b: &[u8], fmt: AudioSampleFmt) -> i32 {
         AudioSampleFmt::I24Be => ((u32::from(b[2]) | (u32::from(b[1]) << 8) | (u32::from(b[0]) << 16)) << 8) as i32 >> 8,
         AudioSampleFmt::I32Le => i32::from_le_bytes([b[0], b[1], b[2], b[3]]),
         AudioSampleFmt::I32Be => i32::from_be_bytes([b[0], b[1], b[2], b[3]]),
-        _ => unreachable!(),
+        _ => 0,
     }
 }
 
@@ -111,7 +111,7 @@ fn write_sample_i32(v: i32, fmt: AudioSampleFmt, out: &mut Vec<u8>) {
         AudioSampleFmt::I24Be => { let b = v.to_be_bytes(); out.extend_from_slice(&b[1..4]); }
         AudioSampleFmt::I32Le => out.extend_from_slice(&v.to_le_bytes()),
         AudioSampleFmt::I32Be => out.extend_from_slice(&v.to_be_bytes()),
-        _ => unreachable!(),
+        _ => {}
     }
 }
 
@@ -131,8 +131,8 @@ fn unpack_f64(pcm: &[u8], ch: usize, fmt: AudioSampleFmt) -> Vec<Vec<f64>> {
         for (ci, dst) in chans.iter_mut().enumerate() {
             let sl = &pcm[base + ci * bps..base + (ci + 1) * bps];
             let v = match fmt {
-                AudioSampleFmt::F32Le => { let fv = f32::from_le_bytes(sl.try_into().unwrap()) as f64; if fv.is_finite() { fv } else { 0.0 } }
-                AudioSampleFmt::F32Be => { let fv = f32::from_be_bytes(sl.try_into().unwrap()) as f64; if fv.is_finite() { fv } else { 0.0 } }
+                AudioSampleFmt::F32Le => { let fv = f32::from_le_bytes([sl[0], sl[1], sl[2], sl[3]]) as f64; if fv.is_finite() { fv } else { 0.0 } }
+                AudioSampleFmt::F32Be => { let fv = f32::from_be_bytes([sl[0], sl[1], sl[2], sl[3]]) as f64; if fv.is_finite() { fv } else { 0.0 } }
                 _ => f64::from(read_sample_i32(sl, fmt)) / scale,
             };
             dst.push(v);
@@ -195,7 +195,7 @@ pub fn encode_audio_media_block(
             let mut prev = 0u32;
             for f in 0..nframes {
                 let sl = &pcm[(f * ch + ci) * 4..(f * ch + ci + 1) * 4];
-                let raw = if fmt.is_be() { u32::from_be_bytes(sl.try_into().unwrap()) } else { u32::from_le_bytes(sl.try_into().unwrap()) };
+                let raw = if fmt.is_be() { u32::from_be_bytes([sl[0], sl[1], sl[2], sl[3]]) } else { u32::from_le_bytes([sl[0], sl[1], sl[2], sl[3]]) };
                 let ord = f32_to_ord(raw);
                 let d = ord.wrapping_sub(prev); prev = ord;
                 bp[f] = (d >> 24) as u8; bp[nframes + f] = (d >> 16) as u8;

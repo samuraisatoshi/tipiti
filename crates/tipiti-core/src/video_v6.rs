@@ -12,7 +12,7 @@ pub const TAG_V6_INTER: u8 = 8;
 
 #[inline(always)]
 fn r_u32(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
 }
 
 fn slice_bands(h: usize, ch: usize, n_slices: usize, si: usize) -> (usize, usize, usize, usize) {

@@ -91,7 +91,9 @@ fn finalize_lossy(
     if let Some(p) = preset {
         return Ok(LossyConfig::from_preset(p, eff_scope));
     }
-    let q = quality.unwrap();
+    let Some(q) = quality else {
+        return Ok(LossyConfig::lossless());
+    };
     let cfg = LossyConfig::from_quality(q, eff_scope)?;
     if !cfg.is_enabled() && scope.is_some() {
         return Err("--lossy-scope cannot be used with --quality 100 (lossless)".into());

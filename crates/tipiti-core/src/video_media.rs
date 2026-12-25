@@ -15,7 +15,7 @@ use crate::zstd_ffi;
 const ENVELOPE_MAGIC: &[u8; 4] = b"VID2";
 const HDR_LEN: usize = 26;
 
-#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 
 fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) {
     let (flag, payload) = if !data.is_empty() {

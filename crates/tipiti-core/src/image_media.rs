@@ -15,8 +15,8 @@ const FLAG_ALPHA: u8 = 2;
 const FLAG_F32_LL: u8 = 4;
 const FLAG_TOP_DOWN: u8 = 8;
 
-#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 
 fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) {
     let (flag, payload) = if !data.is_empty() {
@@ -241,7 +241,7 @@ pub fn decode_image_media_block(payload: &[u8], expected_raw_len: usize) -> Resu
     if has_alpha != fmt.has_alpha() { return Err("IMG2 alpha flag mismatch".into()); }
     if f32_ll && (lossy || !fmt.is_float32()) { return Err("invalid IMG2 f32_ll flag".into()); }
     let (w, h, row_stride, exr_y_min) = (r_u32(payload, 8), r_u32(payload, 12), r_u32(payload, 16), r_i32(payload, 20));
-    let exr_ch_order: [u8; 4] = payload[24..28].try_into().unwrap();
+    let exr_ch_order: [u8; 4] = [payload[24], payload[25], payload[26], payload[27]];
     let body_len = fmt.body_bytes(w as usize, h as usize, row_stride).ok_or("invalid IMG2 geometry")?;
     let mut pos = HDR_LEN;
     let prefix = pull_mdl(payload, &mut pos)?;

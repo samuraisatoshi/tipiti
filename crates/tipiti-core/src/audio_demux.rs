@@ -62,17 +62,17 @@ pub struct AudioTrackMeta {
 }
 
 #[inline] fn r_u16_le(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
-#[inline] fn r_u32_le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_u64_le(b: &[u8], o: usize) -> u64 { u64::from_le_bytes(b[o..o + 8].try_into().unwrap()) }
+#[inline] fn r_u32_le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_u64_le(b: &[u8], o: usize) -> u64 { u64::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7]]) }
 #[inline] fn r_u16_be(b: &[u8], o: usize) -> u16 { u16::from_be_bytes([b[o], b[o + 1]]) }
-#[inline] fn r_u32_be(b: &[u8], o: usize) -> u32 { u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_i64_be(b: &[u8], o: usize) -> i64 { i64::from_be_bytes(b[o..o + 8].try_into().unwrap()) }
-#[inline] fn r_f64_be(b: &[u8], o: usize) -> f64 { f64::from_be_bytes(b[o..o + 8].try_into().unwrap()) }
+#[inline] fn r_u32_be(b: &[u8], o: usize) -> u32 { u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_i64_be(b: &[u8], o: usize) -> i64 { i64::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7]]) }
+#[inline] fn r_f64_be(b: &[u8], o: usize) -> f64 { f64::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7]]) }
 
 fn parse_ext80_rate(b: &[u8]) -> Option<u32> {
     if b.len() < 10 { return None; }
     let exp = (i32::from(r_u16_be(b, 0) & 0x7FFF)) - 16383;
-    let mant = u64::from_be_bytes(b[2..10].try_into().unwrap());
+    let mant = u64::from_be_bytes([b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]]);
     if mant == 0 || !(-32..=32).contains(&exp) { return None; }
     let sr = (mant as f64) * 2.0_f64.powi(exp - 63);
     if sr.is_finite() && (8000.0..=384000.0).contains(&sr) { Some(sr.round() as u32) } else { None }

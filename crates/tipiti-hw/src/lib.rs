@@ -41,7 +41,9 @@ where
                 s.spawn(move || {
                     let mut out = Vec::with_capacity(chunk.len());
                     for slot in chunk.iter_mut() {
-                        out.push(f_ref(slot.take().unwrap()));
+                        if let Some(item) = slot.take() {
+                            out.push(f_ref(item));
+                        }
                     }
                     out
                 })

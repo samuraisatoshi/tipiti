@@ -234,7 +234,7 @@ pub fn unpack_image_body(meta: &ImageMeta, body: &[u8], lossy: bool) -> Result<I
     let exp = fmt.body_bytes(w, h, meta.row_stride).ok_or("invalid image geometry")?;
     if body.len() != exp { return Err("image body length mismatch".into()); }
     if fmt.is_exr() { return unpack_exr(meta, body, lossy); }
-    let (n, stride, be) = (w * h, fmt.row_bytes(w, meta.row_stride).unwrap(), fmt.is_be());
+    let (n, stride, be) = (w * h, fmt.row_bytes(w, meta.row_stride).ok_or("invalid image row stride")?, fmt.is_be());
     if fmt.is_bayer() {
         let (hw, hh) = (w / 2, h / 2);
         let (mut yp, mut cop, mut cgp, mut dgp) = (Vec::with_capacity(hw * hh), Vec::with_capacity(hw * hh), Vec::with_capacity(hw * hh), Vec::with_capacity(hw * hh));
@@ -266,10 +266,10 @@ pub fn unpack_image_body(meta: &ImageMeta, body: &[u8], lossy: bool) -> Result<I
         match fmt {
             ImagePixFmt::Rgb8 => for c in row[..w * 3].as_chunks::<3>().0 { let (a, b, d) = ycocgr_fwd(c[0].into(), c[1].into(), c[2].into()); yp.push(a); cop.push(b); cgp.push(d); },
             ImagePixFmt::Bgr8 => for c in row[..w * 3].as_chunks::<3>().0 { let (a, b, d) = ycocgr_fwd(c[2].into(), c[1].into(), c[0].into()); yp.push(a); cop.push(b); cgp.push(d); },
-            ImagePixFmt::Rgba8 => for c in row[..w * 4].as_chunks::<4>().0 { let (a, b, d) = ycocgr_fwd(c[0].into(), c[1].into(), c[2].into()); yp.push(a); cop.push(b); cgp.push(d); ap.as_mut().unwrap().push(c[3].into()); },
-            ImagePixFmt::Bgra8 => for c in row[..w * 4].as_chunks::<4>().0 { let (a, b, d) = ycocgr_fwd(c[2].into(), c[1].into(), c[0].into()); yp.push(a); cop.push(b); cgp.push(d); ap.as_mut().unwrap().push(c[3].into()); },
+            ImagePixFmt::Rgba8 => for c in row[..w * 4].as_chunks::<4>().0 { let (a, b, d) = ycocgr_fwd(c[0].into(), c[1].into(), c[2].into()); yp.push(a); cop.push(b); cgp.push(d); if let Some(av) = ap.as_mut() { av.push(c[3].into()); } },
+            ImagePixFmt::Bgra8 => for c in row[..w * 4].as_chunks::<4>().0 { let (a, b, d) = ycocgr_fwd(c[2].into(), c[1].into(), c[0].into()); yp.push(a); cop.push(b); cgp.push(d); if let Some(av) = ap.as_mut() { av.push(c[3].into()); } },
             ImagePixFmt::Rgb16Le | ImagePixFmt::Rgb16Be => for c in row[..w * 6].as_chunks::<6>().0 { let (a, b, d) = ycocgr_fwd(r_u16(&c[0..], be), r_u16(&c[2..], be), r_u16(&c[4..], be)); yp.push(a); cop.push(b); cgp.push(d); },
-            ImagePixFmt::Rgba16Le | ImagePixFmt::Rgba16Be => for c in row[..w * 8].as_chunks::<8>().0 { let (a, b, d) = ycocgr_fwd(r_u16(&c[0..], be), r_u16(&c[2..], be), r_u16(&c[4..], be)); yp.push(a); cop.push(b); cgp.push(d); ap.as_mut().unwrap().push(r_u16(&c[6..], be)); },
+            ImagePixFmt::Rgba16Le | ImagePixFmt::Rgba16Be => for c in row[..w * 8].as_chunks::<8>().0 { let (a, b, d) = ycocgr_fwd(r_u16(&c[0..], be), r_u16(&c[2..], be), r_u16(&c[4..], be)); yp.push(a); cop.push(b); cgp.push(d); if let Some(av) = ap.as_mut() { av.push(r_u16(&c[6..], be)); } },
             ImagePixFmt::Dpx10RgbBeA | ImagePixFmt::Dpx10RgbLeA => for c in row[..w * 4].as_chunks::<4>().0 {
                 let wd = r_u32(c, be);
                 let (a, b, d) = ycocgr_fwd(((wd >> 22) & 0x3FF) as i32, ((wd >> 12) & 0x3FF) as i32, ((wd >> 2) & 0x3FF) as i32);
@@ -280,7 +280,7 @@ pub fn unpack_image_body(meta: &ImageMeta, body: &[u8], lossy: bool) -> Result<I
                 let (a, b, d) = ycocgr_fwd(((wd >> 20) & 0x3FF) as i32, ((wd >> 10) & 0x3FF) as i32, (wd & 0x3FF) as i32);
                 yp.push(a); cop.push(b); cgp.push(d);
             },
-            _ => unreachable!(),
+            _ => return Err("unsupported image pixel format".into()),
         }
     }
     Ok(ImagePlanes { w, h, bits: fmt.bit_depth(), is_bayer: false, color: vec![yp, cop, cgp], alpha: ap, f32_color: None, alpha_f32: None })
@@ -384,7 +384,7 @@ pub fn pack_image_body(meta: &ImageMeta, planes: &ImagePlanes, lossy: bool) -> R
                     let wd = ((r.clamp(0, 1023) as u32) << 20) | ((g.clamp(0, 1023) as u32) << 10) | (b.clamp(0, 1023) as u32);
                     w_u32(&mut row[x * 4..], wd, be);
                 }
-                _ => unreachable!(),
+                _ => return Err("unsupported image pixel format".into()),
             }
         }
     }

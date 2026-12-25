@@ -230,7 +230,7 @@ fn join_mxfp4(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String> {
         let d = (z >> 1) ^ 0u8.wrapping_sub(z & 1);
         prev = prev.wrapping_add(d);
         out.push(prev);
-        let s_word = u32::from_le_bytes(sb[i * 4..i * 4 + 4].try_into().unwrap());
+        let s_word = u32::from_le_bytes([sb[i * 4], sb[i * 4 + 1], sb[i * 4 + 2], sb[i * 4 + 3]]);
         let is7 = (m7b[i / 8] >> (i % 8)) & 1 == 1;
         let pair = if is7 {
             let s = &m7[p7..p7 + 16];
@@ -364,8 +364,8 @@ pub fn decode_tensor_payload(payload: &[u8], expected_raw_len: usize) -> Result<
     }
     let dtype = TensorDtype::from_id(payload[1]).ok_or("unknown tensor dtype id")?;
     let pcount = payload[2] as usize;
-    let n_units = u32::from_le_bytes(payload[4..8].try_into().unwrap()) as usize;
-    let tail_len = u32::from_le_bytes(payload[8..12].try_into().unwrap()) as usize;
+    let n_units = u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
+    let tail_len = u32::from_le_bytes([payload[8], payload[9], payload[10], payload[11]]) as usize;
     let table_end = HEADER_LEN.checked_add(pcount.checked_mul(PLANE_ENTRY_LEN).ok_or("overflow")?).ok_or("overflow")?;
     if table_end > payload.len() {
         return Err("truncated tensor plane table".into());
@@ -375,8 +375,8 @@ pub fn decode_tensor_payload(payload: &[u8], expected_raw_len: usize) -> Result<
     for i in 0..pcount {
         let e = HEADER_LEN + i * PLANE_ENTRY_LEN;
         let codec = payload[e];
-        let rlen = u32::from_le_bytes(payload[e + 1..e + 5].try_into().unwrap()) as usize;
-        let clen = u32::from_le_bytes(payload[e + 5..e + 9].try_into().unwrap()) as usize;
+        let rlen = u32::from_le_bytes([payload[e + 1], payload[e + 2], payload[e + 3], payload[e + 4]]) as usize;
+        let clen = u32::from_le_bytes([payload[e + 5], payload[e + 6], payload[e + 7], payload[e + 8]]) as usize;
         let end = pos.checked_add(clen).ok_or("plane offset overflow")?;
         if end > payload.len() {
             return Err("truncated tensor plane payload".into());

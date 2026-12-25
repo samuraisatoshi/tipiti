@@ -35,12 +35,12 @@ pub fn crc32c(data: &[u8]) -> u32 {
 
 #[inline(always)]
 fn read_u64_le(data: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes(data[off..off + 8].try_into().unwrap())
+    u64::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3], data[off + 4], data[off + 5], data[off + 6], data[off + 7]])
 }
 
 #[inline(always)]
 fn read_u32_le(data: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes(data[off..off + 4].try_into().unwrap())
+    u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
 }
 
 #[inline(always)]

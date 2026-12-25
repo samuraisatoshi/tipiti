@@ -7,10 +7,10 @@ use std::io::{Read, Seek, SeekFrom};
     if be { u16::from_be_bytes([b[o], b[o + 1]]) } else { u16::from_le_bytes([b[o], b[o + 1]]) }
 }
 #[inline] fn r_u32(b: &[u8], o: usize, be: bool) -> u32 {
-    if be { u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) } else { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+    if be { u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) } else { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 }
-#[inline] fn r_i32_le(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_u32_le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+#[inline] fn r_i32_le(b: &[u8], o: usize) -> i32 { i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_u32_le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 
 enum TiffSrc<'a> { Slice(&'a [u8]), File(&'a mut File, u64) }
 

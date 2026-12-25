@@ -244,7 +244,7 @@ fn read_leb128(data: &[u8], pos: &mut usize) -> Result<u128, String> {
 }
 
 fn read_u32(data: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes(data[off..off + 4].try_into().unwrap())
+    u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
 }
 
 fn unpack_streams(payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {

@@ -29,12 +29,12 @@ pub struct VideoTrackMeta {
     pub audio: Option<AviAudioMeta>,
 }
 
-#[inline] fn r_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes(b[o..o + 2].try_into().unwrap()) }
-#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_u16_be(b: &[u8], o: usize) -> u16 { u16::from_be_bytes(b[o..o + 2].try_into().unwrap()) }
-#[inline] fn r_u32_be(b: &[u8], o: usize) -> u32 { u32::from_be_bytes(b[o..o + 4].try_into().unwrap()) }
-#[inline] fn r_u64_be(b: &[u8], o: usize) -> u64 { u64::from_be_bytes(b[o..o + 8].try_into().unwrap()) }
+#[inline] fn r_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
+#[inline] fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_u16_be(b: &[u8], o: usize) -> u16 { u16::from_be_bytes([b[o], b[o + 1]]) }
+#[inline] fn r_u32_be(b: &[u8], o: usize) -> u32 { u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
+#[inline] fn r_u64_be(b: &[u8], o: usize) -> u64 { u64::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6], b[o + 7]]) }
 
 pub(crate) fn fcc_to_pix(fcc: &[u8], bc: u16) -> Option<VideoPixFmt> {
     match fcc {
@@ -308,7 +308,7 @@ fn scan_avi(file: &mut File, file_size: u64) -> Result<Option<(VideoTrackMeta, V
         pos = end + (csz & 1);
     }
     let Some(m) = meta else { return Ok(None); };
-    let fsz = m.pix_fmt.frame_bytes(m.width as usize, m.height as usize).unwrap();
+    let Some(fsz) = m.pix_fmt.frame_bytes(m.width as usize, m.height as usize) else { return Ok(None); };
     if items.iter().any(|&(_, sz, k)| k == 0 && sz as usize != fsz) || !items.iter().any(|&(_, _, k)| k == 0) { return Ok(None); }
     Ok(Some((m, split_spans_into_gops(file_size, fsz, items)?)))
 }
@@ -319,7 +319,7 @@ fn scan_y4m(file: &mut File, file_size: u64) -> Result<Option<(VideoTrackMeta, V
     let mut line = Vec::new();
     if r.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 { return Ok(None); }
     let Some(meta) = parse_y4m_line(&line) else { return Ok(None); };
-    let fsz = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize).unwrap();
+    let Some(fsz) = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize) else { return Ok(None); };
     let (mut pos, mut items) = (line.len() as u64, Vec::new());
     while pos < file_size {
         line.clear();
@@ -357,7 +357,7 @@ fn scan_mov(file: &mut File, file_size: u64) -> Result<Option<(VideoTrackMeta, V
     }
     let Some(mb) = moov_buf else { return Ok(None); };
     let Some((meta, items)) = parse_mov_moov(&mb) else { return Ok(None); };
-    let fsz = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize).unwrap();
+    let Some(fsz) = meta.pix_fmt.frame_bytes(meta.width as usize, meta.height as usize) else { return Ok(None); };
     if items.iter().any(|&(off, sz, k)| off + u64::from(sz) > file_size || (k == 0 && sz as usize != fsz)) { return Ok(None); }
     Ok(Some((meta, split_spans_into_gops(file_size, fsz, items)?)))
 }

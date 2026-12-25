@@ -17,9 +17,9 @@ pub struct WavPcmInfo {
     pub data_len: u64,
 }
 
-fn read_u16(b: &[u8], off: usize) -> u16 { u16::from_le_bytes(b[off..off + 2].try_into().unwrap()) }
-fn read_u32(b: &[u8], off: usize) -> u32 { u32::from_le_bytes(b[off..off + 4].try_into().unwrap()) }
-fn read_i32(b: &[u8], off: usize) -> i32 { i32::from_le_bytes(b[off..off + 4].try_into().unwrap()) }
+fn read_u16(b: &[u8], off: usize) -> u16 { u16::from_le_bytes([b[off], b[off + 1]]) }
+fn read_u32(b: &[u8], off: usize) -> u32 { u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) }
+fn read_i32(b: &[u8], off: usize) -> i32 { i32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]) }
 
 /// Parses standard PCM (1) and WAVE_FORMAT_EXTENSIBLE (0xFFFE) 16/24-bit WAV headers.
 pub fn parse_wav_pcm_header(head: &[u8]) -> Option<WavPcmInfo> {

@@ -31,11 +31,11 @@ pub struct AviSpan { pub rel_off: u32, pub len: u32, pub kind: u8 }
 pub struct AviGopSegment { pub start: u64, pub end: u64, pub spans: Vec<AviSpan> }
 
 #[inline]
-fn r_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes(b[o..o + 2].try_into().unwrap()) }
+fn r_u16(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
 #[inline]
-fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+fn r_u32(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 #[inline]
-fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+fn r_i32(b: &[u8], o: usize) -> i32 { i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 
 fn parse_hdrl(buf: &[u8]) -> Option<AviInfo> {
     let (mut video, mut audio, mut pos) = (None, None, 0usize);

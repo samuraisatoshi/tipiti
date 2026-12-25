@@ -61,9 +61,9 @@ impl RpcPool {
             let v = Arc::clone(&vfs);
             handles.push(thread::spawn(move || loop {
                 let job = {
-                    let mut st = q.state.lock().unwrap();
+                    let mut st = q.state.lock().unwrap_or_else(|e| e.into_inner());
                     while !st.shutdown && st.total_queued == 0 {
-                        st = q.not_empty.wait(st).unwrap();
+                        st = q.not_empty.wait(st).unwrap_or_else(|e| e.into_inner());
                     }
                     if st.shutdown && st.total_queued == 0 {
                         break;
@@ -92,12 +92,12 @@ impl RpcPool {
     /// Enqueues a READ job under global and per-client bounds for fair round-robin service.
     pub fn submit(&self, job: ReadJob) -> bool {
         let cid = job.client_id;
-        let mut st = self.queue.state.lock().unwrap();
+        let mut st = self.queue.state.lock().unwrap_or_else(|e| e.into_inner());
         while !st.shutdown
             && (st.total_queued >= self.queue.max_queued
                 || st.per_client.get(&cid).map_or(0, VecDeque::len) >= self.queue.max_per_client)
         {
-            st = self.queue.not_full.wait(st).unwrap();
+            st = self.queue.not_full.wait(st).unwrap_or_else(|e| e.into_inner());
         }
         if st.shutdown {
             return false;
@@ -115,7 +115,7 @@ impl RpcPool {
 
     /// Drops unstarted queued jobs when a client disconnects cleanly or abruptly.
     pub fn drop_client(&self, client_id: u64) {
-        let mut st = self.queue.state.lock().unwrap();
+        let mut st = self.queue.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(removed) = st.per_client.remove(&client_id) {
             st.total_queued = st.total_queued.saturating_sub(removed.len());
             st.rr_order.retain(|&c| c != client_id);
@@ -124,7 +124,7 @@ impl RpcPool {
     }
 
     pub fn shutdown(&self) {
-        let mut st = self.queue.state.lock().unwrap();
+        let mut st = self.queue.state.lock().unwrap_or_else(|e| e.into_inner());
         st.shutdown = true;
         self.queue.not_empty.notify_all();
         self.queue.not_full.notify_all();
@@ -177,7 +177,7 @@ pub(crate) fn write_all_slices(stream: &mut TcpStream, parts: &mut [&[u8]]) -> i
 
 pub(crate) fn write_rpc_record(writer: &Mutex<TcpStream>, body: &[u8]) -> io::Result<()> {
     let mark = (0x8000_0000u32 | (body.len() as u32)).to_be_bytes();
-    let mut s = writer.lock().unwrap();
+    let mut s = writer.lock().unwrap_or_else(|e| e.into_inner());
     write_all_slices(&mut s, &mut [&mark[..], body])?;
     s.flush()
 }

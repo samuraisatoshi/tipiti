@@ -44,7 +44,7 @@ fn rd_k4(p: &[u8]) -> u64 {
 #[inline]
 fn rd_u32(b: &[u8], pos: &mut usize) -> Result<u32, String> {
     if *pos + 4 > b.len() { return Err("truncated bin homology u32".into()); }
-    let v = u32::from_le_bytes(b[*pos..*pos + 4].try_into().unwrap());
+    let v = u32::from_le_bytes([b[*pos], b[*pos + 1], b[*pos + 2], b[*pos + 3]]);
     *pos += 4;
     Ok(v)
 }
@@ -502,7 +502,7 @@ pub fn decode_bin_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u
     let mut pos = 1usize;
     let slices = if (flags & FLAG_HAS_SLICES) != 0 {
         if pos + 2 > payload.len() { return Err("truncated BCJ slice count".into()); }
-        let sc = u16::from_le_bytes(payload[pos..pos + 2].try_into().unwrap()) as usize;
+        let sc = u16::from_le_bytes([payload[pos], payload[pos + 1]]) as usize;
         pos += 2;
         if pos + sc * 12 > payload.len() { return Err("truncated BCJ slice table".into()); }
         let mut v = Vec::with_capacity(sc);

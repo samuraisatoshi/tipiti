@@ -187,7 +187,7 @@ pub(crate) struct DecodePermit {
 
 impl Drop for DecodePermit {
     fn drop(&mut self) {
-        let mut st = self.budget.state.lock().unwrap();
+        let mut st = self.budget.state.lock().unwrap_or_else(|e| e.into_inner());
         st.active_decodes = st.active_decodes.saturating_sub(1);
         st.inflight_bytes = st.inflight_bytes.saturating_sub(self.bytes);
         self.budget.cv.notify_all();
@@ -213,7 +213,7 @@ impl DecodeBudget {
 
     /// Reserves a decode core and in-flight RAM slot; demand reads preempt prefetch.
     pub fn acquire(self: &Arc<Self>, bytes: usize, from_prefetch: bool) -> Option<DecodePermit> {
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if from_prefetch {
             if bytes > self.max_inflight_bytes {
                 return None;
@@ -224,7 +224,7 @@ impl DecodeBudget {
                     || (st.active_decodes > 0 && st.inflight_bytes.saturating_add(bytes) > self.max_inflight_bytes))
             {
                 st.waits += 1;
-                st = self.cv.wait(st).unwrap();
+                st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
             }
             if st.shutdown {
                 return None;
@@ -240,7 +240,7 @@ impl DecodeBudget {
                     st.waits += 1;
                     counted = true;
                 }
-                st = self.cv.wait(st).unwrap();
+                st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
             }
             if counted {
                 st.demand_waiters -= 1;
@@ -253,17 +253,17 @@ impl DecodeBudget {
     }
 
     pub fn is_shutdown(&self) -> bool {
-        self.state.lock().unwrap().shutdown
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).shutdown
     }
 
     pub fn shutdown(&self) {
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.shutdown = true;
         self.cv.notify_all();
     }
 
     pub fn stats(&self) -> (u64, usize) {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         (st.waits, st.peak_inflight_bytes)
     }
 }

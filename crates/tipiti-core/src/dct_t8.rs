@@ -209,12 +209,12 @@ pub fn unpack_zstd_streams(blob: &[u8], expected_count: usize) -> Result<Unpacke
     if blob.len() < 4 {
         return Err("truncated stream envelope header".into());
     }
-    let raw_len = u32::from_le_bytes(blob[0..4].try_into().unwrap()) as usize;
+    let raw_len = u32::from_le_bytes([blob[0], blob[1], blob[2], blob[3]]) as usize;
     if !(4..=MAX_UNPACK_BYTES).contains(&raw_len) {
         return Err(format!("invalid unpacked stream size: {raw_len}"));
     }
     let raw = zstd_ffi::decompress(&blob[4..], raw_len)?;
-    let cnt = u32::from_le_bytes(raw[0..4].try_into().unwrap()) as usize;
+    let cnt = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
     if cnt != expected_count {
         return Err(format!("stream count mismatch: got {cnt}, expected {expected_count}"));
     }
@@ -227,7 +227,7 @@ pub fn unpack_zstd_streams(blob: &[u8], expected_count: usize) -> Result<Unpacke
     let mut off = hdr_bytes;
     for i in 0..cnt {
         let len_off = 4 + i * 4;
-        let ln = u32::from_le_bytes(raw[len_off..len_off + 4].try_into().unwrap()) as usize;
+        let ln = u32::from_le_bytes([raw[len_off], raw[len_off + 1], raw[len_off + 2], raw[len_off + 3]]) as usize;
         let end = off.checked_add(ln).ok_or("stream range overflow")?;
         if end > raw.len() {
             return Err("stream extends past unpacked buffer".into());

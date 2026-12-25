@@ -180,7 +180,7 @@ pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>
     for _ in 0..ntmpls {
         if mpos + 6 > s[3].len() { return Err("truncated col meta".into()); }
         let nr = read_u32(&s[3], mpos) as usize;
-        let nc = u16::from_le_bytes(s[3][mpos + 4..mpos + 6].try_into().unwrap()) as usize;
+        let nc = u16::from_le_bytes([s[3][mpos + 4], s[3][mpos + 5]]) as usize;
         mpos += 6;
         if mpos + nc > s[3].len() { return Err("truncated col tags".into()); }
         let mut cols = Vec::with_capacity(nc);

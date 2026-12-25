@@ -55,14 +55,14 @@ fn decode_slot(s: &[u8; SLOT_SIZE]) -> Option<(DedupKey, DedupRef)> {
         return None;
     }
     let key = DedupKey {
-        raw_len: u32::from_le_bytes(s[4..8].try_into().unwrap()),
-        h1: u64::from_le_bytes(s[8..16].try_into().unwrap()),
-        h2: u64::from_le_bytes(s[16..24].try_into().unwrap()),
+        raw_len: u32::from_le_bytes([s[4], s[5], s[6], s[7]]),
+        h1: u64::from_le_bytes([s[8], s[9], s[10], s[11], s[12], s[13], s[14], s[15]]),
+        h2: u64::from_le_bytes([s[16], s[17], s[18], s[19], s[20], s[21], s[22], s[23]]),
     };
     let val = DedupRef {
-        offset: u64::from_le_bytes(s[24..32].try_into().unwrap()),
-        comp_len: u32::from_le_bytes(s[32..36].try_into().unwrap()),
-        payload_xxh64: u64::from_le_bytes(s[36..44].try_into().unwrap()),
+        offset: u64::from_le_bytes([s[24], s[25], s[26], s[27], s[28], s[29], s[30], s[31]]),
+        comp_len: u32::from_le_bytes([s[32], s[33], s[34], s[35]]),
+        payload_xxh64: u64::from_le_bytes([s[36], s[37], s[38], s[39], s[40], s[41], s[42], s[43]]),
         transform_id: s[44],
         algo_id: s[45],
     };

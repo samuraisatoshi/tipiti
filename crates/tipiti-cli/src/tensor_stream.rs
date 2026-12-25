@@ -261,7 +261,7 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
                     *dedup_hits += 1;
                     writer.write_dedup_ref(unique_keys[uidx].raw_len, dref)
                 } else {
-                    let blk = enc_slots[uidx].take().expect("encoded block missing");
+                    let blk = enc_slots[uidx].take().ok_or("encoded block missing")?;
                     let rec = writer.write_encoded_block(blk)?;
                     let dref = DedupRef {
                         offset: rec.offset,

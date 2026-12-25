@@ -47,7 +47,7 @@ impl<'a> XdrDec<'a> {
     fn skip_opaque_auth(&mut self) -> Option<()> { let _ = self.u32()?; let _ = self.opaque()?; Some(()) }
     fn fh_id(&mut self) -> Option<u64> {
         let raw = self.opaque()?;
-        (raw.len() == 8).then(|| u64::from_le_bytes(raw.try_into().unwrap()))
+        if raw.len() == 8 { Some(u64::from_le_bytes([raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]])) } else { None }
     }
     fn str_utf8(&mut self) -> Option<&'a str> { std::str::from_utf8(self.opaque()?).ok() }
 }
@@ -124,7 +124,7 @@ fn write_read_reply_vectored(
     hdr.u32(dlen as u32); hdr.u32(u32::from(eof)); hdr.u32(dlen as u32);
     let body_len = (hdr.0.len() - 4) + dlen + pad;
     hdr.0[0..4].copy_from_slice(&(0x8000_0000u32 | (body_len as u32)).to_be_bytes());
-    let mut s = writer.lock().unwrap();
+    let mut s = writer.lock().unwrap_or_else(|e| e.into_inner());
     write_all_slices(&mut s, &mut [&hdr.0[..], data.as_slice(), &ZEROS[..pad]])?;
     std::io::Write::flush(&mut *s)
 }

@@ -156,7 +156,7 @@ fn decode_and_store(
         .and_then(|payload| decode_block(rec, &payload))
         .map(Arc::new);
     let evicted = {
-        let mut st = state.lock().unwrap();
+        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
         let ev = if let Ok(ref data) = res {
             st.insert(key, Arc::clone(data), from_prefetch)
         } else {
@@ -169,7 +169,7 @@ fn decode_and_store(
         counters.evictions.fetch_add(evicted, Ordering::Relaxed);
     }
     let (lock, cv) = &**slot;
-    let mut guard = lock.lock().unwrap();
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     *guard = InFlightState::Ready(res.clone());
     cv.notify_all();
     res
@@ -185,9 +185,9 @@ fn prefetch_worker(
     loop {
         let job = {
             let (lock, cv) = &*queue;
-            let mut q = lock.lock().unwrap();
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             while !q.shutdown && q.jobs.is_empty() {
-                q = cv.wait(q).unwrap();
+                q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
             if q.shutdown && q.jobs.is_empty() {
                 break;
@@ -200,7 +200,7 @@ fn prefetch_worker(
         };
         let key = (job.rec.offset, job.rec.comp_len);
         {
-            let st = state.lock().unwrap();
+            let st = state.lock().unwrap_or_else(|e| e.into_inner());
             if !st.streams.is_current(job.stream_id, job.epoch) {
                 counters.cancelled.fetch_add(1, Ordering::Relaxed);
                 continue;
@@ -217,7 +217,7 @@ fn prefetch_worker(
             continue;
         };
         let slot = {
-            let mut st = state.lock().unwrap();
+            let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
             if !st.streams.is_current(job.stream_id, job.epoch) {
                 counters.cancelled.fetch_add(1, Ordering::Relaxed);
                 continue;
@@ -298,7 +298,7 @@ impl BlockCache {
             Decode(InFlightSlot),
         }
         let action = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.tick = st.tick.wrapping_add(1);
             let now = st.tick;
             if let Some(entry) = st.entries.get_mut(&key) {
@@ -323,15 +323,15 @@ impl BlockCache {
             Action::Wait(slot) => {
                 self.counters.coalesced.fetch_add(1, Ordering::Relaxed);
                 let (lock, cv) = &*slot;
-                let mut guard = lock.lock().unwrap();
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                 let res = loop {
                     match &*guard {
-                        InFlightState::Pending => guard = cv.wait(guard).unwrap(),
+                        InFlightState::Pending => guard = cv.wait(guard).unwrap_or_else(|e| e.into_inner()),
                         InFlightState::Ready(res) => break res.clone(),
                     }
                 };
                 if res.is_ok()
-                    && let Some(e) = self.state.lock().unwrap().entries.get_mut(&key)
+                    && let Some(e) = self.state.lock().unwrap_or_else(|e| e.into_inner()).entries.get_mut(&key)
                 {
                     e.unread_prefetch = false;
                 }
@@ -350,7 +350,7 @@ impl BlockCache {
         let Some(cur_rec) = file_blocks.get(cur_blk) else { return };
         let cur_raw_len = cur_rec.raw_len as usize;
         let (cands, stream_id, cur_epoch, seek_occurred, q_budget) = {
-            let mut st = self.state.lock().unwrap();
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.tick = st.tick.wrapping_add(1);
             let now = st.tick;
             let Some((track, seek_occurred)) = st.streams.record_access(client_id, node_id, cur_blk, now) else {
@@ -408,7 +408,7 @@ impl BlockCache {
         let mut cancelled = 0u64;
         {
             let (lock, cv) = &*self.queue;
-            let mut q = lock.lock().unwrap();
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             if q.shutdown {
                 return;
             }
@@ -451,7 +451,7 @@ impl BlockCache {
 
     pub fn stats(&self) -> VfsStats {
         let (peak_cache_bytes, active_streams) = {
-            let st = self.state.lock().unwrap();
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             (st.peak_cache_bytes, st.streams.active_count())
         };
         let (decode_waits, peak_inflight_bytes) = self.budget.stats();
@@ -477,7 +477,7 @@ impl Drop for BlockCache {
         self.budget.shutdown();
         {
             let (lock, cv) = &*self.queue;
-            let mut q = lock.lock().unwrap();
+            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
             q.shutdown = true;
             cv.notify_all();
         }
