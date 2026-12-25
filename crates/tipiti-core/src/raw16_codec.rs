@@ -382,14 +382,24 @@ pub fn decode_raw16_frame(payload: &[u8], expected_raw_len: usize) -> Result<Vec
     let lens: Vec<usize> = (0..plane_count as usize).map(|i| read_u32_le(payload, pos + i * 4)).collect();
     pos = tbl_end;
     let (pw, ph) = if mode.is_bayer() { (w / 2, h / 2) } else { (w, h) };
-    let mut planes = Vec::with_capacity(lens.len());
+    let mut plane_blobs = Vec::with_capacity(lens.len());
     for ln in lens {
         let end = pos.checked_add(ln).ok_or("raw16 plane length overflow")?;
         if end > payload.len() { return Err("truncated raw16 plane blob".into()); }
-        planes.push(decode_plane(&payload[pos..end], pw, ph)?);
+        plane_blobs.push(&payload[pos..end]);
         pos = end;
     }
     if pos != payload.len() { return Err("trailing bytes in raw16 payload".into()); }
+    let decoded: Vec<Result<Vec<i32>, String>> = if plane_blobs.len() > 1 && pw.saturating_mul(ph) >= 65_536 {
+        std::thread::scope(|s| {
+            let hs: Vec<_> = plane_blobs.iter().map(|&b| s.spawn(move || decode_plane(b, pw, ph))).collect();
+            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("raw16 worker panicked".into()))).collect()
+        })
+    } else {
+        plane_blobs.into_iter().map(|b| decode_plane(b, pw, ph)).collect()
+    };
+    let mut planes = Vec::with_capacity(decoded.len());
+    for r in decoded { planes.push(r?); }
     let be = mode.is_be();
     let mut out = vec![0u8; expected_raw_len];
     out[..hdr_len].copy_from_slice(&payload[14..hdr_end]);

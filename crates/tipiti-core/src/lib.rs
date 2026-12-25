@@ -21,6 +21,7 @@ mod tensor_safetensors;
 pub mod text_template_v2;
 mod text_tokens;
 pub mod vfs;
+mod vfs_cache;
 mod video_ctx;
 mod video_mc;
 mod video_me;
