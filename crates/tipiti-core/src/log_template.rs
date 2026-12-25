@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn real_cloud_logs_corpus_under_80kb() {
-        let path = Path::new("/Users/jfoc/Development/asm-labs/tarl/lab/corpus/cloud_logs.log");
+        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lab/corpus/cloud_logs.log"));
         if !path.exists() { return; }
         let raw = std::fs::read(path).expect("read cloud_logs.log");
         assert!(looks_like_cloud_log(&raw));

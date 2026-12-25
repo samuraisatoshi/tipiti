@@ -15,6 +15,9 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 
 - **AI Tensor Auto-Codec (`GGUF v2/v3`, `Safetensors`, `.npy`)**: Zero model-name hardcoding; detects extensionless blobs, splits exponents/mantissas/signs/scales (`BF16`, `F16`, `F32`, `Q8_0`, `MXFP4`, `Q4_0`, `Q4_1`, `Q4_K`, `Q5_K`, `Q6_K`), and bypasses high-entropy planes (`> 7.85 bpb`) to `STORE`.
 - **Pro 16-bit RAW Media (`RGB48`, `Bayer RGGB`, `Gray16`)**: Signed `i32` reversible `YCoCg-R` / `Haar-G` lifting, hybrid 4-tap smooth / edge-MED prediction, and per-plane MDL between `k`-split Escape-255 + `zstd` and `Tile64` adaptive Golomb-Rice.
+- **Lossless WAV/PCM Audio (`PCM_AUDIO` / `auto/pcm`)**: Standard PCM (`1`) and `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) 16/24-bit 1–8 channel streaming with stereo `Mid/Side` lifting, fixed LPC (`k=1..3`), and ZigZag byte-plane MDL.
+- **Fixed-Stride Binary Structs (`STRUCT_AUTO` / `auto/str`)**: Deterministic 32 KiB entropy probe detecting header offset, repeating stride (`4..=96 B`), and greedy modular delta vs `byte_planes` vs `store`.
+- **Generalized Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers.
 - **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
 - **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
 - **Read-Only Virtual Disk (`tipiti mount`)**: Pure-Rust virtual filesystem with bounded LRU block cache and loopback-only ONC-RPC / MOUNT v3 + NFSv3 server (`127.0.0.1`). Mount and read compressed models, RAW media, and logs directly through OS tools with zero extraction and zero kernel extensions.
@@ -25,9 +28,15 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 
 Percentages show **Space Saved** (higher is better). Full methodology and provenance live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.0.0`** | Advantage vs `zstd -3` |
+| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.1.0`** | Advantage vs `zstd -3` |
 |---|---:|---:|---:|---|
 | Cloud logs `cloud_logs.log` (40k lines, `auto/log`) | `4.64 MB` | `639.2 KB` (`86.21%`) | **`53.1 KB` (`98.85%`)** | **`12.04×` smaller** (`47.8×` single-block) |
+| UUID/hex logs `backend_uuid.log` (`auto/tpl`) | `2.64 MB` | `896.7 KB` (`66.09%`) | **`648.9 KB` (`75.46%`)** | **`-247.8 KB` smaller** (+9.37 pp) |
+| Binary structs `iot_telemetry.bin` (`auto/str`) | `2.40 MB` | `1.53 MB` (`36.11%`) | **`770.2 KB` (`67.91%`)** | **`1.99×` smaller** (+31.80 pp) |
+| Audio `sample_24bit.wav` (`auto/pcm`) | `1.44 MB` | `6.39 KB` (`99.56%`) | **`2.97 KB` (`99.79%`)** | **`2.15×` smaller** |
+| Real 5.1 cinema `BigBuckBunny-surround.wav` (`auto/pcm`) | `515.3 MB` | `386.8 MB` (`24.95%`) | **`246.3 MB` (`52.20%`)** | **`-140.5 MB` smaller** (FLAC: `55.12%`) |
+| Hasselblad 16-bit `big_building.ppm` (`auto/r16`) | `234.3 MB` | `227.4 MB` (`2.94%`) | **`170.4 MB` (`27.30%`)** | Beats **`FFV1 L3`** (`26.22%`) & **`PNG16`** (`13.94%`) |
+| Public `rgb16bit` suite (15 files, `imagecompression.info`) | `941.2 MB` | `828.8 MB` (`11.94%`) | **`661.3 MB` (`29.75%`)** | **`2.49×` more saved** (`200.8 MiB` RSS) |
 | Structured NDJSON `telemetry.ndjson` (`zstd/col`) | `257.5 KB` | `40.2 KB` (`84.40%`) | **`8.1 KB` (`96.85%`)** | **`4.95×` smaller** |
 | Kodak photo `kodim23_rgb16.ppm` (auto `P6`, MDL) | `2.36 MB` | `1.01 MB` (`57.37%`) | **`1.01 MB` (`57.35%`)** | Beats **`PNG16`** (`1.20 MB`) & **`FFV1 L3`** (`1.41 MB`) |
 | Cinema RGB48 `cinema_rgb16.raw` (`auto/r16`) | `4.72 MB` | `4.55 MB` (`3.52%`) | **`1.95 MB` (`58.74%`)** | **`2.34×` smaller**, beats **`FFV1 L3`** (`2.01 MB`) |

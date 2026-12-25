@@ -1,16 +1,21 @@
 // Tipiti v1 domain core: framing, checksums, routing, domain codecs, dedup, and libzstd.
+pub mod block_codec;
 pub mod checksum;
 pub mod columnar;
 pub mod dedup;
 pub mod format;
 pub mod log_template;
 pub mod nfs3;
+pub mod pcm_codec;
 pub mod raw16_codec;
 pub mod resources;
 pub mod router;
+pub mod struct_codec;
 pub mod tensor_codec;
 pub mod tensor_parse;
 mod tensor_safetensors;
+pub mod text_template_v2;
+mod text_tokens;
 pub mod vfs;
 pub mod zstd_ffi;
 
@@ -20,9 +25,11 @@ pub use format::{
     ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter,
     BlockRecord, DEFAULT_BLOCK_SIZE, FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC,
     HEADER_SIZE, PendingEntry, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
-    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_RAW16_MEDIA, TRANSFORM_TENSOR_AUTO,
-    encode_raw16_block_framed, encode_tensor_block_framed,
+    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2,
+    encode_pcm_block_framed, encode_raw16_block_framed, encode_tensor_block_framed,
 };
+pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};
 pub use router::{ContentKind, classify, is_ustar_archive, shannon_entropy, validate_entry_path};

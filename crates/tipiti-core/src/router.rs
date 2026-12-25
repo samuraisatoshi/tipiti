@@ -10,6 +10,7 @@ pub enum ContentKind {
     CloudLog,
     Raw16Image,
     RawImage,
+    PcmAudio,
     TextOrCode,
     Binary,
 }
@@ -35,13 +36,13 @@ pub fn shannon_entropy(sample: &[u8]) -> f32 {
 
 pub fn is_precompressed_magic(head: &[u8]) -> bool {
     if head.len() >= 4 {
-        // PNG, ZIP, GZIP, ZSTD, XZ, LZ4, JPEG, WEBP/RIFF, MP4 ftyp
+        // PNG, ZIP, GZIP, ZSTD, XZ, LZ4, JPEG, WEBP (not RIFF WAVE), MP4 ftyp
         if head.starts_with(b"\x89PNG")
             || head.starts_with(b"PK\x03\x04")
             || head.starts_with(b"\xFD7zXZ")
             || head.starts_with(b"\x28\xB5\x2F\xFD")
             || head.starts_with(b"\x04\x22\x4D\x18")
-            || head.starts_with(b"RIFF")
+            || (head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP")
         {
             return true;
         }
@@ -59,6 +60,9 @@ pub fn is_ustar_archive(head: &[u8]) -> bool {
 pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     if is_precompressed_magic(data) {
         return ContentKind::PreCompressed;
+    }
+    if crate::pcm_codec::parse_wav_pcm_header(data).is_some() {
+        return ContentKind::PcmAudio;
     }
     let sample = &data[..data.len().min(4096)];
     if sample.len() >= 256 && shannon_entropy(sample) > ENTROPY_STORE_THRESHOLD {
@@ -126,5 +130,10 @@ mod tests {
         assert!(is_ustar_archive(&tar_hdr));
         assert!(is_precompressed_magic(b"\x89PNG\r\n\x1a\n"));
         assert!(is_precompressed_magic(b"\x00\x00\x00\x18ftypisom"));
+        assert!(is_precompressed_magic(b"RIFF\x10\x00\x00\x00WEBP"));
+        assert!(!is_precompressed_magic(b"RIFF\x10\x00\x00\x00WAVEfmt "));
+        let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x02\x00\x80\xbb\x00\x00\x00e\x04\x00\x06\x00\x18\x00data\x00\x00\x00\x00".to_vec();
+        wav.extend(std::iter::repeat_n(0u8, 512));
+        assert_eq!(classify("audio.wav", &wav), ContentKind::PcmAudio);
     }
 }

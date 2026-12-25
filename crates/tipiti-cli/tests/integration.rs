@@ -31,7 +31,7 @@ fn make_incompressible_block(len: usize, seed: u64) -> Vec<u8> {
 fn test_version_help_and_usage_errors() {
     let v = Command::new(tipiti_bin()).arg("--version").output().unwrap();
     assert!(v.status.success());
-    assert!(String::from_utf8_lossy(&v.stdout).contains("tipiti 1.0.0"));
+    assert!(String::from_utf8_lossy(&v.stdout).contains("tipiti 1.1.0"));
 
     let h = Command::new(tipiti_bin()).arg("--help").output().unwrap();
     assert!(h.status.success());
