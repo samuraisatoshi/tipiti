@@ -1,5 +1,6 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 mod args;
+mod bin_stream;
 mod media_stream;
 mod mount_cmd;
 mod tensor_stream;
@@ -13,9 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
-use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
-
-const VERSION: &str = "tipiti 1.2.0 (rust, tipiti-v1 video-avi + pcm-ms + tensors + cloud-logs + tpl + struct + raw16 + mount + metal4)";
+use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
+const VERSION: &str = "tipiti 1.3.0 (rust, tipiti-v1 auto/bin + video-avi + pcm-ms + tensors + cloud-logs + tpl + struct + raw16 + mount + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
@@ -267,6 +267,9 @@ fn run_create_streaming(
         if let Some((fb, ch, (ft, fa))) = media_stream::try_stream_media(
             &full_path, opts.raw_geom, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
+        if let Some((fb, ch, (ft, fa))) = bin_stream::try_stream_binary(
+            &full_path, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
+        )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
         if let Some(layout) = tipiti_core::tensor_parse::inspect_file(&full_path) {
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
                 &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
@@ -343,6 +346,7 @@ fn transform_label(t: u8) -> &'static str {
         TRANSFORM_TEXT_TEMPLATE_V2 => "tpl",
         TRANSFORM_PCM_AUDIO => "pcm",
         TRANSFORM_VIDEO_AVI => "vid",
+        TRANSFORM_BIN_HOMOLOGY => "bin",
         _ => "raw",
     }
 }
@@ -523,12 +527,9 @@ fn main() -> ExitCode {
     let res = match raw[0].as_str() {
         "-V" | "--version" => { println!("{VERSION}"); Ok(()) }
         "-h" | "--help" => { print!("{}", usage()); Ok(()) }
-        "create" => cmd_create(&raw[1..]),
-        "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
-        "list" => cmd_list(&raw[1..]),
-        "extract" => cmd_extract(&raw[1..]),
-        "verify" => cmd_verify(&raw[1..]),
-        "mount" => mount_cmd::cmd_mount(&raw[1..]),
+        "create" => cmd_create(&raw[1..]), "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
+        "list" => cmd_list(&raw[1..]), "extract" => cmd_extract(&raw[1..]),
+        "verify" => cmd_verify(&raw[1..]), "mount" => mount_cmd::cmd_mount(&raw[1..]),
         "probe" => cmd_probe(),
         other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };

@@ -58,7 +58,10 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         ContentKind::PcmAudio => "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)",
         ContentKind::TextOrCode => "zstd-3 (MDL)",
         ContentKind::Binary => {
-            if ent > 7.85 { "STORE bypass (>7.85 bpb)" } else { "zstd-3 (MDL)" }
+            if let Some(fmt) = tipiti_core::bin_bcj::detect_bin_format(&head) {
+                println!("BinFormat:  {}", fmt.label());
+                "BIN_HOMOLOGY (MDL: zstd-3 / ARM64-BCJ-slices / v4zip 4-stream homology)"
+            } else if ent > 7.85 { "STORE bypass (>7.85 bpb)" } else { "zstd-3 (MDL)" }
         }
     };
     println!("Strategy:   {}", strat);

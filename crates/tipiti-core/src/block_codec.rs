@@ -1,11 +1,14 @@
 // Block-level Zero-Regret MDL framing, dispatch, and verification.
 use crate::avi_codec::{self, AviGopSegment, AviInfo};
+use crate::bin_bcj::{self, BcjSlice};
+use crate::bin_homology;
 use crate::checksum::xxh64;
 use crate::columnar;
 use crate::format::{
-    ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_LOG_TEMPLATE_COL,
-    TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_BIN_HOMOLOGY,
+    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
+    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
 };
 use crate::log_template;
 use crate::pcm_codec;
@@ -68,7 +71,9 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
         best_a = ALGO_MULTIPLANE;
     }
 
+    let is_bin_fmt = kind == ContentKind::Binary && bin_bcj::is_exec_or_font(raw);
     if kind == ContentKind::Binary
+        && !is_bin_fmt
         && let Some(str_env) = struct_codec::encode_struct_block(raw, zstd_level)
         && str_env.len() < best_len
     {
@@ -95,9 +100,19 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
     if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
         && zraw.len() < best_len
     {
+        best_len = zraw.len();
         best_payload = Some(zraw);
         best_t = TRANSFORM_NONE;
         best_a = ALGO_ZSTD;
+    }
+
+    if is_bin_fmt {
+        let slices = bin_bcj::local_arm64_slices(raw);
+        if let Some(bin_env) = bin_homology::encode_bin_block(raw, &slices, zstd_level, best_len) {
+            best_payload = Some(bin_env);
+            best_t = TRANSFORM_BIN_HOMOLOGY;
+            best_a = ALGO_MULTIPLANE;
+        }
     }
 
     let payload = best_payload.unwrap_or_else(|| raw.to_vec());
@@ -235,6 +250,32 @@ pub fn encode_avi_gop_block_framed(
     Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
 }
 
+/// Encodes one binary executable/archive/font block with Zero-Regret MDL over zstd/BCJ/homology.
+pub fn encode_bin_block_framed(
+    raw: &[u8],
+    slices: &[BcjSlice],
+    zstd_level: i32,
+) -> Result<EncodedBlock, String> {
+    let raw_len = u32::try_from(raw.len()).map_err(|_| "binary block exceeds 4 GiB")?;
+    let (mut best_payload, mut best_t, mut best_a, mut best_len) =
+        (None, TRANSFORM_NONE, ALGO_STORE, raw.len());
+    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
+        && zraw.len() < best_len
+    {
+        best_len = zraw.len();
+        best_payload = Some(zraw);
+        best_a = ALGO_ZSTD;
+    }
+    if let Some(bin_env) = bin_homology::encode_bin_block(raw, slices, zstd_level, best_len) {
+        best_payload = Some(bin_env);
+        best_t = TRANSFORM_BIN_HOMOLOGY;
+        best_a = ALGO_MULTIPLANE;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
+}
+
 /// Decodes and verifies a single block payload against its stored XXH64.
 pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
     let actual = xxh64(payload, 0);
@@ -266,6 +307,9 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         }
         ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_VIDEO_AVI => {
             avi_codec::decode_avi_gop_block(payload, rec.raw_len as usize)
+        }
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_BIN_HOMOLOGY => {
+            bin_homology::decode_bin_block(payload, rec.raw_len as usize)
         }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)
