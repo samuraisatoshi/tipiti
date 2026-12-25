@@ -5,3 +5,5 @@ target/
 .DS_Store
 .parabok/
 lab/
+vault/
+docs/wiki/
