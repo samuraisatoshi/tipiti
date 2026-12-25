@@ -1,13 +1,15 @@
 // Byte-exact RIFF/AVI (I420 + optional PCM) GOP-segmented demuxer/remuxer.
 use crate::pcm_codec;
 use crate::video_ctx::VeCtx;
-use crate::video_mc::{decode_frame_h5, encode_frame_h5};
+use crate::video_mc::decode_frame_h5;
+use crate::video_simd::{HpelRef, PaddedRef};
+use crate::video_v6::{TAG_V6_INTER, TAG_V6_INTRA, decode_frame_v6, encode_frame_v6_mdl};
 use crate::zstd_ffi;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 const ENVELOPE_MAGIC: &[u8; 4] = b"VID1";
-const TARGET_GOP_BYTES: usize = 128 * 1024 * 1024;
+const TARGET_GOP_BYTES: usize = 16 * 1024 * 1024;
 const PCM_SUBFORMAT_GUID: [u8; 16] = [
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
     0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
@@ -155,7 +157,7 @@ pub fn scan_avi_gop_segments(file: &mut File, file_size: u64) -> Result<Option<(
         if k == 0 && sz as usize != fsz { return Ok(None); }
     }
     items.sort_by_key(|x| x.0);
-    let gop_frames = (TARGET_GOP_BYTES / fsz.max(1)).clamp(4, 30);
+    let gop_frames = (TARGET_GOP_BYTES / fsz.max(1)).clamp(6, 12);
 
     let mut segs: Vec<AviGopSegment> = Vec::new();
     let (mut seg_start, mut vcount, mut cur_spans) = (0u64, 0usize, Vec::new());
@@ -214,7 +216,10 @@ pub fn encode_avi_gop_block(info: &AviInfo, seg: &AviGopSegment, raw: &[u8], zst
     let mut audio_joined = Vec::new();
     let mut audio_lens: Vec<u32> = Vec::new();
     let mut v_blobs: Vec<Vec<u8>> = Vec::new();
-    let (mut cursor, mut prev_fr, mut ctx) = (0usize, None::<&[u8]>, VeCtx::new());
+    let (mut cursor, mut py, mut pu, mut pv) = (0usize, None::<HpelRef>, None::<PaddedRef>, None::<PaddedRef>);
+    let (y_sz, cw, ch) = (w * h, w / 2, h / 2);
+    let uv_sz = cw * ch;
+    let total_v = seg.spans.iter().filter(|s| s.kind == 0).count();
 
     for s in &seg.spans {
         let (off, len) = (s.rel_off as usize, s.len as usize);
@@ -226,9 +231,13 @@ pub fn encode_avi_gop_block(info: &AviInfo, seg: &AviGopSegment, raw: &[u8], zst
         span_bytes.push(s.kind);
         let data = &raw[off..end];
         if s.kind == 0 {
-            let enc = encode_frame_h5(&mut ctx, data, prev_fr, w, h, prev_fr.is_none(), zstd_level).ok()?;
+            let enc = encode_frame_v6_mdl(data, py.as_ref(), pu.as_ref(), pv.as_ref(), w, h, zstd_level).ok()?;
             v_blobs.push(enc);
-            prev_fr = Some(data);
+            if v_blobs.len() < total_v {
+                py = Some(HpelRef::build(&data[..y_sz], w, h));
+                pu = Some(PaddedRef::build(&data[y_sz..y_sz + uv_sz], cw, ch));
+                pv = Some(PaddedRef::build(&data[y_sz + uv_sz..], cw, ch));
+            }
         } else {
             audio_lens.push(s.len);
             audio_joined.extend_from_slice(data);
@@ -288,7 +297,9 @@ pub fn decode_avi_gop_block(payload: &[u8], expected_raw_len: usize) -> Result<V
     };
     pos = a_end;
 
-    let mut ctx = VeCtx::new();
+    let (mut ctx, mut py, mut pu, mut pv) = (VeCtx::new(), None::<PaddedRef>, None::<PaddedRef>, None::<PaddedRef>);
+    let (y_sz, cw, ch) = (w * h, w / 2, h / 2);
+    let uv_sz = cw * ch;
     let mut out = vec![0u8; expected_raw_len];
     let (mut cursor, mut spos, mut apos, mut vi) = (0usize, 0usize, 0usize, 0usize);
     let mut prev_vid: Option<(usize, usize)> = None;
@@ -307,11 +318,27 @@ pub fn decode_avi_gop_block(payload: &[u8], expected_raw_len: usize) -> Result<V
             pos += 4;
             let fend = pos.checked_add(flen).ok_or("AVI frame overflow")?;
             if fend > payload.len() { return Err("truncated AVI frame payload".into()); }
-            let prev = prev_vid.map(|(s, e)| &out[s..e]);
-            let fr = decode_frame_h5(&mut ctx, &payload[pos..fend], prev, w, h, vi == 0)?;
+            let fblob = &payload[pos..fend];
+            let fr = if matches!(fblob.first(), Some(&TAG_V6_INTRA) | Some(&TAG_V6_INTER)) {
+                decode_frame_v6(fblob, py.as_ref(), pu.as_ref(), pv.as_ref(), w, h)?
+            } else {
+                let prev = prev_vid.map(|(s, e)| &out[s..e]);
+                decode_frame_h5(&mut ctx, fblob, prev, w, h, vi == 0)?
+            };
             if fr.len() != len { return Err("AVI video frame length mismatch".into()); }
-            out[off..span_end].copy_from_slice(&fr);
             pos = fend;
+            if vi + 1 < n_frames {
+                let next_tag = payload.get(pos + 4).copied();
+                let next_flags = payload.get(pos + 5).copied().unwrap_or(0);
+                if next_tag == Some(TAG_V6_INTER) {
+                    py = Some(PaddedRef::build(&fr[..y_sz], w, h));
+                    if (next_flags & 1) != 0 {
+                        pu = Some(PaddedRef::build(&fr[y_sz..y_sz + uv_sz], cw, ch));
+                        pv = Some(PaddedRef::build(&fr[y_sz + uv_sz..], cw, ch));
+                    } else { pu = None; pv = None; }
+                } else { py = None; pu = None; pv = None; }
+            }
+            out[off..span_end].copy_from_slice(&fr);
             prev_vid = Some((off, span_end));
             vi += 1;
         } else {
@@ -418,7 +445,7 @@ mod tests {
         std::fs::write(&path, &avi).unwrap();
         let mut f = File::open(&path).unwrap();
         let (info, segs) = scan_avi_gop_segments(&mut f, avi.len() as u64).unwrap().unwrap();
-        assert_eq!(segs.len(), 2, "35 frames should split into 2 GOP segments");
+        assert!(segs.len() >= 2, "35 frames should split into >= 2 GOP segments");
         let (mut rebuilt, mut total_comp) = (Vec::new(), 0usize);
         for seg in &segs {
             let raw = &avi[seg.start as usize..seg.end as usize];

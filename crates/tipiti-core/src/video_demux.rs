@@ -4,7 +4,7 @@ use crate::video_pix::VideoPixFmt;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
-const TARGET_GOP_BYTES: usize = 128 * 1024 * 1024;
+const TARGET_GOP_BYTES: usize = 16 * 1024 * 1024;
 const PCM_SUBFORMAT_GUID: [u8; 16] = [
     0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
     0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
@@ -255,7 +255,7 @@ pub fn parse_video_header_prefix(head: &[u8]) -> Option<VideoTrackMeta> {
 
 pub(crate) fn split_spans_into_gops(file_size: u64, frame_bytes: usize, mut items: Vec<(u64, u32, u8)>) -> Result<Vec<AviGopSegment>, String> {
     items.sort_by_key(|x| x.0);
-    let gop_frames = (TARGET_GOP_BYTES / frame_bytes.max(1)).clamp(4, 30);
+    let gop_frames = (TARGET_GOP_BYTES / frame_bytes.max(1)).clamp(6, 12);
     let (mut segs, mut seg_start, mut vcount, mut cur_spans) = (Vec::new(), 0u64, 0usize, Vec::new());
     for (i, &(off, sz, kind)) in items.iter().enumerate() {
         let prev_end = cur_spans.last().map(|s: &AviSpan| seg_start + u64::from(s.rel_off) + u64::from(s.len)).unwrap_or(seg_start);

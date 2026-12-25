@@ -37,10 +37,13 @@ mod video_ctx;
 pub mod video_dct;
 pub mod video_demux;
 mod video_demux_mkv;
+pub mod video_jls;
 mod video_mc;
 mod video_me;
 pub mod video_media;
 pub mod video_pix;
+pub mod video_simd;
+pub mod video_v6;
 pub mod zstd_ffi;
 
 pub use avi_codec::{AviInfo, parse_avi_header_prefix};

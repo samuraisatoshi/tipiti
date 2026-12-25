@@ -1,4 +1,5 @@
 // Half-pel motion estimation, diamond search, MV prediction, and block bit-cost estimators.
+#![allow(dead_code)]
 use crate::video_ctx::{BiasModel, bit_cost, get_intra_ctx, med3};
 
 const SEARCH_RANGE: i32 = 24;

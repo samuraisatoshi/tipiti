@@ -4,11 +4,12 @@ use crate::pcm_codec;
 use crate::video_ctx::VeCtx;
 use crate::video_demux::VideoTrackMeta;
 use crate::video_dct::{decode_gop_dct, encode_gop_dct};
-use crate::video_mc::{decode_frame_h5, encode_frame_h5};
+use crate::video_mc::decode_frame_h5;
 use crate::video_pix::{
     PlanarFrame, VideoPixFmt, pack_from_planar, pack_from_planar_lossy, unpack_to_planar,
     unpack_to_planar_lossy,
 };
+use crate::video_v6::{decode_gop_v6, encode_gop_v6};
 use crate::zstd_ffi;
 
 const ENVELOPE_MAGIC: &[u8; 4] = b"VID2";
@@ -157,7 +158,8 @@ pub fn encode_video_media_gop(
 ) -> Result<Option<EncodedVideoGop>, String> {
     let (w, h, fmt) = (meta.width as usize, meta.height as usize, meta.pix_fmt);
     let (mut skel, mut span_bytes, mut audio_joined) = (Vec::new(), Vec::with_capacity(seg.spans.len() * 9), Vec::new());
-    let (mut frames, mut cursor) = (Vec::new(), 0usize);
+    let (mut frames, mut i420_slices, mut cursor) = (Vec::new(), Vec::new(), 0usize);
+    let zero_copy_i420 = lossy_q.is_none() && fmt == VideoPixFmt::I420;
 
     for s in &seg.spans {
         let (off, len) = (s.rel_off as usize, s.len as usize);
@@ -169,18 +171,22 @@ pub fn encode_video_media_gop(
         span_bytes.push(s.kind);
         let data = &raw[off..end];
         if s.kind == 0 {
-            let pf = if lossy_q.is_some() { unpack_to_planar_lossy(fmt, w, h, data)? } else { unpack_to_planar(fmt, w, h, data)? };
-            if lossy_q.is_none() && pack_from_planar(fmt, &pf)? != data {
-                return Ok(None);
+            if zero_copy_i420 {
+                if data.len() != w * h * 3 / 2 { return Ok(None); }
+                i420_slices.push(data);
+            } else {
+                let pf = if lossy_q.is_some() { unpack_to_planar_lossy(fmt, w, h, data)? } else { unpack_to_planar(fmt, w, h, data)? };
+                if lossy_q.is_none() && pack_from_planar(fmt, &pf)? != data { return Ok(None); }
+                frames.push(pf);
             }
-            frames.push(pf);
         } else {
             audio_joined.extend_from_slice(data);
         }
         cursor = end;
     }
     skel.extend_from_slice(&raw[cursor..]);
-    if frames.is_empty() { return Ok(None); }
+    let n_frames = if zero_copy_i420 { i420_slices.len() } else { frames.len() };
+    if n_frames == 0 { return Ok(None); }
 
     let (video_payload, rebuilt) = if let Some(q) = lossy_q {
         let (blob, rec_frames) = encode_gop_dct(&frames, q, zstd_level)?;
@@ -197,18 +203,12 @@ pub fn encode_video_media_gop(
         vp.extend_from_slice(&(blob.len() as u32).to_le_bytes());
         vp.extend_from_slice(&blob);
         (vp, Some(rbuf))
-    } else if matches!(fmt, VideoPixFmt::I420 | VideoPixFmt::Yv12 | VideoPixFmt::Nv12) {
-        let mut ctx = VeCtx::new();
-        let mut vp = vec![0u8];
-        let mut prev_i420: Option<Vec<u8>> = None;
-        for pf in &frames {
-            let cur = pf_to_i420(pf);
-            let enc = encode_frame_h5(&mut ctx, &cur, prev_i420.as_deref(), w, h, prev_i420.is_none(), zstd_level)?;
-            vp.extend_from_slice(&(enc.len() as u32).to_le_bytes());
-            vp.extend_from_slice(&enc);
-            prev_i420 = Some(cur);
-        }
-        (vp, None)
+    } else if zero_copy_i420 {
+        (encode_gop_v6(&i420_slices, w, h, zstd_level)?, None)
+    } else if matches!(fmt, VideoPixFmt::Yv12 | VideoPixFmt::Nv12) {
+        let bufs: Vec<Vec<u8>> = frames.iter().map(pf_to_i420).collect();
+        let refs: Vec<&[u8]> = bufs.iter().map(Vec::as_slice).collect();
+        (encode_gop_v6(&refs, w, h, zstd_level)?, None)
     } else {
         let Some(vp) = encode_planar_ll(&frames, zstd_level) else { return Ok(None); };
         (vp, None)
@@ -221,7 +221,7 @@ pub fn encode_video_media_gop(
     out.push(fmt as u8);
     out.extend_from_slice(&meta.width.to_le_bytes());
     out.extend_from_slice(&meta.height.to_le_bytes());
-    out.extend_from_slice(&(frames.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(n_frames as u32).to_le_bytes());
     out.extend_from_slice(&(seg.spans.len() as u32).to_le_bytes());
     match meta.audio {
         Some(a) => { out.extend_from_slice(&a.channels.to_le_bytes()); out.push(a.bytes_per_sample); }
@@ -269,6 +269,7 @@ pub fn decode_video_media_gop(payload: &[u8], expected_raw_len: usize) -> Result
     let vp = &payload[pos..];
 
     let is_lossy = (flags & 1) != 0;
+    let mut raw_i420: Option<Vec<Vec<u8>>> = None;
     let frames = if is_lossy {
         if vp.len() < 4 { return Err("truncated VID2 lossy blob".into()); }
         let blen = r_u32(vp, 0) as usize;
@@ -291,6 +292,14 @@ pub fn decode_video_media_gop(payload: &[u8], expected_raw_len: usize) -> Result
         out
     } else if vp.first() == Some(&1) {
         decode_planar_ll(vp, n_frames, fmt, w, h)?
+    } else if vp.first() == Some(&2) {
+        let decoded = decode_gop_v6(vp, n_frames, w, h)?;
+        if fmt == VideoPixFmt::I420 {
+            raw_i420 = Some(decoded);
+            Vec::new()
+        } else {
+            decoded.iter().map(|b| i420_to_pf(b, w, h)).collect()
+        }
     } else {
         return Err("invalid VID2 video mode".into());
     };
@@ -306,10 +315,16 @@ pub fn decode_video_media_gop(payload: &[u8], expected_raw_len: usize) -> Result
         out[cursor..off].copy_from_slice(&skel[spos..spos + gap]);
         spos += gap;
         if kind == 0 {
-            if vi >= frames.len() { return Err("VID2 extra video span".into()); }
-            let packed = if is_lossy { pack_from_planar_lossy(fmt, &frames[vi])? } else { pack_from_planar(fmt, &frames[vi])? };
-            if packed.len() != len { return Err("VID2 video span length mismatch".into()); }
-            out[off..end].copy_from_slice(&packed);
+            if let Some(ref ri) = raw_i420 {
+                if vi >= ri.len() { return Err("VID2 extra video span".into()); }
+                if ri[vi].len() != len { return Err("VID2 video span length mismatch".into()); }
+                out[off..end].copy_from_slice(&ri[vi]);
+            } else {
+                if vi >= frames.len() { return Err("VID2 extra video span".into()); }
+                let packed = if is_lossy { pack_from_planar_lossy(fmt, &frames[vi])? } else { pack_from_planar(fmt, &frames[vi])? };
+                if packed.len() != len { return Err("VID2 video span length mismatch".into()); }
+                out[off..end].copy_from_slice(&packed);
+            }
             vi += 1;
         } else {
             if apos + len > audio.len() { return Err("VID2 audio slice overflow".into()); }

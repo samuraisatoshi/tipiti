@@ -16,7 +16,7 @@ pub const TAG_H5_INTER: u8 = 6;
 
 struct BlockGeom { w: usize, h: usize, bx: usize, by: usize, bw: usize, bh: usize, pmode: u8, hx: i32, hy: i32, sad_q: usize }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn code_block_enc(
     rc: &mut RcEnc, intra_st: &mut [u16], intra_cnt: &mut [u8], inter_st: &mut [u16], inter_cnt: &mut [u8],
     bm: &mut BiasModel, cur: &[u8], r: &[u8], res_abs: &mut [u8], g: &BlockGeom,
@@ -117,9 +117,11 @@ fn code_block_dec(
     }
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Default)]
 struct MbPlan { split: bool, pmode: [u8; 4], hx: [i16; 4], hy: [i16; 4], sad_q: [u8; 4] }
 
+#[allow(dead_code)]
 fn enc_frame_inter(ctx: &mut VeCtx, cur: &[u8], prev: &[u8], w: usize, h: usize) -> (Vec<u8>, i64, i64) {
     let (y_sz, cw, ch) = (w * h, w / 2, h / 2);
     let uv_sz = cw * ch;
@@ -352,6 +354,7 @@ fn dec_frame_inter(ctx: &mut VeCtx, payload: &[u8], prev: &[u8], w: usize, h: us
     out
 }
 
+#[allow(dead_code)]
 pub fn encode_frame_h5(
     ctx: &mut VeCtx, cur: &[u8], prev: Option<&[u8]>, w: usize, h: usize, is_key: bool, zstd_level: i32,
 ) -> Result<Vec<u8>, String> {

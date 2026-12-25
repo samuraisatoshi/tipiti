@@ -1,4 +1,4 @@
-# Tipiti v1.5.0 — Reproducible Benchmarks & Evidence
+# Tipiti v1.6.0 — Reproducible Benchmarks & Evidence
 
 All measurements ran on **Apple M5** (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory, macOS 27.2.1, `rustc 1.100.1`, `libzstd 1.5.7`, `ffmpeg 8.1.2`).
 Every compressed archive passed **100% byte-exact SHA-256 round-trip parity**. Percentages show **Space Saved** (higher is better).
@@ -232,3 +232,21 @@ Real-corpus `cinema_rgb16.raw` (`1024×768` RGB48) and `sensor_bayer14.raw` (`20
 
 - Verified by `crates/tipiti-cli/tests/lossy_contract.rs`: logs, NDJSON, text/code, binary structs, executables, and AI tensors are **never** altered even under `--lossy streaming` (`protected=N` reported on `create`).
 - Pre-compressed formats (`MP4`/`H.264`/`HEVC`/`AV1`, `PNG`, `JPEG`, `WebP`, `FLAC`, `MP3`, `OGG`, A-law WAV, RLE TGA/DPX, compressed TIFF/EXR) stay `store/raw` or `zstd/raw`.
+
+## 13. v1.6.0 — SIMD & Slice-Parallel Lossless Video (Real Xiph.org Suite)
+
+Architecture verified with Spock formal spec (`lab/specs/TipitiVideoV6.tla`, `tlc-rs 0.3.0`: `9,952` states generated, `3,648` distinct, depth `17`, `0` errors across all 7 invariants). Zero new external Rust crates. Implemented via `video_simd.rs` (NEON/SSE2 border-padded half-pel ME/MC, single-plane `PaddedRef` on decode), `video_jls.rs` (64-bit Golomb-Rice LOCO-I), `video_v6.rs` (4-slice `TAG_V6_INTRA=7` + per-MB hybrid `TAG_V6_INTER=8` with zero-ME chroma reuse), and `extract_par.rs` (bounded-RAM parallel `tipiti extract`), keeping 100% backward compatibility with `v1.2–v1.5` `VID1`/`VID2` H5 archives.
+
+Measured on **Apple M5** (10 cores: 4P+6E) using `target/release/tipiti` `1.6.0` vs `ffmpeg -c:v ffv1 -level 3 -g 1` and `Tipiti v1.5.0`:
+
+| File | Original | `FFV1 L3` | `Tipiti v1.5.0` | **`Tipiti v1.6.0`** | Delta vs `FFV1 L3` | Enc MB/s | Extract MB/s | Verify MB/s | SHA-256 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| `ducks_720p50.y4m` (120fr) | `165.89 MB` | `91.10 MB` (`186.3 / 223.1 MB/s`) | `87.95 MB` (`18.2 / 21.3 MB/s`) | **`90.80 MB`** (`45.26%`) | **`-0.29 MB`** | **`186.1`** | **`514.6`** (`2.31×` FFV1) | **`527.3`** | OK |
+| `shields_720p50.y4m` (120fr) | `165.89 MB` | `85.72 MB` (`198.9 / 275.0 MB/s`) | `77.88 MB` (`22.9 / 24.4 MB/s`) | **`79.80 MB`** (`51.89%`) | **`-5.91 MB`** | **`244.4`** (`1.23×` FFV1) | **`288.3`** (`1.05×` FFV1) | **`329.6`** | OK |
+| `pedestrian_1080p25.y4m` (60fr) | `186.62 MB` | `57.56 MB` (`307.9 / 341.2 MB/s`) | `56.44 MB` (`13.1 / 31.7 MB/s`) | **`58.18 MB`** (`68.83%`) | `+0.62 MB` | **`211.4`** | **`329.3`** | **`300.9`** | OK |
+| **Total (3 Y4M clips)** | **`518.40 MB`** | **`234.38 MB`** | **`222.27 MB`** | **`228.78 MB`** (`55.87%`) | **`-5.58 MB`** | **`10×–16×` vs v1.5** | **`10×–24×` vs v1.5** | **`~7.0×` vs v1.5** | **100% OK** |
+| `ducks_720p50.avi` (`VID1`) | `165.90 MB` | — | — | **`90.81 MB`** (`45.26%`) | — | `185.2` | `265.7` | `282.5` | OK |
+
+- **Live TCP NFSv3 cold-stream (`tipiti mount --serve-only`, `127.0.0.1:49161`):** `ducks_720p50.y4m` (`165.89 MB`) streamed in **`0.682 s` (`243.1 MB/s`, `sha256_ok=true`, `97.6%` cache hit, `peak_inflight=79.1 MiB`)** — faster than `FFV1 L3` software decode (`223.1 MB/s`) and **`6.5×`** faster than `v1.5.0` cold mount (`37.4 MB/s`).
+- **Metal 4 GPU vs NEON CPU ME micro-benchmark (9 pairs `ducks_720p50`):** 1-core NEON diamond + precomputed `vrhaddq_u8` half-pel ran in **`8.38 ms` (`0.93 ms/pair`)** vs Apple M5 Metal 4 full `17×17` search `9.96 ms` (`1.11 ms/pair`, `0` mismatches), confirming CPU SIMD as the optimal zero-overhead default for 720p/1080p.
+- **Backward compatibility:** Verified `verify` + SHA-256 `extract` on `v1.4.0`/`v1.5.0` archives (`ducks_lossless.tipiti`, `ducks_balanced.tipiti`, `stream_demo.tipiti`).

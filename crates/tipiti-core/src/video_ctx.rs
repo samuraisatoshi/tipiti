@@ -59,6 +59,7 @@ pub fn quant_inter_act(act: i32) -> usize {
 }
 
 #[inline]
+#[allow(dead_code)]
 pub fn bit_cost(mag: i32) -> i32 {
     if mag <= 0 {
         1
@@ -183,6 +184,7 @@ impl VeCtx {
     }
 }
 
+#[allow(dead_code)]
 pub fn enc_plane_intra(
     rc: &mut RcEnc,
     st: &mut [u16],
@@ -240,6 +242,7 @@ pub fn dec_plane_intra(
     }
 }
 
+#[allow(dead_code)]
 pub fn enc_frame_intra(ctx: &mut VeCtx, cur: &[u8], w: usize, h: usize) -> Vec<u8> {
     let y_sz = w * h;
     let (cw, ch) = (w / 2, h / 2);

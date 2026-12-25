@@ -187,7 +187,12 @@ pub fn try_stream_avi_video(
 
     let mut hasher = Xxh64Hasher::new(0);
     let (mut first_meta, mut used_vid) = (None, false);
-    let batch_cap = cores.clamp(1, 4);
+    let batch_cap = if segs.is_empty() {
+        1
+    } else {
+        let avg = ((segs[0].end - segs[0].start) as usize).max(1);
+        cores.min((256 * 1024 * 1024 / avg).max(1)).clamp(1, 32)
+    };
     let mut idx = 0usize;
 
     while idx < segs.len() {
@@ -236,7 +241,12 @@ pub fn try_stream_broad_video(
     let Some((meta, segs)) = scan_video_gop_segments(&mut f, file_size)? else { return Ok(None); };
 
     let (mut hasher, mut first_meta, mut used_lossy, mut used_vid) = (Xxh64Hasher::new(0), None, false, false);
-    let batch_cap = cores.clamp(1, 4);
+    let batch_cap = if segs.is_empty() {
+        1
+    } else {
+        let avg = ((segs[0].end - segs[0].start) as usize).max(1);
+        cores.min((256 * 1024 * 1024 / avg).max(1)).clamp(1, 32)
+    };
     let mut idx = 0usize;
     while idx < segs.len() {
         let end = (idx + batch_cap).min(segs.len());
@@ -324,7 +334,8 @@ pub fn try_stream_broad_image(
         y0 += take;
     }
     let (mut hasher, mut first_meta, mut used_lossy, mut used_img) = (Xxh64Hasher::new(0), None, false, false);
-    let batch_cap = cores.clamp(1, 4);
+    let strip_bytes = (strip_rows as usize * row_bytes).max(1);
+    let batch_cap = cores.min((256 * 1024 * 1024 / strip_bytes).max(1)).clamp(1, 32);
     let mut idx = 0usize;
     while idx < strips.len() {
         let end = (idx + batch_cap).min(strips.len());
@@ -407,7 +418,7 @@ pub fn try_stream_broad_audio(
         rem -= take as u64;
     }
     let (mut hasher, mut first_meta, mut used_lossy, mut used_aud) = (Xxh64Hasher::new(0), None, false, false);
-    let batch_cap = cores.clamp(1, 4);
+    let batch_cap = cores.min((256 * 1024 * 1024 / (chunk_bytes as usize).max(1)).max(1)).clamp(1, 32);
     let mut idx = 0usize;
     while idx < chunks.len() {
         let end = (idx + batch_cap).min(chunks.len());

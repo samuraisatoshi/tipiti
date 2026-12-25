@@ -1,6 +1,7 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 mod args;
 mod bin_stream;
+mod extract_par;
 mod media_stream;
 mod mount_cmd;
 mod tensor_stream;
@@ -20,7 +21,7 @@ use tipiti_core::{
     DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
     is_ustar_archive, validate_entry_path,
 };
-const VERSION: &str = "tipiti 1.5.0 (rust, tipiti-v1 broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + tpl + struct + metal4)";
+const VERSION: &str = "tipiti 1.6.0 (rust, tipiti-v1 v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
@@ -383,7 +384,8 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_extract(raw_args, &base_cfg)?;
-    let mut reader = ArchiveReader::open(&opts.archive)?;
+    let reader = ArchiveReader::open(&opts.archive)?;
+    let cores = tipiti_hw::available_cores();
     let targets: Vec<_> = reader
         .entries
         .iter()
@@ -405,8 +407,9 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
         }
         let file = File::create(&out_path).map_err(|e| format!("create {}: {e}", out_path.display()))?;
         let mut bw = BufWriter::new(file);
-        let res = reader.extract_entry_streaming(&entry, &mut bw, &mut remaining_budget)
-            .and_then(|w| bw.flush().map_err(|e| format!("flush: {e}")).map(|_| w));
+        let res = extract_par::extract_entry_parallel(
+            &reader, &entry, &mut bw, &mut remaining_budget, cores, base_cfg.page_size,
+        ).and_then(|w| bw.flush().map_err(|e| format!("flush: {e}")).map(|_| w));
         drop(bw);
         match res {
             Ok(written) => {
