@@ -5,9 +5,11 @@ pub mod bin_homology;
 pub mod block_codec;
 pub mod checksum;
 pub mod columnar;
+pub mod dct_t8;
 pub mod dedup;
 pub mod format;
 pub mod log_template;
+pub mod lossy;
 pub mod nfs3;
 mod nfs3_pool;
 pub mod pcm_codec;
@@ -33,14 +35,16 @@ pub use avi_codec::{AviInfo, parse_avi_header_prefix};
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
 pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
-    ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter,
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter,
     BlockRecord, DEFAULT_BLOCK_SIZE, FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC,
-    HEADER_SIZE, PendingEntry, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
-    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    HEADER_SIZE, PendingEntry, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY,
+    TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
+    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
     encode_avi_gop_block_framed, encode_bin_block_framed, encode_pcm_block_framed,
-    encode_raw16_block_framed, encode_tensor_block_framed,
+    encode_raw16_block_framed, encode_tensor_block_framed, is_lossy_algo,
 };
+pub use lossy::{LossyConfig, LossyPreset, LossyScope};
 pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};

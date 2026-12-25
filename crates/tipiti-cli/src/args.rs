@@ -1,6 +1,67 @@
 // CLI flag parsing for tipiti inspect, create, extract, and verify commands.
 use std::path::PathBuf;
-use tipiti_core::{Raw16Mode, ResourceConfig, format_size, parse_size};
+use tipiti_core::{
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, LossyConfig, LossyPreset, LossyScope, Raw16Mode,
+    ResourceConfig, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
+    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO,
+    TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA, format_size, parse_size,
+};
+
+pub fn usage() -> &'static str {
+    "Usage: tipiti <command> [options]\n\
+     \n\
+     Commands:\n\
+       create <archive.tipiti> <path...>      Create an indexed Tipiti v1 archive (streaming)\n\
+       inspect <file>                         Inspect container format, dtypes, and strategy\n\
+       list <archive>                         List entries (Tipiti v1, legacy .tarl, ustar)\n\
+       extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
+       verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
+       mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
+       probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
+     \n\
+     Resource, Lossy & Safety Flags:\n\
+       --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
+       --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
+       --disk-swap            Persist global dedup index on disk with bounded RAM cache\n\
+       --no-dedup             Disable cross-file/intra-file block deduplication\n\
+       --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
+       --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
+       --buffer-size SIZE     Mount streaming read-ahead buffer (default: auto)\n\
+       --lossy PRESET         Opt-in lossy media mode (near|high|balanced|streaming)\n\
+       --quality N            Opt-in lossy media quality 1..100 (default: 100 lossless)\n\
+       --lossy-scope SCOPE    Limit lossy mode (all|video|image|audio; media only)\n\
+       --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
+       --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
+       -V, --version          Show version information\n\
+       -h, --help             Show this help message\n"
+}
+
+pub fn transform_label(t: u8) -> &'static str {
+    match t {
+        TRANSFORM_ONTOLOGY_COLUMNAR => "col",
+        TRANSFORM_RAW16_MEDIA => "r16",
+        TRANSFORM_TENSOR_AUTO => "tns",
+        TRANSFORM_LOG_TEMPLATE_COL => "log",
+        TRANSFORM_STRUCT_AUTO => "str",
+        TRANSFORM_TEXT_TEMPLATE_V2 => "tpl",
+        TRANSFORM_PCM_AUDIO => "pcm",
+        TRANSFORM_VIDEO_AVI | TRANSFORM_VIDEO_MEDIA => "vid",
+        TRANSFORM_IMAGE_MEDIA => "img",
+        TRANSFORM_AUDIO_MEDIA => "aud",
+        TRANSFORM_BIN_HOMOLOGY => "bin",
+        _ => "raw",
+    }
+}
+
+pub fn algo_label(a: u8) -> &'static str {
+    match a {
+        ALGO_STORE => "store",
+        ALGO_MULTIPLANE => "auto",
+        ALGO_LOSSY => "lossy",
+        _ => "zstd",
+    }
+}
 
 pub type RawGeom = (u32, u32, Raw16Mode);
 
@@ -9,6 +70,33 @@ pub struct CreateOpts {
     pub inputs: Vec<PathBuf>,
     pub cfg: ResourceConfig,
     pub raw_geom: Option<RawGeom>,
+    pub lossy: LossyConfig,
+}
+
+fn finalize_lossy(
+    preset: Option<LossyPreset>,
+    quality: Option<u8>,
+    scope: Option<LossyScope>,
+) -> Result<LossyConfig, String> {
+    if preset.is_some() && quality.is_some() {
+        return Err("cannot combine --lossy and --quality".into());
+    }
+    if preset.is_none() && quality.is_none() {
+        if scope.is_some() {
+            return Err("--lossy-scope requires --lossy or --quality".into());
+        }
+        return Ok(LossyConfig::lossless());
+    }
+    let eff_scope = scope.unwrap_or_default();
+    if let Some(p) = preset {
+        return Ok(LossyConfig::from_preset(p, eff_scope));
+    }
+    let q = quality.unwrap();
+    let cfg = LossyConfig::from_quality(q, eff_scope)?;
+    if !cfg.is_enabled() && scope.is_some() {
+        return Err("--lossy-scope cannot be used with --quality 100 (lossless)".into());
+    }
+    Ok(cfg)
 }
 
 pub struct ExtractOpts {
@@ -63,27 +151,32 @@ pub fn parse_raw_geom(spec: &str) -> Result<RawGeom, String> {
     Ok((w, h, mode))
 }
 
-pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>), String> {
-    let mut raw_geom = None;
+pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>, LossyConfig), String> {
+    let (mut raw_geom, mut preset, mut quality, mut scope) = (None, None, None, None);
     let mut positional = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
+            "--lossy" => preset = Some(LossyPreset::parse(next_val(args, &mut i, "--lossy")?)?),
+            "--quality" => {
+                quality = Some(next_val(args, &mut i, "--quality")?.parse::<u8>().map_err(|_| "invalid --quality (expected 1..=100)")?);
+            }
+            "--lossy-scope" => scope = Some(LossyScope::parse(next_val(args, &mut i, "--lossy-scope")?)?),
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for inspect")),
             p => positional.push(PathBuf::from(p)),
         }
         i += 1;
     }
     if positional.len() != 1 {
-        return Err("usage: tipiti inspect <file> [--raw-geom WxH:MODE]".into());
+        return Err("usage: tipiti inspect <file> [--raw-geom WxH:MODE] [--lossy PRESET|--quality N] [--lossy-scope SCOPE]".into());
     }
-    Ok((positional.remove(0), raw_geom))
+    Ok((positional.remove(0), raw_geom, finalize_lossy(preset, quality, scope)?))
 }
 
 pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOpts, String> {
     let mut positional = Vec::new();
-    let mut raw_geom = None;
+    let (mut raw_geom, mut preset, mut quality, mut scope) = (None, None, None, None);
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -91,6 +184,11 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
             "--memory-limit" => cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?,
             "--disk-headroom" => cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
             "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
+            "--lossy" => preset = Some(LossyPreset::parse(next_val(args, &mut i, "--lossy")?)?),
+            "--quality" => {
+                quality = Some(next_val(args, &mut i, "--quality")?.parse::<u8>().map_err(|_| "invalid --quality (expected 1..=100)")?);
+            }
+            "--lossy-scope" => scope = Some(LossyScope::parse(next_val(args, &mut i, "--lossy-scope")?)?),
             "--disk-swap" => cfg.disk_swap = true,
             "--no-dedup" => cfg.dedup = false,
             "--gpu" => cfg.use_gpu = Some(true),
@@ -101,11 +199,12 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         i += 1;
     }
     cfg.validate()?;
+    let lossy = finalize_lossy(preset, quality, scope)?;
     if positional.len() < 2 {
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, lossy })
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
@@ -236,5 +335,28 @@ mod tests {
 
         assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "256M", "--cache-size", "128M"]), 512 * mib, 4).is_err());
         assert!(parse_mount(&sv(&["a.tipiti", "--serve-only", "--buffer-size", "512K"]), 512 * mib, 4).is_err());
+    }
+
+    #[test]
+    fn test_parse_lossy_flags_and_labels() {
+        let base = ResourceConfig::from_ram(8 * 1024 * 1024 * 1024);
+        let c0 = parse_create(&sv(&["a.tipiti", "in.txt"]), base.clone()).unwrap();
+        assert!(!c0.lossy.is_enabled());
+        let c1 = parse_create(&sv(&["a.tipiti", "in.avi", "--lossy", "streaming", "--lossy-scope", "video"]), base.clone()).unwrap();
+        assert_eq!(c1.lossy.video_quality(), Some(52));
+        assert_eq!(c1.lossy.image_quality(), None);
+        let c2 = parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "100"]), base.clone()).unwrap();
+        assert!(!c2.lossy.is_enabled());
+        assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "0"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "101"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--lossy", "high", "--quality", "80"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--lossy-scope", "video"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "100", "--lossy-scope", "video"]), base).is_err());
+        let (_, _, l) = parse_inspect(&sv(&["clip.avi", "--lossy", "balanced"])).unwrap();
+        assert_eq!(l.summary_label(), "q68(scope=all)");
+        assert_eq!(algo_label(ALGO_LOSSY), "lossy");
+        assert_eq!(transform_label(TRANSFORM_VIDEO_MEDIA), "vid");
+        assert_eq!(transform_label(TRANSFORM_IMAGE_MEDIA), "img");
+        assert_eq!(transform_label(TRANSFORM_AUDIO_MEDIA), "aud");
     }
 }

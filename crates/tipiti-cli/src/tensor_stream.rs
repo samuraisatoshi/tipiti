@@ -12,17 +12,26 @@ use tipiti_core::{
 };
 
 pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
-    let (path, raw_geom) = crate::args::parse_inspect(args)?;
+    let (path, raw_geom, lossy) = crate::args::parse_inspect(args)?;
     if let Some((w, h, mode)) = raw_geom {
         let size = std::fs::metadata(&path).map_err(|e| format!("stat {}: {e}", path.display()))?.len();
         println!("File:       {}", path.display());
         println!("Container:  RAW16 (--raw-geom {}x{}:{})", w, h, mode.label());
         println!("Size:       {} ({} B)", format_size(size), size);
         println!("Strategy:   YCoCg-R/Haar-G + Hybrid 4-tap/MED + MDL(k-split+zstd / Tile64 Rice)");
+        if lossy.is_enabled() {
+            match lossy.image_quality() {
+                Some(q) => println!("Lossy:      q{q} (scope={})", lossy.scope.label()),
+                None => println!("Lossy:      skipped by scope ({})", lossy.scope.label()),
+            }
+        }
         return Ok(());
     }
     if let Some(layout) = inspect_file(&path) {
         print_tensor_layout(&path, &layout);
+        if lossy.is_enabled() {
+            println!("Lossy:      protected (always 100% lossless)");
+        }
         return Ok(());
     }
     let mut f = File::open(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
@@ -65,6 +74,24 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         }
     };
     println!("Strategy:   {}", strat);
+    if lossy.is_enabled() {
+        let status = match kind {
+            ContentKind::RawVideoAvi => lossy.video_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            ContentKind::Raw16Image | ContentKind::RawImage => lossy.image_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            ContentKind::PcmAudio => lossy.audio_quality().map_or_else(
+                || format!("skipped by scope ({})", lossy.scope.label()),
+                |q| format!("q{q} (scope={})", lossy.scope.label()),
+            ),
+            _ => "protected (always 100% lossless)".into(),
+        };
+        println!("Lossy:      {status}");
+    }
     Ok(())
 }
 

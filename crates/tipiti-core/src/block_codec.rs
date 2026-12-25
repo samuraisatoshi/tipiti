@@ -5,10 +5,11 @@ use crate::bin_homology;
 use crate::checksum::xxh64;
 use crate::columnar;
 use crate::format::{
-    ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_BIN_HOMOLOGY,
-    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
-    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
-    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA,
+    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
+    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
+    TRANSFORM_VIDEO_MEDIA,
 };
 use crate::log_template;
 use crate::pcm_codec;
@@ -310,6 +311,15 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         }
         ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_BIN_HOMOLOGY => {
             bin_homology::decode_bin_block(payload, rec.raw_len as usize)
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_VIDEO_MEDIA => {
+            Err("VIDEO_MEDIA decoder is scheduled for Sprint 2".into())
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_IMAGE_MEDIA => {
+            Err("IMAGE_MEDIA decoder is scheduled for Sprint 3".into())
+        }
+        ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_AUDIO_MEDIA => {
+            Err("AUDIO_MEDIA decoder is scheduled for Sprint 4".into())
         }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)

@@ -7,8 +7,8 @@ use tipiti_core::format::{
     EncodedBlock, encode_avi_gop_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
 };
 use tipiti_core::{
-    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, Raw16Mode, TRANSFORM_NONE,
-    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI, Xxh64Hasher,
+    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, LossyConfig, Raw16Mode,
+    TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI, Xxh64Hasher,
     parse_pnm16_header, parse_wav_pcm_header,
 };
 
@@ -17,6 +17,7 @@ pub type StreamSummary = (u64, u64, (u8, u8));
 pub fn try_stream_media(
     full_path: &Path,
     raw_geom: Option<(u32, u32, Raw16Mode)>,
+    _lossy: LossyConfig,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
