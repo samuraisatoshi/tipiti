@@ -1,4 +1,4 @@
-# Tipiti v1.1.0 — Reproducible Benchmarks & Evidence
+# Tipiti v1.2.0 — Reproducible Benchmarks & Evidence
 
 All measurements ran on **Apple M5** (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory, macOS 27.2.1, `rustc 1.100.1`, `libzstd 1.5.7`, `ffmpeg 8.1.2`).
 Every compressed archive passed **100% byte-exact SHA-256 round-trip parity**. Percentages show **Space Saved** (higher is better).
@@ -88,3 +88,16 @@ Verified directly through macOS 27.2.1 `/sbin/mount_nfs` over loopback `127.0.0.
 - `cloud_logs.log`, `cinema_rgb16.raw`, `kodim23_rgb16.ppm`, and `embeddinggemma-300M-Q8_0.gguf` all passed **100% SHA-256 match** read straight from the mounted virtual disk.
 - Write attempts rejected with `Read-only file system` (`NFS3ERR_ROFS`).
 - `SIGTERM` cleanly unmounted and stopped the loopback server (`exit code 0`).
+
+## 9. Real Live-Action Broadcast Video (`auto/vid`) vs `FFV1 L3 + FLAC`
+
+Real uncompressed `I420` `.avi` clips from **Xiph.org Derf's Collection** (`pedestrian_area_1080p25.y4m`, `ducks_take_off_420_720p50.y4m`, `720p50_shields_ter.y4m`) muxed with active **6-channel 24-bit 48 kHz** slices from mastered `BigBuckBunny-surround.flac`. Measured directly with the compiled Rust release binary (`target/release/tipiti`, `v1.2.0`, 10 CPU cores, `--no-dedup`). All 3 archives routed to `auto/vid` and passed **100% byte-exact SHA-256 `.avi` reconstruction** (`verify` + `extract --max-output 4G`).
+
+| Real Video (`.avi` `I420` + 5.1 24-bit) | Original | `FFV1 L3 + FLAC` | **`Tipiti v1.2.0`** | Delta (Tipiti vs FFV1) | Encode / Decode |
+| --- | ---: | ---: | ---: | --- | ---: |
+| `pedestrian_area` (1080p, 60 fr) | `188.70 MB` (`188,700,510 B`) | `58.21 MB` (`69.15%` saved) | **`57.40 MB`** (`69.58%` saved) | **`-0.81 MB`** (`+0.43%`) | `23.42 / 46.06 MB/s` |
+| `ducks_take_off` (720p, 120 fr) | `168.33 MB` (`168,334,710 B`) | `91.65 MB` (`45.55%` saved) | **`89.08 MB`** (`47.08%` saved) | **`-2.58 MB`** (`+1.53%`) | `39.31 / 30.47 MB/s` |
+| `shields` (720p, 120 fr) | `167.97 MB` (`167,965,950 B`) | `86.15 MB` (`48.71%` saved) | **`78.84 MB`** (`53.06%` saved) | **`-7.30 MB`** (`+4.35%`) | `40.32 / 34.18 MB/s` |
+| **Total (3 clips)** | **`525.00 MB`** (`525,001,170 B`) | **`236.01 MB`** (`55.05%` saved) | **`225.31 MB`** (`57.08%` saved) | **`-10.69 MB`** (`+2.04%`) | **`31.81 / 36.12 MB/s`** |
+
+*(Reference: blind `zstd -T0 -3` compressed the same `525.00 MB` to `360.99 MB`, `31.24%` saved.)*

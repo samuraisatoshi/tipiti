@@ -15,7 +15,8 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 
 - **AI Tensor Auto-Codec (`GGUF v2/v3`, `Safetensors`, `.npy`)**: Zero model-name hardcoding; detects extensionless blobs, splits exponents/mantissas/signs/scales (`BF16`, `F16`, `F32`, `Q8_0`, `MXFP4`, `Q4_0`, `Q4_1`, `Q4_K`, `Q5_K`, `Q6_K`), and bypasses high-entropy planes (`> 7.85 bpb`) to `STORE`.
 - **Pro 16-bit RAW Media (`RGB48`, `Bayer RGGB`, `Gray16`)**: Signed `i32` reversible `YCoCg-R` / `Haar-G` lifting, hybrid 4-tap smooth / edge-MED prediction, and per-plane MDL between `k`-split Escape-255 + `zstd` and `Tile64` adaptive Golomb-Rice.
-- **Lossless WAV/PCM Audio (`PCM_AUDIO` / `auto/pcm`)**: Standard PCM (`1`) and `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) 16/24-bit 1–8 channel streaming with stereo `Mid/Side` lifting, fixed LPC (`k=1..3`), and ZigZag byte-plane MDL.
+- **Lossless Broadcast Video (`VIDEO_AVI` / `auto/vid`)**: Byte-exact RIFF/AVI (`I420`/`IYUV` + optional 16/24-bit PCM) GOP-parallel codec using GOP-persistent `VeCtx`, fast-start 365-context adaptive Range Coder, 3-mode hybrid half-pel motion compensation, adaptive `16×16 → 4× 8×8` split, and frame-level Chroma `INTRA`/`INTER` — beats **`FFV1 L3 + FLAC`** on 3/3 real Xiph.org broadcast videos (`-10.69 MB` smaller).
+- **Lossless WAV/PCM Audio (`PCM_AUDIO` / `auto/pcm`)**: Standard PCM (`1`) and `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) 16/24-bit 1–8 channel streaming with reversible `Mid/Side` lifting on `FL/FR` and `BL/BR` (5.1 surround), fixed LPC (`k=1..3`), and ZigZag byte-plane MDL.
 - **Fixed-Stride Binary Structs (`STRUCT_AUTO` / `auto/str`)**: Deterministic 32 KiB entropy probe detecting header offset, repeating stride (`4..=96 B`), and greedy modular delta vs `byte_planes` vs `store`.
 - **Generalized Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers.
 - **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
@@ -28,8 +29,9 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 
 Percentages show **Space Saved** (higher is better). Full methodology and provenance live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.1.0`** | Advantage vs `zstd -3` |
+| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.2.0`** | Advantage vs Competitor |
 |---|---:|---:|---:|---|
+| Real Xiph.org video suite (3 `.avi` `I420` + 5.1, `auto/vid`) | `525.00 MB` | `360.99 MB` (`31.24%`) | **`225.31 MB` (`57.08%`)** | Beats **`FFV1 L3 + FLAC`** (`236.01 MB`, **`-10.69 MB` smaller**) |
 | Cloud logs `cloud_logs.log` (40k lines, `auto/log`) | `4.64 MB` | `639.2 KB` (`86.21%`) | **`53.1 KB` (`98.85%`)** | **`12.04×` smaller** (`47.8×` single-block) |
 | UUID/hex logs `backend_uuid.log` (`auto/tpl`) | `2.64 MB` | `896.7 KB` (`66.09%`) | **`648.9 KB` (`75.46%`)** | **`-247.8 KB` smaller** (+9.37 pp) |
 | Binary structs `iot_telemetry.bin` (`auto/str`) | `2.40 MB` | `1.53 MB` (`36.11%`) | **`770.2 KB` (`67.91%`)** | **`1.99×` smaller** (+31.80 pp) |
