@@ -14,6 +14,7 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 
 - **Auto-Codec de Tensores de IA (`GGUF v2/v3`, `Safetensors`, `.npy`)**: sem hardcoding por nome de modelo; detecta blobs sem extensão, separa expoentes/mantissas/sinais/escalas e desvia planos de alta entropia (`> 7,85 bpb`) direto para `STORE`.
 - **Mídia RAW 16-bit (`RGB48`, `Bayer RGGB`, `Gray16`)**: `YCoCg-R` / `Haar-G` em `i32` + preditor híbrido 4-tap/MED + MDL por plano entre `k`-split Escape-255 (`zstd`) e `Tile64` Golomb-Rice.
+- **Codec de Homologia Binária (`BIN_HOMOLOGY` / `auto/bin`)**: BCJ ARM64 `B`/`BL`/`ADRP` por *slice* (`Mach-O arm64`, `Fat Mach-O`, `ELF aarch64`) combinado com ontologia colunar de 4 streams inspirada no `v4zip` (`tokens | snp_gaps | snp_muts | literals` + literais *phase-split* de 4 B) em janelas de 16 MiB com MDL Zero-Regret (`zstd -3` / `H1` / `H2` / `H3`) — economiza **`-4,33 MB` (`-10,1%`)** vs `zstd -3` e **`-5,79 MB` (`-13,0%`)** vs `v1.2.0` em 24 binários reais (`108,8 MB`).
 - **Vídeo Broadcast Lossless (`VIDEO_AVI` / `auto/vid`)**: demux/remux RIFF/AVI exato em bytes (`I420`/`IYUV` + PCM 16/24-bit opcional) paralelizado por GOP, com `VeCtx` persistente no GOP, Range Coder adaptativo de 365 contextos, compensação de movimento half-pel híbrida de 3 modos, split `16×16 → 4× 8×8` e decisão de Chroma por frame — vence **`FFV1 L3 + FLAC`** nos 3/3 vídeos reais Xiph.org (**`-10,69 MB` menor**).
 - **Áudio WAV/PCM Lossless (`PCM_AUDIO` / `auto/pcm`)**: PCM padrão (`1`) e `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) `16/24-bit` (`1..8` canais) em streaming com `Mid/Side` reversível em `FL/FR` e `BL/BR` (surround 5.1), preditor linear fixo (`k=1..3`) e planos ZigZag com MDL.
 - **Structs Binários de Passo Fixo (`STRUCT_AUTO` / `auto/str`)**: sonda determinística de 32 KiB detecta `header_bytes`, `stride` (`4..=96 B`) e escolhe deltas modulares (`u64`/`u32`/`u16`), `byte_planes` ou `store`.
@@ -28,8 +29,9 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 
 Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, **melhor**). Detalhes completos em [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.2.0`** | Vantagem |
+| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.3.0`** | Vantagem |
 |---|---:|---:|---:|---|
+| 24 binários reais (ARM64/Fat/`.dylib`/fontes, `auto/bin`) | `108,8 MB` | `43,09 MB` (`60,39%`) | **`38,76 MB` (`64,37%`)** | **`-4,33 MB` vs `zstd -3`** / **`-5,79 MB` vs `v1.2.0`** |
 | Vídeos reais Xiph.org (3 `.avi` `I420` + 5.1, `auto/vid`) | `525,00 MB` | `360,99 MB` (`31,24%`) | **`225,31 MB` (`57,08%`)** | Bate **`FFV1 L3 + FLAC`** (`236,01 MB`, **`-10,69 MB` menor**) |
 | Logs `cloud_logs.log` (40k linhas, `auto/log`) | `4,64 MB` | `639,2 KB` (`86,21%`) | **`53,1 KB` (`98,85%`)** | **`12,04×` menor** (`47,8×` bloco único) |
 | Logs UUID/hex `backend_uuid.log` (`auto/tpl`) | `2,64 MB` | `896,7 KB` (`66,09%`) | **`648,9 KB` (`75,46%`)** | **`-247,8 KB` menor** (+9,37 pp) |
