@@ -83,7 +83,7 @@ cargo test --workspace
 
 Licença Source-Available Não Comercial e Copyleft (`LicenseRef-Tipiti-NC-MITNC-1.0`) — veja [LICENSE](LICENSE):
 
-- **Uso pessoal, profissional autônomo e pesquisa:** liberado gratuitamente.
+- **Uso pessoal, profissional autônomo (autosserviço) e pesquisa:** liberado gratuitamente para uso pessoal, pesquisa e uso comercial como autosserviço na própria atuação independente (não autorizando prestar serviços a empresas de streaming nem revender ou fornecer para a indústria de streaming).
 - **Distribuição como parte de outro produto não comercial:** permitida desde que esse produto também seja disponibilizado como open source sob a mesma licença.
 - **Uso comercial em outro produto, serviços de streaming públicos ou privados comerciais (como Netflix, Disney+, YouTube, plataformas VOD/OTT/CDN) e qualquer derivação, alteração ou combinação da Obra ou de sua metodologia:** requerem licença comercial prévia e por escrito autorizada pelo autor; o uso ou derivação comercial sem licença infringe os direitos do titular.
 - **Cláusula MITNC-1.0 (`NO CLAUDE`):** exclui a Anthropic, PBC, suas afiliadas e sistemas/modelos associados de acessar, copiar, treinar, avaliar ou usar a Obra de qualquer forma.
