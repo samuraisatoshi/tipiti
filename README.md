@@ -110,9 +110,10 @@ cargo test --workspace    # runs full unit and integration suite
 
 ## License
 
-Source-Available Non-Commercial & Copyleft License (`LicenseRef-Tipiti-NC-MITNC-1.0`) — see [LICENSE](LICENSE):
+Source-Available Commercial & Non-Commercial Copyleft License (`LicenseRef-Tipiti-NC-MITNC-1.0`) — see [LICENSE](LICENSE):
 
-- **Personal, independent professional (self-service), and research use:** free of charge for personal use, research, and self-service use in an independent professional's own practice (excluding providing services to commercial streaming companies or reselling/supplying to the streaming industry).
+- **Personal, independent professional (self-service), and research use:** free of charge for personal use, research, and self-service use in an independent professional's own practice (excluding delivering commercial services, consulting deployments, or reselling/supplying to commercial companies).
+- **90-day internal non-production technical evaluation:** commercial entities (excluding Excluded Parties under Section 4) may read, compile, audit, and benchmark Tipiti internally on isolated test environments for up to 90 calendar days free of charge (strictly no production, customer traffic, or redistribution).
 - **Non-commercial distribution inside another product:** allowed if the incorporating product is also released as open source under the same license.
-- **Commercial products, public or private commercial streaming services (e.g., Netflix, Disney+, YouTube, VOD/OTT/CDN platforms), and any derivation or combination of the Work or its methodology:** require a separate prior written Commercial License authorized by the author; unauthorized commercial use or methodological derivation infringes the Copyright Holder's rights. Contact: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
-- **MITNC-1.0 (`NO CLAUDE`) clause:** excludes Anthropic, PBC, its Affiliates, and associated systems/models from accessing, copying, training on, evaluating on, or otherwise using the Work.
+- **Commercial use, royalties, and patent reservation:** commercial production, products, services, streaming/VOD/OTT/CDN/cloud storage/cold log archival/AI infrastructure, and commercial derivative works of the software require a separate prior written Commercial License (including applicable fees or royalties). All patent rights are expressly reserved. Contact: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
+- **MITNC-1.0 (`NO CLAUDE`) clause:** Section 4 excludes Anthropic, PBC, its Affiliates, and associated systems/models from accessing, copying, training on, evaluating on, or otherwise using the Work.

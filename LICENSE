@@ -1,25 +1,35 @@
-Tipiti Source-Available Non-Commercial & Copyleft License (with MITNC-1.0 Clause)
+Tipiti Source-Available Commercial & Non-Commercial Copyleft License (with MITNC-1.0 Clause)
 SPDX-License-Identifier: LicenseRef-Tipiti-NC-MITNC-1.0
 
 Copyright (c) 2026, Júlio Fábio Chagas (Samuraisatoshi)
 All rights reserved.
 
-This license governs all software, source code, methodologies, codec
-architectures, pipeline designs, buffering and streaming algorithms,
-specifications, research, prose, documentation, benchmarks, datasets, weights,
-configurations, and associated files contained in this repository, as well as
-any alteration, combination, or derivation thereof (collectively, the "Work").
+This license governs all software, source code, object code, binaries,
+documentation, specifications, benchmarks, datasets, weights, configurations,
+and associated files contained in this repository, as well as any modifications
+or derivative works thereof (collectively, the "Work").
 
-1. PERMITTED FREE USE (PERSONAL, INDEPENDENT PROFESSIONAL, RESEARCH & NON-COMMERCIAL).
+1. PERMITTED FREE USE (PERSONAL, INDEPENDENT PROFESSIONAL, RESEARCH, NON-COMMERCIAL & INTERNAL EVALUATION).
 Subject to compliance with Sections 2, 3, and 4, permission is hereby granted,
 free of charge, to any person or entity — EXCEPT any Excluded Party defined in
 Section 4 — obtaining a copy of the Work to use, copy, modify, study, and
 execute the Work for:
 (a) personal use, self-service use by an independent professional or freelancer
     ("profissional autônomo") in their own independent practice (subject
-    strictly to Section 3(b)), or academic and independent research; and
+    strictly to Section 3(b)), or academic and independent research;
 (b) non-commercial distribution or incorporation into another non-commercial
-    product, solely in compliance with Section 2.
+    product, solely in compliance with Section 2; and
+(c) internal non-production technical evaluation by any commercial entity
+    (excluding any Excluded Party defined in Section 4) for up to ninety (90)
+    calendar days, free of charge, solely to read, copy, compile, inspect,
+    audit, benchmark, and run isolated proof-of-concept tests of the Work.
+    This evaluation grant strictly does NOT authorize: (i) any production,
+    staging-serving-customers, or live operational deployment; (ii) serving,
+    processing, hosting, or storing data for end users or commercial
+    customers; (iii) bundling, embedding, shipping, sublicensing, or
+    redistributing the Work or any derivative work; or (iv) continued use
+    beyond the 90-day evaluation period without a separate prior written
+    Commercial License.
 
 2. RECIPROCAL OPEN-SOURCE REQUIREMENT (NON-COMMERCIAL DISTRIBUTION) AND NOTICE FLOW-DOWN.
 The copyright notice above, this entire license (including Sections 2, 3, and 4),
@@ -31,54 +41,48 @@ derivative work or incorporating non-commercial product publicly available as
 open source under this same license, preserving Sections 2, 3, and 4 in full.
 Any purported license or sublicense to an Excluded Party is void.
 
-3. COMMERCIAL USE, STREAMING SERVICES & METHODOLOGY RESTRICTION.
-(a) Commercial Products and Public or Private Commercial Streaming Services.
+3. COMMERCIAL USE, ROYALTIES & RESERVATION OF PATENT RIGHTS.
+(a) Commercial Products, Infrastructure, and Services (Commercial License & Royalties Required).
 Incorporating, bundling, embedding, deploying, operating, hosting, sublicensing,
 selling, or otherwise exploiting the Work (in whole or in part) in any commercial
-product, commercial service, or public or private commercial streaming, VOD, OTT,
-broadcast, CDN, cloud media-storage, media-transcoding, or media-distribution
-service — including, without limitation, services such as Netflix, Disney+,
-YouTube, Prime Video, Apple TV+, Max, Twitch, Spotify, or any comparable public
-or private commercial streaming or media-hosting platform (whether consumer-facing,
-enterprise, or internal production infrastructure) — is NOT permitted under this
-license without a separate prior written Commercial License signed and authorized
-by the Copyright Holder (Júlio Fábio Chagas / Samuraisatoshi).
+product, commercial service, SaaS, internal corporate production infrastructure,
+or public or private commercial streaming, VOD, OTT, broadcast, CDN, cloud
+storage, cold log archival, AI/ML training or inference infrastructure,
+media-transcoding, or media-distribution platform — whether consumer-facing,
+enterprise, or internal production — is NOT permitted under this license without
+a separate prior written Commercial License (including applicable commercial fees
+or royalties) signed and authorized by the Copyright Holder (Júlio Fábio Chagas
+/ Samuraisatoshi, samuraisatoshi@cryptoworld.8shield.net).
 
-(b) Derivations, Reimplementations, Methodology Combinations, and Independent
-Professional Boundary.
-Any derivative work, modification, port, translation, architectural adaptation,
-or reimplementation of the Work by or for any commercial product or commercial
-streaming service likewise requires a separate prior written Commercial License.
-Furthermore, altering the Work's methodology, creating any derivation of its
-methodology, or combining its methodology (including, without limitation, its
-content-aware routing, lossless or lossy codec pipelines, GOP/block streaming
-architecture, bidirectional multi-playhead buffering, and core/memory resource
-governance) with other systems or algorithms for commercial use without a prior
-written Commercial License is strictly prohibited and infringes the Copyright
-Holder's rights.
+(b) Derivative Works of the Software and Independent Professional Boundary.
+Any derivative work, modification, port, translation, or code-based adaptation of
+the Work created by or for any commercial product, commercial service, or
+commercial infrastructure requires a separate prior written Commercial License
+outside the strictly non-production evaluation scope of Section 1(c).
 
 Clarification for Independent Professionals ("profissionais autônomos"): an
 independent professional or freelancer may use the Work free of charge solely
 as a self-service tool in the course of their own independent professional work
 (for example, compressing, archiving, or locally mounting their own files and
 projects). This self-service permission does NOT authorize any independent
-professional, freelancer, agency, or contractor to use, deploy, adapt, derive,
-or combine the Work or its methodology to provide services, consulting,
-pipelines, or operations to commercial streaming companies, nor to resell,
-sublicense, white-label, or supply the Work, any derivative work, or any
-methodological combination to the commercial streaming, VOD, OTT, broadcast,
-CDN, or media-distribution industry — all of which require a separate prior
+professional, freelancer, agency, consultancy, or contractor to use, deploy,
+adapt, resell, sublicense, white-label, or supply the Work or any derivative
+work thereof to deliver commercial services, pipelines, consulting deployments,
+or operations to commercial companies (including commercial streaming, VOD, OTT,
+broadcast, CDN, cloud storage, or media-distribution companies) without a prior
 written Commercial License.
 
-(c) No Implied Grant; Infringement and Automatic Termination.
-No license, permission, covenant, or right of any kind — whether under copyright,
-patent, trade secret, database right, or contract — is granted for commercial
-exploitation of the Work or for any derivation, alteration, or combination of
-its methodology. Any unauthorized commercial use, derivation, alteration, or
-combination without a prior written Commercial License constitutes both a breach
-of this license and an infringement of the Copyright Holder's rights, and
-automatically terminates all rights granted to the breaching party under this
-license, to the fullest extent permitted by applicable law.
+(c) Express Reservation of Patent and Commercial Rights; No Implied Grant; Automatic Termination.
+No commercial license, patent license, permission, covenant, or right of any
+kind — whether under copyright, patent, trademark, trade secret, database right,
+or contract — is granted for commercial exploitation of the Work (beyond the
+strictly non-production evaluation right in Section 1(c)). All patent rights and
+commercial licensing or royalty rights are expressly reserved by the Copyright
+Holder. Any unauthorized commercial use, distribution, or derivative work
+without a prior written Commercial License constitutes both a breach of this
+license and an infringement of the Copyright Holder's rights, and automatically
+terminates all rights granted to the breaching party under this license, to the
+fullest extent permitted by applicable law.
 
 4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (MITNC-1.0 CLAUSE).
 This Section 4 is a limitation on the scope of the license grant and an express

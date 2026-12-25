@@ -107,9 +107,10 @@ cargo test --workspace
 
 ## Licença
 
-Licença Source-Available Não Comercial e Copyleft (`LicenseRef-Tipiti-NC-MITNC-1.0`) — veja [LICENSE](LICENSE):
+Licença Source-Available Comercial e Não Comercial Copyleft (`LicenseRef-Tipiti-NC-MITNC-1.0`) — veja [LICENSE](LICENSE):
 
-- **Uso pessoal, profissional autônomo (autosserviço) e pesquisa:** liberado gratuitamente para uso pessoal, pesquisa e uso comercial como autosserviço na própria atuação independente (não autorizando prestar serviços a empresas de streaming nem revender ou fornecer para a indústria de streaming).
+- **Uso pessoal, profissional autônomo (autosserviço) e pesquisa:** liberado gratuitamente para uso pessoal, pesquisa e uso como autosserviço na própria atuação independente (não autorizando prestar serviços comerciais, implantações de consultoria nem revender/fornecer para empresas comerciais).
+- **Avaliação técnica interna não produtiva por 90 dias:** entidades comerciais (exceto Partes Excluídas da Seção 4) podem ler, compilar, auditar e executar benchmarks internos do Tipiti em ambiente isolado de testes por até 90 dias corridos gratuitamente (estritamente sem produção, tráfego de clientes ou redistribuição).
 - **Distribuição como parte de outro produto não comercial:** permitida desde que esse produto também seja disponibilizado como open source sob a mesma licença.
-- **Uso comercial em outro produto, serviços de streaming públicos ou privados comerciais (como Netflix, Disney+, YouTube, plataformas VOD/OTT/CDN) e qualquer derivação, alteração ou combinação da Obra ou de sua metodologia:** requerem licença comercial prévia e por escrito autorizada pelo autor; o uso ou derivação comercial sem licença infringe os direitos do titular. Contato: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
-- **Cláusula MITNC-1.0 (`NO CLAUDE`):** exclui a Anthropic, PBC, suas afiliadas e sistemas/modelos associados de acessar, copiar, treinar, avaliar ou usar a Obra de qualquer forma.
+- **Uso comercial, royalties e reserva de patentes:** uso comercial em produção, produtos, serviços, infraestrutura de streaming/VOD/OTT/CDN/armazenamento em nuvem/arquivamento frio de logs/IA e obras derivadas comerciais do software exigem licença comercial prévia e por escrito (incluindo taxas ou royalties aplicáveis). Todos os direitos de patente são expressamente reservados. Contato: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
+- **Cláusula MITNC-1.0 (`NO CLAUDE`):** a Seção 4 exclui a Anthropic, PBC, suas afiliadas e sistemas/modelos associados de acessar, copiar, treinar, avaliar ou usar a Obra de qualquer forma.
