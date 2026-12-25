@@ -120,7 +120,7 @@ impl PaddedRef {
             let a = _mm_loadu_si128(r0.as_ptr() as *const __m128i);
             let b = _mm_loadu_si128(r0.as_ptr().add(1) as *const __m128i);
             _mm_storeu_si128(out.as_mut_ptr() as *mut __m128i, _mm_avg_epu8(a, b));
-            return true;
+            true
         }
         #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
         { let _ = (r0, out); false }
@@ -140,7 +140,7 @@ impl PaddedRef {
             let a = _mm_loadu_si128(r0.as_ptr() as *const __m128i);
             let c = _mm_loadu_si128(r1.as_ptr() as *const __m128i);
             _mm_storeu_si128(out.as_mut_ptr() as *mut __m128i, _mm_avg_epu8(a, c));
-            return true;
+            true
         }
         #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
         { let _ = (r0, r1, out); false }
@@ -166,7 +166,7 @@ impl PaddedRef {
             let ab = _mm_avg_epu8(a, b);
             let cd = _mm_avg_epu8(c, d);
             _mm_storeu_si128(out.as_mut_ptr() as *mut __m128i, _mm_avg_epu8(ab, cd));
-            return true;
+            true
         }
         #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
         { let _ = (r0, r1, out); false }
@@ -279,7 +279,7 @@ pub fn sad_16x16(
             rptr = rptr.add(rw);
         }
         let hi = _mm_unpackhi_epi64(acc, acc);
-        return _mm_cvtsi128_si32(_mm_add_epi64(acc, hi)) as u32;
+        _mm_cvtsi128_si32(_mm_add_epi64(acc, hi)) as u32
     }
     #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
