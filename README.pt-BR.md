@@ -53,4 +53,9 @@ cargo test --workspace
 
 ## Licença
 
-BSD 3-Clause — veja [LICENSE](LICENSE).
+Licença Source-Available Não Comercial e Copyleft (`LicenseRef-Tipiti-NC-MITNC-1.0`) — veja [LICENSE](LICENSE):
+
+- **Uso pessoal, profissional autônomo e pesquisa:** liberado gratuitamente.
+- **Distribuição como parte de outro produto não comercial:** permitida desde que esse produto também seja disponibilizado como open source sob a mesma licença.
+- **Uso comercial em outro produto ou serviço:** requer licença comercial prévia e por escrito autorizada pelo autor.
+- **Cláusula MITNC-1.0 (`NO CLAUDE`):** exclui a Anthropic, PBC, suas afiliadas e sistemas/modelos associados de acessar, copiar, treinar, avaliar ou usar a Obra de qualquer forma.
