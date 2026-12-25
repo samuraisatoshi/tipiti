@@ -2,6 +2,21 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.1.0] — 2026-12-24
+
+### Added
+- **Lossless WAV/PCM Audio (`PCM_AUDIO` / `auto/pcm`):** Fixed `RIFF` bypass bug (only `RIFF....WEBP` is skipped as pre-compressed, never `RIFF....WAVE`). Added standard PCM (`1`) and `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) 16/24-bit 1–8 channel streaming codec (`Mid/Side` stereo lifting + fixed LPC `k=1..3` + ZigZag byte-plane MDL).
+  - `sample_24bit.wav` (`1.44 MB`): `-0.02%` (`v1.0.0`) → **`99.79%` saved** (`2,973 B`, `2.15×` smaller than `zstd -3`).
+  - Real `BigBuckBunny-surround.wav` (`515.3 MB`, 6-ch 24-bit): **`52.20%` saved** vs `zstd -3` (`24.95%`) and mastered `FLAC` (`55.12%`).
+  - `1.05 GB` 5.1 24-bit stress test: **`48.64%` saved** (`17.4 MiB` RSS), beating `FLAC` (`36.82%`) and `zstd -3` (`35.16%`).
+- **Fixed-Stride Binary Struct Codec (`STRUCT_AUTO` / `auto/str`):** Deterministic 32 KiB entropy probe detects header offset, repeating stride (`4..=96 B`), and greedy modular deltas (`u64`/`u32`/`u16`) vs `byte_planes` vs `store` (`iot_telemetry.bin`: **`67.91%` saved** vs `zstd -3` `36.11%`).
+- **Generalized Structured Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`):** 16 global typed streams extracting UUIDv4, even lowercase hex (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers (`backend_uuid.log`: **`75.46%`** vs `zstd -3` `66.09%`; `orders_dump.sql`: **`76.17%`** vs `zstd -3` `72.40%`).
+- **Public 16-bit Photography Benchmarks (`imagecompression.info/rgb16bit`):** Beat `FFV1 L3`, `PNG 16-bit`, and `zstd -3` on all 6 tested real camera photos and achieved **`29.75%`** vs `11.94%` `zstd -3` across the full `941.2 MB` directory (`200.8 MiB` RSS).
+
+### Changed
+- **License:** Replaced `BSD 3-Clause` with `LicenseRef-Tipiti-NC-MITNC-1.0` (free for personal, independent professional, and research use; non-commercial copyleft; written commercial license required for commercial products; includes canonical `MITNC-1.0` *NO CLAUDE* clause).
+- **Portable corpus test paths:** Replaced hardcoded absolute paths in unit tests with `env!("CARGO_MANIFEST_DIR")`.
+
 ## [1.0.0] — 2026-12-24
 
 First public release of **Tipiti** (*tepytí*, Old Tupi woven Amazonian press).

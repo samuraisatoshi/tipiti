@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use tipiti_core::format::{decode_block, encode_block_framed, EncodedBlock};
 use tipiti_core::{ALGO_MULTIPLANE, ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef, DedupStore, ResourceConfig, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, Xxh64Hasher, classify, format_size, is_ustar_archive, validate_entry_path};
 
-const VERSION: &str = "tipiti 1.0.0 (rust, tipiti-v1 tensors + cloud-logs + tpl + struct + pcm + raw16 + mount + metal4)";
+const VERSION: &str = "tipiti 1.1.0 (rust, tipiti-v1 tensors + cloud-logs + tpl + struct + pcm + raw16 + mount + metal4)";
 
 fn usage() -> &'static str {
     "Usage: tipiti <command> [options]\n\
