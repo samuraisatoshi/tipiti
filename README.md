@@ -22,15 +22,30 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 - **Generalized Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers.
 - **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
 - **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
-- **Read-Only Virtual Disk (`tipiti mount`)**: Pure-Rust virtual filesystem with bounded LRU block cache and loopback-only ONC-RPC / MOUNT v3 + NFSv3 server (`127.0.0.1`). Mount and read compressed models, RAW media, and logs directly through OS tools with zero extraction and zero kernel extensions.
+- **Read-Only Virtual Disk (`tipiti mount v1.4.0`)**: Pure-Rust zero-copy `Arc<Vec<u8>>` VFS + pipelined loopback NFSv3 (`RpcPool` fair round-robin, `write_vectored`, lock-free `pread`) with content-aware bidirectional streaming buffer (`--buffer-size SIZE|auto`), multi-playhead tracking (`4` cursors per `(client, file)`), unified core/RAM `DecodeBudget`, 4-slot oversized LRU, and `--max-clients` caps. Streams 1080p lossless video at **`224.4 MB/s` cold / `2.34 GB/s` warm** and **`1,120.1 MB/s` across 6 concurrent clients** with zero extraction and zero kernel extensions.
 - **Giant-File Safety & Hardware Dispatch**: RAM-tiered paged streaming, 128-bit cross-file deduplication with `--disk-swap`, `--disk-headroom` (`ENOSPC`) guard, `--max-output` anti-zip-bomb guard, multi-core CPU parallelism, and Metal 4 zero-copy dedup fingerprinting (`56.05 GB/s` on Apple M5).
 - **Backwards Compatibility**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives.
+
+## Streaming Mount Topology & Demo (`v1.4.0`)
+
+<p align="center">
+  <a href="docs/assets/tipiti-v14-streaming-mount.mp4">
+    <img src="docs/assets/tipiti-v14-streaming-mount.gif" alt="Tipiti v1.4.0 Multi-Client Streaming Mount Topology" width="760" />
+  </a>
+  <br />
+  <sub>Click the preview above to open the full 32s HD MP4 (<a href="docs/assets/tipiti-v14-streaming-mount.mp4"><code>docs/assets/tipiti-v14-streaming-mount.mp4</code></a>, 1280×720@30fps).</sub>
+</p>
+
+- **Lossless 1080p Video (`auto/vid`):** Dual independent playheads (forward + reverse prefetch, `cancelled=0`), **`224.4 MB/s` cold (`2.88×` real-time)** / **`2,345 MB/s` warm**, **`1,120.1 MB/s`** aggregate across 6 concurrent clients (`misses=1`, single-flight).
+- **16-bit RAW Media (`auto/r16`):** Parallel `RGB48` / `Bayer16` plane decode directly into zero-copy `Arc<Vec<u8>>` — **`599.9 MB/s` cold** / **`2,195.2 MB/s` warm**.
+- **HTML Web Apps & HTTP `206`:** Serve `index.html` + live fMP4 video proxy (`286.1 fps`, `11.4×` real-time) directly from `.tipiti`; fair round-robin keeps light requests at **`p50 = 0.05 ms`** under heavy video flood.
+- **Real-Time Logs (`auto/log`):** `cloud_logs.log` (`4.64 MB → 53.1 KB`, `98.85%` saved) streams at **`909.5 MB/s` cold / `2,087.4 MB/s` warm** with `4.4 MiB` peak buffer.
 
 ## Benchmarks (Apple M5, 10 cores — 100% SHA-256 parity)
 
 Percentages show **Space Saved** (higher is better). Full methodology and provenance live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.3.0`** | Advantage vs Competitor |
+| Domain / File | Original | `zstd -T0 -3` | **`tipiti v1.4.0`** | Advantage vs Competitor |
 |---|---:|---:|---:|---|
 | 24 real binaries (ARM64/Fat/`.dylib`/fonts, `auto/bin`) | `108.8 MB` | `43.09 MB` (`60.39%`) | **`38.76 MB` (`64.37%`)** | **`-4.33 MB` vs `zstd -3`** / **`-5.79 MB` vs `v1.2.0`** |
 | Real Xiph.org video suite (3 `.avi` `I420` + 5.1, `auto/vid`) | `525.00 MB` | `360.99 MB` (`31.24%`) | **`225.31 MB` (`57.08%`)** | Beats **`FFV1 L3 + FLAC`** (`236.01 MB`, **`-10.69 MB` smaller**) |
@@ -63,7 +78,7 @@ cargo test --workspace    # runs full unit and integration suite
 ./target/release/tipiti list archive.tipiti
 ./target/release/tipiti verify archive.tipiti
 ./target/release/tipiti extract archive.tipiti -C out/ [entry...]
-./target/release/tipiti mount archive.tipiti /tmp/my-mnt [--cache-size 64M] [--serve-only]
+./target/release/tipiti mount archive.tipiti /tmp/my-mnt [--buffer-size auto|64M] [--cache-size 1G] [--workers 8] [--max-clients 64] [--serve-only]
 ./target/release/tipiti probe
 ```
 

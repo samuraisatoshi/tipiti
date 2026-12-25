@@ -2,6 +2,23 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.4.0] — 2026-12-25
+
+### Added
+- **High-Throughput Streaming Mount Engine (`vfs_cache.rs`, `nfs3.rs`, `format.rs`, `avi_codec.rs`, `raw16_codec.rs`):** Zero-copy `Arc<Vec<u8>>` block cache, single-flight coalescing (`Condvar`), lock-free Unix `pread`, vectored `write_vectored` NFSv3 replies (with `Interrupted` retry), `read_exact_poll` clean `SIGTERM` shutdown, RAM-tiered default cache (`128M`/`256M`/`512M`/`1G`), zero-clone AVI GOP decoding, and parallel `RGB48`/`Bayer16` plane decoding (`std::thread::scope`).
+  - **1080p `I420` AVI (`373.3 MB`, 4 GOPs):** `1.31 MB/s` (`v1.3.0` 64M) / `96.13 MB/s` (`v1.3.0` 1G) → **`224.41 MB/s` cold (`2.88×` real-time)** and **`2,344.90 MB/s` warm**.
+  - **Real `RAW16` (`cinema_rgb16.ppm`):** **`599.86 MB/s` cold** (`1.92×` vs `v1.3.0`) / **`2,195.17 MB/s` warm**.
+  - **Real `cloud_logs.log` (`auto/log`, `98.85%` saved):** **`909.50 MB/s` cold (`5.1 ms`)** / **`2,087.42 MB/s` warm (`2.22 ms`)**.
+- **Intelligent Bidirectional Buffer & `--buffer-size SIZE|auto` (`vfs_stream.rs`, `resources.rs`, `args.rs`, `mount_cmd.rs`):** Content-aware auto buffer sizing per `transform_id`/`algo_id`, `ColdStart`/`SeqForward`/`SeqBackward`/`RandomScrub` state machine with reverse playback read-ahead (`GOP 3→2→1→0` hits in `0.37–0.49 ms`), byte-budgeted 75% watermark refill, epoch-tagged seek cancellation, scrub-storm throttling, buffer-aware eviction (protecting unread look-ahead blocks), and automatic `--cache-size` coupling/validation.
+- **Multi-Client Concurrency & Resource Governance (`vfs_stream.rs`, `nfs3_pool.rs`, `nfs3.rs`):** Up to 4 independent playheads per `(client_id, node_id)` bucket, RAII `DecodeBudget` bounding heavy decodes to `--workers` cores and transient `in_flight_bytes` to `cache_cap` (demand reads preempt prefetch), 4-slot LRU `oversized_hot`, bounded fair round-robin `RpcPool` with `drop_client`, `SO_SNDTIMEO=10s`, live client thread reaping, and `--max-clients N` (default `64`, `1..=512`).
+  - **6 concurrent clients on same 1080p AVI (`2.24 GB`):** **`1,120.12 MB/s`** aggregate (`misses=1`, `98.5%` hits, `5.5 ms` spread).
+  - **Fairness under flood:** light HTML/MP4 client achieves **`p50 = 0.05 ms`** (`19/20` reads `0.04–0.47 ms`).
+  - **Tight cap (`256M` cache / `128M` buffer / `4` workers × 4 clients):** **`700.41 MB/s`** aggregate, **`peak_buf=178.0 MiB`**, **`peak_inflight=178.0 MiB`**.
+- **Architecture Demo Video (`docs/assets/tipiti-v14-streaming-mount.mp4` & `.gif`):** 32-second 1280×720@30fps visual walkthrough covering multi-client topology, video, RAW16, HTML/HTTP `206`, real-time logs, and resource governance.
+
+### Fixed
+- **macOS `mount_nfs` safety & `wsize=0`:** Switched defaults to `soft,intr,deadtimeout=5`, unique per-port `fsid`, export `/tipiti-{port}`, dynamic `readahead=`, and `wtmax/wtpref = 65_536`.
+
 ## [1.3.0] — 2026-12-25
 
 ### Added

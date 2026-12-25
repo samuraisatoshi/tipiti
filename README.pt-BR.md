@@ -21,15 +21,30 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 - **Templates de Texto Generalizados (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 streams globais tipados extraindo UUIDv4, hexadecimais (`>=12` chars), enums entre aspas, IPv4 e inteiros DoD ZigZag.
 - **Logs de Nuvem (`LOG_TEMPLATE_COL`)**: extração de templates com promoção de zero-padding por coluna (`\x01P`), `i128` DoD ZigZag varint e 4 planos de octetos IPv4.
 - **NDJSON Estruturado (`ONTOLOGY_COLUMNAR`)**: codificação colunar por esquema alinhada por linha.
-- **Disco Virtual Somente Leitura (`tipiti mount`)**: VFS em Rust puro com cache LRU limitado e servidor ONC-RPC / MOUNT v3 + NFSv3 em loopback (`127.0.0.1`). Sem extração para disco e sem extensões de kernel.
+- **Disco Virtual Somente Leitura (`tipiti mount v1.4.0`)**: VFS em Rust puro zero-copy (`Arc<Vec<u8>>`) + NFSv3 pipelined (`RpcPool` *round-robin* justo, `write_vectored`, `pread` lock-free) com buffer bidirecional consciente de conteúdo (`--buffer-size SIZE|auto`), múltiplos playheads (`4` cursores por `(cliente, arquivo)`), `DecodeBudget` unificado de cores/RAM, `oversized_hot` com 4 slots LRU e teto `--max-clients`. Entrega vídeo 1080p lossless a **`224,4 MB/s` frio / `2,34 GB/s` quente** e **`1.120,1 MB/s` com 6 clientes simultâneos**, sem extração nem extensões de kernel.
 - **Arquivos Gigantes & Hardware**: paginação em RAM limitada, deduplicação 128-bit com `--disk-swap`, guarda `--disk-headroom`, limite anti-zip-bomb `--max-output`, paralelismo CPU e Metal 4 zero-copy (`56,05 GB/s` no Apple M5).
 - **Retrocompatibilidade**: grava `tipiti v1` (`TPTI\x00\x01` / `ITPT`), lê arquivos legados `.tarl` v1 (`TARL\x00\x01` / `LRAT`) e lista arquivos POSIX `ustar`.
+
+## Topologia e Demo de Streaming (`v1.4.0`)
+
+<p align="center">
+  <a href="docs/assets/tipiti-v14-streaming-mount.mp4">
+    <img src="docs/assets/tipiti-v14-streaming-mount.gif" alt="Topologia Multi-Cliente do Tipiti v1.4.0 Streaming Mount" width="760" />
+  </a>
+  <br />
+  <sub>Clique na prévia para abrir o vídeo HD completo de 32s (<a href="docs/assets/tipiti-v14-streaming-mount.mp4"><code>docs/assets/tipiti-v14-streaming-mount.mp4</code></a>, 1280×720@30fps).</sub>
+</p>
+
+- **Vídeo Lossless 1080p (`auto/vid`):** Dual playhead (frente + reverso, `cancelled=0`), **`224,4 MB/s` frio (`2,88×` tempo real)** / **`2.345 MB/s` quente**, **`1.120,1 MB/s`** agregados em 6 clientes simultâneos (`misses=1`, single-flight).
+- **Imagens RAW 16-bit (`auto/r16`):** Decodificação paralela de planos `RGB48` / `Bayer16` direto em `Arc<Vec<u8>>` zero-copy — **`599,9 MB/s` frio** / **`2.195,2 MB/s` quente**.
+- **App HTML & HTTP `206`:** Serve `index.html` + proxy fMP4 ao vivo (`286,1 fps`, `11,4×` tempo real) direto do `.tipiti`; fila *round-robin* mantém leituras leves em **`p50 = 0,05 ms`** sob saturação de vídeo.
+- **Logs em Tempo Real (`auto/log`):** `cloud_logs.log` (`4,64 MB → 53,1 KB`, `98,85%` econ.) lido a **`909,5 MB/s` frio / `2.087,4 MB/s` quente** com pico de `4,4 MiB`.
 
 ## Benchmarks Medidos (Apple M5, 10 cores — 100% SHA-256 OK)
 
 Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, **melhor**). Detalhes completos em [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.3.0`** | Vantagem |
+| Domínio / Arquivo | Original | `zstd -T0 -3` | **`tipiti v1.4.0`** | Vantagem |
 |---|---:|---:|---:|---|
 | 24 binários reais (ARM64/Fat/`.dylib`/fontes, `auto/bin`) | `108,8 MB` | `43,09 MB` (`60,39%`) | **`38,76 MB` (`64,37%`)** | **`-4,33 MB` vs `zstd -3`** / **`-5,79 MB` vs `v1.2.0`** |
 | Vídeos reais Xiph.org (3 `.avi` `I420` + 5.1, `auto/vid`) | `525,00 MB` | `360,99 MB` (`31,24%`) | **`225,31 MB` (`57,08%`)** | Bate **`FFV1 L3 + FLAC`** (`236,01 MB`, **`-10,69 MB` menor**) |
@@ -60,7 +75,7 @@ cargo test --workspace
 ./target/release/tipiti list arquivo.tipiti
 ./target/release/tipiti verify arquivo.tipiti
 ./target/release/tipiti extract arquivo.tipiti -C saida/
-./target/release/tipiti mount arquivo.tipiti /tmp/meu-disco [--cache-size 64M] [--serve-only]
+./target/release/tipiti mount arquivo.tipiti /tmp/meu-disco [--buffer-size auto|64M] [--cache-size 1G] [--workers 8] [--max-clients 64] [--serve-only]
 ./target/release/tipiti probe
 ```
 
