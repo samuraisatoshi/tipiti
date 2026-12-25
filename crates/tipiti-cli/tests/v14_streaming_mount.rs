@@ -249,6 +249,58 @@ fn test_mount_buffer_size_cli_flags_and_validation() {
     reader.read_to_string(&mut rest).unwrap();
     let status = child.wait().unwrap();
     assert!(status.success(), "expected clean SIGTERM exit, got {status}");
-    assert!(rest.contains("cancelled=") && rest.contains("peak_buf="), "missing stats: {rest}");
+    assert!(rest.contains("cancelled=") && rest.contains("peak_buf=") && rest.contains("streams=") && rest.contains("peak_inflight="), "missing stats: {rest}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_v14_multiclient_concurrent_streaming_and_fairness() {
+    let root = temp_dir("multiclient");
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let avi = synth_avi(64, 48, 35);
+    let raw16 = synth_p6_16(320, 240);
+    let mut bin = Vec::with_capacity(3 * 1024 * 1024);
+    for i in 0..(3 * 1024 * 1024) { bin.push(((i * 41) ^ (i >> 6)) as u8); }
+    fs::write(src.join("clip.avi"), &avi).unwrap();
+    fs::write(src.join("photo.ppm"), &raw16).unwrap();
+    fs::write(src.join("blob.bin"), &bin).unwrap();
+
+    let arch = root.join("shared.tipiti");
+    let cr = Command::new(tipiti_bin()).args(["create", arch.to_str().unwrap(), src.to_str().unwrap(), "--no-dedup"]).output().unwrap();
+    assert!(cr.status.success(), "{}", String::from_utf8_lossy(&cr.stderr));
+
+    let vfs = VirtualFs::open_with_options(
+        &arch,
+        VfsOptions { cache_bytes: 2 * 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 4, readahead: 0 },
+    ).unwrap();
+    let srv = Nfs3Server::bind(vfs, 0).unwrap().with_max_clients(8);
+    let (port, stop, vfs_ref) = (srv.port(), srv.shutdown_handle(), srv.vfs());
+    let th = thread::spawn(move || srv.serve().unwrap());
+
+    std::thread::scope(|s| {
+        let mut hs = Vec::new();
+        for ci in 0..4usize {
+            let (avi_r, raw_r, bin_r) = (&avi, &raw16, &bin);
+            hs.push(s.spawn(move || {
+                let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                let (fa, fr, fb) = (lookup(&mut c, 1, "clip.avi"), lookup(&mut c, 2, "photo.ppm"), lookup(&mut c, 3, "blob.bin"));
+                if ci % 2 == 0 {
+                    assert_eq!(&read_all_pipelined(&mut c, fa, avi_r.len(), 32_768), avi_r);
+                    assert_eq!(&read_all_pipelined(&mut c, fb, bin_r.len(), 131_072), bin_r);
+                } else {
+                    assert_eq!(&read_all_pipelined(&mut c, fr, raw_r.len(), 65_536), raw_r);
+                    assert_eq!(&read_all_pipelined(&mut c, fa, avi_r.len(), 32_768), avi_r);
+                }
+            }));
+        }
+        for h in hs { h.join().unwrap(); }
+    });
+    let st = vfs_ref.stats();
+    assert!(st.active_streams >= 2, "expected >=2 streams, got {st:?}");
+    assert!(st.peak_inflight_bytes > 0 && st.peak_inflight_bytes <= 2 * 1024 * 1024, "unbounded inflight: {st:?}");
+
+    stop.store(true, Ordering::Relaxed);
+    th.join().unwrap();
     let _ = fs::remove_dir_all(&root);
 }

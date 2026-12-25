@@ -167,6 +167,7 @@ impl VirtualFs {
 
     pub fn node_count(&self) -> u64 { self.nodes.len() as u64 }
     pub fn total_raw_bytes(&self) -> u64 { self.total_raw }
+    pub fn workers(&self) -> usize { self.cache.workers() }
     pub fn stats(&self) -> VfsStats { self.cache.stats() }
 
     pub fn stat(&self, id: u64) -> Option<VfsAttr> {
@@ -212,6 +213,11 @@ impl VirtualFs {
 
     /// Zero-copy slice read across overlapping blocks with speculative read-ahead.
     pub fn read_slices(&self, id: u64, offset: u64, count: u32) -> Result<(ReadData, bool), String> {
+        self.read_slices_for_client(0, id, offset, count)
+    }
+
+    /// Client-scoped zero-copy slice read keeping independent playheads per client/file.
+    pub fn read_slices_for_client(&self, client_id: u64, id: u64, offset: u64, count: u32) -> Result<(ReadData, bool), String> {
         let idx = usize::try_from(id.checked_sub(1).ok_or("invalid node id")?).map_err(|_| "invalid node id")?;
         let (entry_idx, size, block_starts) = match self.nodes.get(idx) {
             Some(VfsNode::File { entry_idx, size, block_starts, .. }) => (*entry_idx, *size, block_starts),
@@ -227,7 +233,7 @@ impl VirtualFs {
         let end = offset.saturating_add(count as u64).min(size);
 
         let mut cur_blk = block_starts.partition_point(|&s| s <= offset).saturating_sub(1).min(block_count.saturating_sub(1));
-        self.cache.note_access_and_prefetch(id, cur_blk, file_blocks);
+        self.cache.note_access_and_prefetch(client_id, id, cur_blk, file_blocks);
 
         // Fast path: reads confined to a single block return an Arc slice with zero copy.
         if cur_blk + 1 < block_starts.len() && end <= block_starts[cur_blk] + u64::from(file_blocks[cur_blk].raw_len) {
@@ -243,7 +249,7 @@ impl VirtualFs {
         while cur_blk < block_count && cur_blk + 1 < block_starts.len() {
             let bstart = block_starts[cur_blk];
             if bstart >= end { break; }
-            if !out.is_empty() { self.cache.note_access_and_prefetch(id, cur_blk, file_blocks); }
+            if !out.is_empty() { self.cache.note_access_and_prefetch(client_id, id, cur_blk, file_blocks); }
             let decoded = self.cache.get_or_decode(&file_blocks[cur_blk])?;
             let bend = bstart + decoded.len() as u64;
             if bend > offset {
@@ -429,6 +435,76 @@ mod tests {
         assert!(st.evictions >= 1, "expected evictions >= 1, got {st:?}");
         assert!(st.peak_cache_bytes > 0 && st.peak_cache_bytes <= 1024 * 1024, "bad peak: {st:?}");
         assert_eq!(st.buffer_target_bytes, 512 * 1024);
+        let _ = std::fs::remove_file(&arch);
+    }
+
+    #[test]
+    fn test_multiclient_playheads_decode_budget_and_oversized_slots() {
+        let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let arch = std::env::temp_dir().join(format!("tipiti-vfs-mc-{ns}.tipiti"));
+        let mut w = ArchiveWriter::create(&arch).unwrap();
+        let p = w.begin_entry("shared.bin".into(), 0o644, 1_700_000_000_000_000_000).unwrap();
+        let mut all = Vec::new();
+        let bsz = 256 * 1024usize;
+        for bi in 0..12u8 {
+            let blk: Vec<u8> = (0..bsz).map(|i| ((i * 5) as u8).wrapping_add(bi.wrapping_mul(23))).collect();
+            all.extend_from_slice(&blk);
+            w.write_encoded_block(encode_block_framed(ContentKind::Binary, &blk, 3).unwrap()).unwrap();
+        }
+        w.finish_entry(p, all.len() as u64, xxh64(&all, 0), 0, 1);
+
+        let ov1: Vec<u8> = (0..(1536 * 1024)).map(|i| ((i * 13) ^ (i >> 3)) as u8).collect();
+        let ov2: Vec<u8> = (0..(1536 * 1024)).map(|i| ((i * 17) ^ (i >> 5)) as u8).collect();
+        let mut ov_all = Vec::with_capacity(ov1.len() + ov2.len());
+        ov_all.extend_from_slice(&ov1); ov_all.extend_from_slice(&ov2);
+        let p2 = w.begin_entry("two_ov.bin".into(), 0o644, 1_700_000_000_000_000_000).unwrap();
+        w.write_encoded_block(encode_block_framed(ContentKind::Binary, &ov1, 3).unwrap()).unwrap();
+        w.write_encoded_block(encode_block_framed(ContentKind::Binary, &ov2, 3).unwrap()).unwrap();
+        w.finish_entry(p2, ov_all.len() as u64, xxh64(&ov_all, 0), 0, 1);
+        w.finish().unwrap();
+
+        // 1. Two distinct clients moving in opposite directions on the same file keep independent playheads.
+        let vfs = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 4 * 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 4, readahead: 0 },
+        ).unwrap();
+        let fid = vfs.lookup(1, "shared.bin").unwrap();
+        for (fwd, rev) in (0..4usize).zip([11usize, 10, 9, 8]) {
+            let fo = fwd * bsz;
+            let ro = rev * bsz;
+            assert_eq!(vfs.read_slices_for_client(1, fid, fo as u64, bsz as u32).unwrap().0.as_slice(), &all[fo..fo + bsz]);
+            assert_eq!(vfs.read_slices_for_client(2, fid, ro as u64, bsz as u32).unwrap().0.as_slice(), &all[ro..ro + bsz]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let st1 = vfs.stats();
+        assert!(st1.active_streams >= 2, "expected >=2 streams, got {st1:?}");
+        assert_eq!(st1.prefetch_cancelled, 0, "opposite clients must not cancel each other: {st1:?}");
+        assert!(st1.cache_hits >= 1, "expected directional hits: {st1:?}");
+
+        // 2. Two streams sharing client_id=1 on distinct regions keep independent playheads.
+        let vfs_same = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 4 * 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 4, readahead: 0 },
+        ).unwrap();
+        let sfid = vfs_same.lookup(1, "shared.bin").unwrap();
+        for bi in [0usize, 1, 2, 9, 10, 11, 3] {
+            let off = bi * bsz;
+            assert_eq!(vfs_same.read_slices_for_client(1, sfid, off as u64, bsz as u32).unwrap().0.as_slice(), &all[off..off + bsz]);
+        }
+        assert!(vfs_same.stats().active_streams >= 2, "same client dual playhead failed: {:?}", vfs_same.stats());
+
+        // 3. Multi-slot oversized_hot keeps both 1.5 MiB blocks hot under a 1 MiB cache.
+        let vfs_ov = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes: 1024 * 1024, buffer_bytes: Some(1024 * 1024), workers: 2, readahead: 0 },
+        ).unwrap();
+        let ov_id = vfs_ov.lookup(1, "two_ov.bin").unwrap();
+        for off in [0u64, 1536 * 1024, 4096, 1536 * 1024 + 4096] {
+            let exp = &ov_all[off as usize..off as usize + 1024];
+            let cid = if off < 1536 * 1024 { 1 } else { 2 };
+            assert_eq!(vfs_ov.read_slices_for_client(cid, ov_id, off, 1024).unwrap().0.as_slice(), exp);
+        }
+        assert_eq!(vfs_ov.stats().cache_misses, 2, "both oversized blocks must stay hot: {:?}", vfs_ov.stats());
         let _ = std::fs::remove_file(&arch);
     }
 }

@@ -67,7 +67,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
     let vfs = VirtualFs::open_with_options(&opts.archive, vfs_opts)?;
     let files = vfs.node_count().saturating_sub(1);
     let raw_bytes = vfs.total_raw_bytes();
-    let srv = Nfs3Server::bind(vfs, opts.port)?;
+    let srv = Nfs3Server::bind(vfs, opts.port)?.with_max_clients(opts.max_clients);
     let vfs_ref = srv.vfs();
     let port = srv.port();
     let stop = srv.shutdown_handle();
@@ -82,9 +82,9 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
 
     if opts.serve_only {
         println!(
-            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3, cache={}, buffer={}, workers={}, readahead={})",
+            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
             opts.archive.display(), files, format_size(raw_bytes), port,
-            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label
+            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );
         println!("hint: mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra));
     } else if let Some(mnt) = &opts.mountpoint {
@@ -95,9 +95,9 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
             return Err(e);
         }
         println!(
-            "mounted {} -> {} ({} entries, {} raw, ro NFSv3 127.0.0.1:{}, cache={}, buffer={}, workers={}, readahead={})",
+            "mounted {} -> {} ({} entries, {} raw, ro NFSv3 127.0.0.1:{}, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
             opts.archive.display(), mnt.display(), files, format_size(raw_bytes), port,
-            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label
+            format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );
     }
 
@@ -114,10 +114,11 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
     let total = st.cache_hits + st.cache_misses + st.coalesced_waits;
     let hit_pct = if total > 0 { st.cache_hits as f64 * 100.0 / total as f64 } else { 0.0 };
     println!(
-        "unmounted cleanly (served={}, hits={} [{:.1}%], misses={}, coalesced={}, prefetched={}, cancelled={}, evictions={}, peak_buf={})",
+        "unmounted cleanly (served={}, hits={} [{:.1}%], misses={}, coalesced={}, prefetched={}, cancelled={}, evictions={}, peak_buf={}, streams={}, decode_waits={}, peak_inflight={})",
         format_size(st.bytes_served), st.cache_hits, hit_pct, st.cache_misses,
         st.coalesced_waits, st.prefetch_completed, st.prefetch_cancelled,
-        st.evictions, format_size(st.peak_cache_bytes as u64)
+        st.evictions, format_size(st.peak_cache_bytes as u64),
+        st.active_streams, st.decode_waits, format_size(st.peak_inflight_bytes as u64)
     );
     Ok(())
 }

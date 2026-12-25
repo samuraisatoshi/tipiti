@@ -1,10 +1,10 @@
 // Pure-Rust loopback-only ONC-RPC / MOUNT v3 / NFSv3 read-only server (RFC 5531 / 1813).
+use crate::nfs3_pool::{ReadJob, RpcPool, write_all_slices, write_rpc_record};
 use crate::vfs::{ReadData, VfsAttr, VirtualFs};
-use std::collections::VecDeque;
-use std::io::{self, IoSlice, Read, Write};
+use std::io::{self, Read};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -12,6 +12,7 @@ const PROG_MOUNT: u32 = 100_005;
 const PROG_NFS: u32 = 100_003;
 const MAX_RPC_RECORD: usize = 2 * 1024 * 1024;
 const MAX_READ_BYTES: u32 = 1_048_576;
+const DEFAULT_MAX_CLIENTS: usize = 64;
 const COOKIE_VERF: [u8; 8] = *b"TIPITIV1";
 const ZEROS: [u8; 3] = [0; 3];
 
@@ -113,110 +114,31 @@ fn read_rpc_record(stream: &mut TcpStream, shutdown: &AtomicBool) -> io::Result<
     }
 }
 
-fn write_rpc_record(writer: &Mutex<TcpStream>, body: &[u8]) -> io::Result<()> {
-    let mark = (0x8000_0000u32 | (body.len() as u32)).to_be_bytes();
-    let mut s = writer.lock().unwrap();
-    write_all_slices(&mut s, &mut [&mark[..], body])?;
-    s.flush()
-}
-
-fn write_all_slices(stream: &mut TcpStream, parts: &mut [&[u8]]) -> io::Result<()> {
-    let mut idx = 0usize;
-    let mut off = 0usize;
-    while idx < parts.len() {
-        while idx < parts.len() && off >= parts[idx].len() { idx += 1; off = 0; }
-        if idx >= parts.len() { break; }
-        let mut iovs = [IoSlice::new(&[]); 4];
-        let mut n_iov = 0usize;
-        for (k, &p) in parts[idx..].iter().enumerate().take(4) {
-            let s = if k == 0 { &p[off..] } else { p };
-            if !s.is_empty() { iovs[n_iov] = IoSlice::new(s); n_iov += 1; }
-        }
-        let written = match stream.write_vectored(&iovs[..n_iov]) {
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        };
-        if written == 0 { return Err(io::Error::new(io::ErrorKind::WriteZero, "zero vectored write")); }
-        let mut rem = written;
-        while rem > 0 && idx < parts.len() {
-            let avail = parts[idx].len() - off;
-            if rem >= avail { rem -= avail; idx += 1; off = 0; } else { off += rem; rem = 0; }
-        }
-    }
-    Ok(())
-}
-
 fn write_read_reply_vectored(
     writer: &Mutex<TcpStream>, xid: u32, attr: Option<VfsAttr>, fsid: u64, data: &ReadData, eof: bool,
 ) -> io::Result<()> {
     let dlen = data.len();
     let pad = (4 - (dlen % 4)) % 4;
     let mut hdr = XdrEnc::new(160);
-    hdr.u32(0);
-    hdr.reply_header(xid, 0);
-    hdr.u32(NFS3_OK);
-    hdr.post_op_attr(attr, fsid);
-    hdr.u32(dlen as u32);
-    hdr.u32(u32::from(eof));
-    hdr.u32(dlen as u32);
+    hdr.u32(0); hdr.reply_header(xid, 0); hdr.u32(NFS3_OK); hdr.post_op_attr(attr, fsid);
+    hdr.u32(dlen as u32); hdr.u32(u32::from(eof)); hdr.u32(dlen as u32);
     let body_len = (hdr.0.len() - 4) + dlen + pad;
-    let mark = 0x8000_0000u32 | (body_len as u32);
-    hdr.0[0..4].copy_from_slice(&mark.to_be_bytes());
+    hdr.0[0..4].copy_from_slice(&(0x8000_0000u32 | (body_len as u32)).to_be_bytes());
     let mut s = writer.lock().unwrap();
     write_all_slices(&mut s, &mut [&hdr.0[..], data.as_slice(), &ZEROS[..pad]])?;
-    s.flush()
+    std::io::Write::flush(&mut *s)
 }
 
-struct ReadJob { xid: u32, id: u64, off: u64, cnt: u32, writer: Arc<Mutex<TcpStream>> }
-type JobQueue = Arc<(Mutex<(VecDeque<ReadJob>, bool)>, Condvar)>;
-
-struct RpcPool {
-    queue: JobQueue,
-}
-
-impl RpcPool {
-    fn start(vfs: Arc<VirtualFs>, workers: usize, fsid: u64) -> (Arc<Self>, Vec<thread::JoinHandle<()>>) {
-        let queue = Arc::new((Mutex::new((VecDeque::<ReadJob>::new(), false)), Condvar::new()));
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            let q = Arc::clone(&queue);
-            let v = Arc::clone(&vfs);
-            handles.push(thread::spawn(move || loop {
-                let job = {
-                    let (lock, cv) = &*q;
-                    let mut guard = lock.lock().unwrap();
-                    while !guard.1 && guard.0.is_empty() { guard = cv.wait(guard).unwrap(); }
-                    if guard.1 && guard.0.is_empty() { break; }
-                    match guard.0.pop_front() { Some(j) => j, None => continue }
-                };
-                let attr = v.stat(job.id);
-                let _ = match v.read_slices(job.id, job.off, job.cnt) {
-                    Ok((data, eof)) => write_read_reply_vectored(&job.writer, job.xid, attr, fsid, &data, eof),
-                    Err(_) => {
-                        let mut enc = XdrEnc::new(128);
-                        enc.reply_header(job.xid, 0);
-                        enc.u32(NFS3ERR_IO);
-                        enc.post_op_attr(attr, fsid);
-                        write_rpc_record(&job.writer, &enc.0)
-                    }
-                };
-            }));
+fn handle_read_job(job: &ReadJob, vfs: &VirtualFs, fsid: u64) {
+    let attr = vfs.stat(job.id);
+    let _ = match vfs.read_slices_for_client(job.client_id, job.id, job.off, job.cnt) {
+        Ok((data, eof)) => write_read_reply_vectored(&job.writer, job.xid, attr, fsid, &data, eof),
+        Err(_) => {
+            let mut enc = XdrEnc::new(128);
+            enc.reply_header(job.xid, 0); enc.u32(NFS3ERR_IO); enc.post_op_attr(attr, fsid);
+            write_rpc_record(&job.writer, &enc.0)
         }
-        (Arc::new(Self { queue }), handles)
-    }
-
-    fn submit(&self, job: ReadJob) {
-        let (lock, cv) = &*self.queue;
-        lock.lock().unwrap().0.push_back(job);
-        cv.notify_one();
-    }
-
-    fn shutdown(&self) {
-        let (lock, cv) = &*self.queue;
-        lock.lock().unwrap().1 = true;
-        cv.notify_all();
-    }
+    };
 }
 
 fn handle_mount(proc_id: u32, dec: &mut XdrDec<'_>, enc: &mut XdrEnc) {
@@ -312,10 +234,11 @@ fn handle_readdir(plus: bool, dec: &mut XdrDec<'_>, enc: &mut XdrEnc, vfs: &Virt
     enc.u32(u32::from(eof));
 }
 
-fn serve_client(mut reader: TcpStream, vfs: Arc<VirtualFs>, pool: Arc<RpcPool>, shutdown: Arc<AtomicBool>, fsid: u64) {
+fn serve_client(client_id: u64, mut reader: TcpStream, vfs: Arc<VirtualFs>, pool: Arc<RpcPool>, shutdown: Arc<AtomicBool>, fsid: u64) {
     let _ = reader.set_nodelay(true);
     let _ = reader.set_read_timeout(Some(Duration::from_millis(100)));
     let Ok(w_stream) = reader.try_clone() else { return };
+    let _ = w_stream.set_write_timeout(Some(Duration::from_secs(10)));
     let writer = Arc::new(Mutex::new(w_stream));
     while let Ok(Some(msg)) = read_rpc_record(&mut reader, &shutdown) {
         let mut dec = XdrDec { b: &msg, p: 0 };
@@ -325,7 +248,8 @@ fn serve_client(mut reader: TcpStream, vfs: Arc<VirtualFs>, pool: Arc<RpcPool>, 
         if mtype != 0 || rpc_ver != 2 || dec.skip_opaque_auth().is_none() || dec.skip_opaque_auth().is_none() { break; }
         if prog == PROG_NFS && vers == 3 && proc_id == 6 {
             if let (Some(id), Some(off), Some(cnt)) = (dec.fh_id(), dec.u64(), dec.u32()) {
-                pool.submit(ReadJob { xid, id, off, cnt: cnt.min(MAX_READ_BYTES), writer: Arc::clone(&writer) });
+                let job = ReadJob { client_id, xid, id, off, cnt: cnt.min(MAX_READ_BYTES), writer: Arc::clone(&writer) };
+                if !pool.submit(job) { break; }
                 continue;
             }
             let mut enc = XdrEnc::new(64);
@@ -343,6 +267,7 @@ fn serve_client(mut reader: TcpStream, vfs: Arc<VirtualFs>, pool: Arc<RpcPool>, 
         }
         if write_rpc_record(&writer, &enc.0).is_err() { break; }
     }
+    pool.drop_client(client_id);
 }
 
 pub struct Nfs3Server {
@@ -350,6 +275,7 @@ pub struct Nfs3Server {
     port: u16,
     vfs: Arc<VirtualFs>,
     shutdown: Arc<AtomicBool>,
+    max_clients: usize,
 }
 
 impl Nfs3Server {
@@ -360,7 +286,12 @@ impl Nfs3Server {
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("bind 127.0.0.1:{port}: {e}"))?;
         let actual_port = listener.local_addr().map_err(|e| e.to_string())?.port();
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-        Ok(Self { listener, port: actual_port, vfs, shutdown: Arc::new(AtomicBool::new(false)) })
+        Ok(Self { listener, port: actual_port, vfs, shutdown: Arc::new(AtomicBool::new(false)), max_clients: DEFAULT_MAX_CLIENTS })
+    }
+
+    pub fn with_max_clients(mut self, max_clients: usize) -> Self {
+        self.max_clients = max_clients.clamp(1, 512);
+        self
     }
 
     pub fn port(&self) -> u16 { self.port }
@@ -369,15 +300,23 @@ impl Nfs3Server {
 
     pub fn serve(self) -> Result<(), String> {
         let fsid = u64::from(self.port).max(1);
-        let workers = thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 16);
-        let (pool, pool_handles) = RpcPool::start(Arc::clone(&self.vfs), workers, fsid);
-        let mut client_handles = Vec::new();
+        let pool_workers = (self.vfs.workers() * 2).clamp(4, 16);
+        let (pool, pool_handles) = RpcPool::start(Arc::clone(&self.vfs), pool_workers, fsid, handle_read_job);
+        let mut client_handles: Vec<thread::JoinHandle<()>> = Vec::new();
+        let mut next_client_id = 1u64;
         while !self.shutdown.load(Ordering::Relaxed) {
+            client_handles.retain(|h| !h.is_finished());
             match self.listener.accept() {
                 Ok((stream, _)) => {
+                    if client_handles.len() >= self.max_clients {
+                        drop(stream);
+                        continue;
+                    }
+                    let cid = next_client_id;
+                    next_client_id += 1;
                     let _ = stream.set_nonblocking(false);
                     let (v, p, sd) = (Arc::clone(&self.vfs), Arc::clone(&pool), Arc::clone(&self.shutdown));
-                    client_handles.push(thread::spawn(move || serve_client(stream, v, p, sd, fsid)));
+                    client_handles.push(thread::spawn(move || serve_client(cid, stream, v, p, sd, fsid)));
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(20)),
                 Err(e) => { pool.shutdown(); return Err(format!("accept: {e}")); }
@@ -397,6 +336,7 @@ mod tests {
     use crate::format::{ArchiveWriter, encode_block_framed};
     use crate::router::ContentKind;
     use std::collections::HashMap;
+    use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn send_rpc(stream: &mut TcpStream, xid: u32, prog: u32, proc_id: u32, args: &[u8]) {
@@ -440,9 +380,7 @@ mod tests {
         let root_fh = d.fh_id().unwrap();
         let mut la = XdrEnc::new(32); la.fh(root_fh); la.bytes(b"sample.bin");
         let lrep = rpc_call(&mut c, 2, PROG_NFS, 3, &la.0);
-        let mut ld = XdrDec { b: &lrep, p: 24 };
-        assert_eq!(ld.u32(), Some(NFS3_OK));
-        let file_fh = ld.fh_id().unwrap();
+        let file_fh = XdrDec { b: &lrep, p: 28 }.fh_id().unwrap();
 
         let mut ra = XdrEnc::new(32); ra.fh(file_fh); ra.u64(1000); ra.u32(4096);
         let rrep = rpc_call(&mut c, 3, PROG_NFS, 6, &ra.0);
@@ -455,9 +393,7 @@ mod tests {
         let mut wa = XdrEnc::new(32); wa.fh(file_fh); wa.u64(0); wa.u32(4); wa.u32(0); wa.bytes(b"nope");
         let wrep = rpc_call(&mut c, 4, PROG_NFS, 7, &wa.0);
         assert_eq!(u32::from_be_bytes(wrep[24..28].try_into().unwrap()), NFS3ERR_ROFS);
-        drop(c);
-        stop.store(true, Ordering::Relaxed);
-        h.join().unwrap();
+        drop(c); stop.store(true, Ordering::Relaxed); h.join().unwrap();
     }
 
     #[test]
@@ -481,9 +417,7 @@ mod tests {
 
         let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let mut la = XdrEnc::new(32); la.fh(1); la.bytes(b"pipe.bin");
-        let lrep = rpc_call(&mut c, 10, PROG_NFS, 3, &la.0);
-        let file_fh = XdrDec { b: &lrep, p: 28 }.fh_id().unwrap();
-
+        let file_fh = XdrDec { b: &rpc_call(&mut c, 10, PROG_NFS, 3, &la.0), p: 28 }.fh_id().unwrap();
         for i in 0..8u32 {
             let mut ra = XdrEnc::new(32);
             ra.fh(file_fh); ra.u64(u64::from(i) * 65_536); ra.u32(65_536);
@@ -505,7 +439,57 @@ mod tests {
             let off = (i as usize) * 65_536;
             assert_eq!(replies.get(&(100 + i)).unwrap(), &data[off..off + 65_536]);
         }
-        drop(c);
+        drop(c); stop.store(true, Ordering::Relaxed); h.join().unwrap();
+    }
+
+    #[test]
+    fn test_nfs3_multiclient_fair_pool_and_disconnect() {
+        let ns = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let arch = std::env::temp_dir().join(format!("tipiti-nfs-mc-{ns}.tipiti"));
+        let mut w = ArchiveWriter::create(&arch).unwrap();
+        let data: Vec<u8> = (0..(512 * 1024)).map(|i| ((i * 37) ^ (i >> 2)) as u8).collect();
+        let p = w.begin_entry("multi.bin".into(), 0o644, 1_700_000_000_000_000_000).unwrap();
+        for ch in data.chunks(128 * 1024) {
+            w.write_encoded_block(encode_block_framed(ContentKind::Binary, ch, 3).unwrap()).unwrap();
+        }
+        w.finish_entry(p, data.len() as u64, xxh64(&data, 0), 0, 1);
+        w.finish().unwrap();
+
+        let vfs = VirtualFs::open(&arch, 4 * 1024 * 1024).unwrap();
+        let _ = std::fs::remove_file(&arch);
+        let srv = Nfs3Server::bind(vfs, 0).unwrap().with_max_clients(8);
+        let (port, stop) = (srv.port(), srv.shutdown_handle());
+        let h = thread::spawn(move || srv.serve().unwrap());
+
+        std::thread::scope(|s| {
+            let mut hs = Vec::new();
+            for ci in 0..4usize {
+                let dref = &data;
+                hs.push(s.spawn(move || {
+                    let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                    let mut la = XdrEnc::new(32); la.fh(1); la.bytes(b"multi.bin");
+                    let fh = XdrDec { b: &rpc_call(&mut c, 1, PROG_NFS, 3, &la.0), p: 28 }.fh_id().unwrap();
+                    for i in 0..8u32 {
+                        let mut ra = XdrEnc::new(32);
+                        ra.fh(fh); ra.u64(u64::from(i) * 65_536); ra.u32(65_536);
+                        send_rpc(&mut c, 200 + i, PROG_NFS, 6, &ra.0);
+                    }
+                    if ci == 0 { drop(c); return; }
+                    let mut out = HashMap::new();
+                    for _ in 0..8 {
+                        let rep = read_rpc_record(&mut c, &AtomicBool::new(false)).unwrap().unwrap();
+                        let xid = u32::from_be_bytes(rep[0..4].try_into().unwrap());
+                        let dlen = u32::from_be_bytes(rep[124..128].try_into().unwrap()) as usize;
+                        out.insert(xid, rep[128..128 + dlen].to_vec());
+                    }
+                    for i in 0..8u32 {
+                        let off = (i as usize) * 65_536;
+                        assert_eq!(out.get(&(200 + i)).unwrap(), &dref[off..off + 65_536]);
+                    }
+                }));
+            }
+            for ch in hs { ch.join().unwrap(); }
+        });
         stop.store(true, Ordering::Relaxed);
         h.join().unwrap();
     }
