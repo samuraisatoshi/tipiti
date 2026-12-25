@@ -3,16 +3,12 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use tipiti_core::format::{
-    EncodedBlock, encode_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
-    encode_tensor_block_framed,
-};
+use tipiti_core::format::{EncodedBlock, encode_block_framed, encode_tensor_block_framed};
 use tipiti_core::tensor_parse::{TensorLayout, inspect_file};
 use tipiti_core::{
     ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey,
-    DedupRef, DedupStore, Raw16Mode, TRANSFORM_NONE, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_TENSOR_AUTO, TensorDtype, Xxh64Hasher, classify, format_size, parse_pnm16_header,
-    parse_wav_pcm_header, shannon_entropy,
+    DedupRef, DedupStore, TRANSFORM_NONE, TRANSFORM_TENSOR_AUTO, TensorDtype, Xxh64Hasher,
+    classify, format_size, parse_avi_header_prefix, parse_pnm16_header, shannon_entropy,
 };
 
 pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
@@ -50,6 +46,15 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
             "YCoCg-R/Haar-G + Hybrid 4-tap/MED + MDL(k-split+zstd / Tile64 Rice)"
         }
         ContentKind::RawImage => "zstd-3 (MDL)",
+        ContentKind::RawVideoAvi => {
+            if let Some(ai) = parse_avi_header_prefix(&head) {
+                println!("Video:      {}x{} I420", ai.video.width, ai.video.height);
+                if let Some(au) = ai.audio {
+                    println!("Audio:      {}ch {}-bit PCM", au.channels, u16::from(au.bytes_per_sample) * 8);
+                }
+            }
+            "VIDEO_AVI (GOP-30 VeCtx + Hybrid Half-Pel MC + 365-ctx RC + PCM M/S)"
+        }
         ContentKind::PcmAudio => "PCM_AUDIO (Mid/Side + fixed LPC k=1..3 + byte-plane MDL)",
         ContentKind::TextOrCode => "zstd-3 (MDL)",
         ContentKind::Binary => {
@@ -267,146 +272,4 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
     }
     let meta = first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE));
     Ok((file_bytes, hasher.finish(), meta))
-}
-
-pub type StreamSummary = (u64, u64, (u8, u8));
-/// Checks if a file is a 16-bit P6/P5 image or matches explicit `--raw-geom`, and streams it.
-pub fn try_stream_raw16(
-    full_path: &Path,
-    raw_geom: Option<(u32, u32, Raw16Mode)>,
-    writer: &mut ArchiveWriter,
-    archive_path: &Path,
-    headroom: u64,
-) -> Result<Option<StreamSummary>, String> {
-    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
-    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
-    let (mode, w, h, hdr_len) = if let Some((gw, gh, gm)) = raw_geom {
-        let expected = (gw as u64) * (gh as u64) * (gm.bytes_per_pixel() as u64);
-        if file_size != expected {
-            return Ok(None);
-        }
-        (gm, gw, gh, 0usize)
-    } else {
-        let mut head = vec![0u8; file_size.min(4096) as usize];
-        f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", full_path.display()))?;
-        let Some((pm, pw, ph, phdr)) = parse_pnm16_header(&head) else {
-            return Ok(None);
-        };
-        let expected = (pw as u64) * (ph as u64) * (pm.bytes_per_pixel() as u64);
-        if file_size != phdr as u64 + expected {
-            return Ok(None);
-        }
-        (pm, pw, ph, phdr)
-    };
-
-    // Reopen from byte 0 so header prefix is preserved verbatim on strip 0.
-    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
-    let mut hdr_buf = vec![0u8; hdr_len];
-    if hdr_len > 0 {
-        f.read_exact(&mut hdr_buf).map_err(|e| format!("read header: {e}"))?;
-    }
-    let row_bytes = (w as usize) * mode.bytes_per_pixel();
-    let is_bayer = matches!(mode, Raw16Mode::Bayer16Le | Raw16Mode::Bayer16Be);
-    let max_strip_bytes = 16usize * 1024 * 1024;
-    let strip_rows = if (h as usize) * row_bytes <= max_strip_bytes {
-        h
-    } else {
-        let r = (max_strip_bytes / row_bytes.max(1)).max(if is_bayer { 2 } else { 1 }) as u32;
-        if is_bayer { (r & !1).max(2) } else { r }
-    };
-
-    let mut hasher = Xxh64Hasher::new(0);
-    if hdr_len > 0 {
-        hasher.update(&hdr_buf);
-    }
-    let mut rem_rows = h;
-    let mut first_hdr = Some(hdr_buf);
-    let mut first_meta: Option<(u8, u8)> = None;
-    let mut used_r16 = false;
-    while rem_rows > 0 {
-        let take_rows = rem_rows.min(strip_rows);
-        let mut pixels = vec![0u8; take_rows as usize * row_bytes];
-        f.read_exact(&mut pixels).map_err(|e| format!("read pixels: {e}"))?;
-        hasher.update(&pixels);
-        let prefix = first_hdr.take().unwrap_or_default();
-        tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pixels.len()) as u64, headroom)?;
-        let blk = encode_raw16_block_framed(mode, w, take_rows, &prefix, &pixels, 3)?;
-        let rec = writer.write_encoded_block(blk)?;
-        if rec.transform_id == TRANSFORM_RAW16_MEDIA && rec.algo_id == ALGO_MULTIPLANE {
-            used_r16 = true;
-            first_meta = Some((TRANSFORM_RAW16_MEDIA, ALGO_MULTIPLANE));
-        } else if !used_r16 && first_meta.is_none() {
-            first_meta = Some((rec.transform_id, rec.algo_id));
-        }
-        rem_rows -= take_rows;
-    }
-    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
-}
-
-/// Streams a 16/24-bit WAV/PCM file in frame-aligned blocks while preserving header and tail.
-pub fn try_stream_wav_pcm(
-    full_path: &Path,
-    writer: &mut ArchiveWriter,
-    archive_path: &Path,
-    headroom: u64,
-) -> Result<Option<StreamSummary>, String> {
-    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
-    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
-    if file_size < 44 {
-        return Ok(None);
-    }
-    let mut head = vec![0u8; file_size.min(4096) as usize];
-    f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", full_path.display()))?;
-    let Some(info) = parse_wav_pcm_header(&head) else {
-        return Ok(None);
-    };
-    let data_end = (info.header_len as u64).checked_add(info.data_len);
-    if data_end.is_none_or(|e| e > file_size) {
-        return Ok(None);
-    }
-
-    let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
-    let mut hdr_buf = vec![0u8; info.header_len];
-    f.read_exact(&mut hdr_buf).map_err(|e| format!("read wav header: {e}"))?;
-    let mut hasher = Xxh64Hasher::new(0);
-    hasher.update(&hdr_buf);
-
-    let frame_bytes = usize::from(info.channels) * usize::from(info.bytes_per_sample);
-    let chunk_frames = (DEFAULT_BLOCK_SIZE / frame_bytes.max(1)).max(1);
-    let chunk_bytes = (chunk_frames * frame_bytes) as u64;
-    let tail_len = (file_size - data_end.unwrap()) as usize;
-    let mut rem = info.data_len;
-    let mut first_hdr = Some(hdr_buf);
-    let mut first_meta: Option<(u8, u8)> = None;
-    let mut used_pcm = false;
-
-    while rem > 0 || first_hdr.is_some() {
-        let take = rem.min(chunk_bytes) as usize;
-        let mut pcm = vec![0u8; take];
-        if take > 0 {
-            f.read_exact(&mut pcm).map_err(|e| format!("read wav pcm: {e}"))?;
-            hasher.update(&pcm);
-        }
-        rem -= take as u64;
-        let tail = if rem == 0 && tail_len > 0 {
-            let mut t = vec![0u8; tail_len];
-            f.read_exact(&mut t).map_err(|e| format!("read wav tail: {e}"))?;
-            hasher.update(&t);
-            t
-        } else {
-            Vec::new()
-        };
-        let prefix = first_hdr.take().unwrap_or_default();
-        let write_len = (prefix.len() + pcm.len() + tail.len()) as u64;
-        tipiti_hw::check_disk_headroom(archive_path, write_len, headroom)?;
-        let blk = encode_pcm_block_framed(info.channels, info.bytes_per_sample, &prefix, &pcm, &tail, 3)?;
-        let rec = writer.write_encoded_block(blk)?;
-        if rec.transform_id == TRANSFORM_PCM_AUDIO && rec.algo_id == ALGO_MULTIPLANE {
-            used_pcm = true;
-            first_meta = Some((TRANSFORM_PCM_AUDIO, ALGO_MULTIPLANE));
-        } else if !used_pcm && first_meta.is_none() {
-            first_meta = Some((rec.transform_id, rec.algo_id));
-        }
-    }
-    Ok(Some((file_size, hasher.finish(), first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE)))))
 }

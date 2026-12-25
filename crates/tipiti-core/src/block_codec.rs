@@ -1,10 +1,11 @@
 // Block-level Zero-Regret MDL framing, dispatch, and verification.
+use crate::avi_codec::{self, AviGopSegment, AviInfo};
 use crate::checksum::xxh64;
 use crate::columnar;
 use crate::format::{
     ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_LOG_TEMPLATE_COL,
     TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
 };
 use crate::log_template;
 use crate::pcm_codec;
@@ -210,6 +211,30 @@ pub fn encode_pcm_block_framed(
     Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
 }
 
+/// Encodes one RIFF/AVI GOP segment with Zero-Regret MDL against raw zstd.
+pub fn encode_avi_gop_block_framed(
+    info: &AviInfo,
+    seg: &AviGopSegment,
+    raw: &[u8],
+    zstd_level: i32,
+) -> Result<EncodedBlock, String> {
+    let raw_len = u32::try_from(raw.len()).map_err(|_| "AVI GOP segment exceeds 4 GiB")?;
+    let mut best_payload = avi_codec::encode_avi_gop_block(info, seg, raw, zstd_level);
+    let mut best_t = if best_payload.is_some() { TRANSFORM_VIDEO_AVI } else { TRANSFORM_NONE };
+    let mut best_a = if best_payload.is_some() { ALGO_MULTIPLANE } else { ALGO_STORE };
+    let best_len = best_payload.as_ref().map(|p| p.len()).unwrap_or(raw.len());
+    if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
+        && zraw.len() < best_len
+    {
+        best_payload = Some(zraw);
+        best_t = TRANSFORM_NONE;
+        best_a = ALGO_ZSTD;
+    }
+    let payload = best_payload.unwrap_or_else(|| raw.to_vec());
+    let h = xxh64(&payload, 0);
+    Ok(EncodedBlock { raw_len, payload, xxh64: h, transform_id: best_t, algo_id: best_a })
+}
+
 /// Decodes and verifies a single block payload against its stored XXH64.
 pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String> {
     let actual = xxh64(payload, 0);
@@ -238,6 +263,9 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         }
         ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_PCM_AUDIO => {
             pcm_codec::decode_pcm_block(payload, rec.raw_len as usize)
+        }
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_VIDEO_AVI => {
+            avi_codec::decode_avi_gop_block(payload, rec.raw_len as usize)
         }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)
