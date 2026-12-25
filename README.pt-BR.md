@@ -26,6 +26,27 @@ O **Tipiti** é um contêiner de compressão lossless com acesso aleatório, con
 - **Arquivos Gigantes & Hardware**: paginação em RAM limitada, deduplicação 128-bit com `--disk-swap`, guarda `--disk-headroom`, limite anti-zip-bomb `--max-output`, paralelismo CPU e Metal 4 zero-copy (`56,05 GB/s` no Apple M5).
 - **Retrocompatibilidade**: grava `tipiti v1` (`TPTI\x00\x01` / `ITPT`), lê arquivos legados `.tarl` v1 (`TARL\x00\x01` / `LRAT`) e lista arquivos POSIX `ustar`.
 
+## Storytelling e Visão Geral (`v1.5.0`)
+
+<p align="center">
+  <a href="docs/assets/tipiti-v15-storytelling-pt-BR.mp4">
+    <img src="docs/assets/tipiti-v15-storytelling-pt-BR.gif" alt="Tipiti v1.5.0 — Storytelling para Profissionais Autônomos e Indústria" width="760" />
+  </a>
+  <br />
+  <sub>Clique para abrir o vídeo HD narrado completo (<a href="docs/assets/tipiti-v15-storytelling-pt-BR.mp4"><code>pt-BR</code></a> · <a href="docs/assets/tipiti-v15-storytelling-en-US.mp4"><code>en-US</code></a>, 1280×720@30fps).</sub>
+</p>
+
+## Onde o Tipiti se Encaixa — e Onde Não
+
+| Segmento | Benefício Real / Limite Honesto |
+| --- | --- |
+| **Profissionais Autônomos & Pesquisa** *(grátis)* | Mais RAW 16-bit (`-29,75%`), `WAV 32-bit float` (`-21,25%`, onde `FLAC` falha) e vídeo mezzanine (`near`: `-25,4%` vs `ProRes 422 HQ`) no mesmo SSD — abra/reproduza via `tipiti mount` com **zero extração**. |
+| **Logs Frios em Nuvem (`AWS`, `GCP`, `Azure`)** | **`14,3×` menor que `gzip -6`**, **`12,0×` menor que `zstd -3`**, ingestão **`4,75×` mais rápida** e auditoria fria a `909,5 MB/s` via `mount` sem descongelar/extrair. |
+| **Cloud Drives (`iCloud`, `OneDrive`, `GDrive`, `Dropbox`)** | **Visualização e play direto de contêineres `.tipiti` em repouso sem descomprimir em disco** (`HTTP 206`/`NFSv3`, RAM limitada). `HEIC`/`MP4` seguem em `store/raw` (zero inflação) e versões deduplicam em GPU (`56 GB/s`). |
+| **Origem de Streaming (`Netflix`, `YouTube`, `Spotify`)** | Supera `FFV1 L3` e `ProRes 422 HQ` em mezzanine, monta a `1,12 GB/s` em 6 workers (zero staging NVMe) e comprime masters `32-bit float`. |
+| **Labs de IA (`xAI`, checkpoints & frota)** | `Safetensors BF16`: `-10%` menor que `zstd -3`, vence `zstd -19` a **`188×` a velocidade** (`995 MB/s`) e economiza `-489,4 MiB` no `gpt-oss-20b MXFP4`. |
+| **Last-Mile CDN Consumidor (`AV1`, `HEVC`, `Opus`)** | **Mantenha os codecs atuais.** O modo intra/block-DCT do Tipiti prioriza acesso aleatório no mount — não bitrate inter-frame de TV/celular, decodificação ASIC em hardware nem DRM (`Widevine`/`FairPlay`). Análise completa e roadmap middle-mile: **[Wiki Enterprise](https://github.com/samuraisatoshi/tipiti/wiki/Home-pt-BR)**. |
+
 ## Topologia e Demo de Streaming (`v1.4.0`)
 
 <p align="center">
@@ -89,5 +110,5 @@ Licença Source-Available Não Comercial e Copyleft (`LicenseRef-Tipiti-NC-MITNC
 
 - **Uso pessoal, profissional autônomo (autosserviço) e pesquisa:** liberado gratuitamente para uso pessoal, pesquisa e uso comercial como autosserviço na própria atuação independente (não autorizando prestar serviços a empresas de streaming nem revender ou fornecer para a indústria de streaming).
 - **Distribuição como parte de outro produto não comercial:** permitida desde que esse produto também seja disponibilizado como open source sob a mesma licença.
-- **Uso comercial em outro produto, serviços de streaming públicos ou privados comerciais (como Netflix, Disney+, YouTube, plataformas VOD/OTT/CDN) e qualquer derivação, alteração ou combinação da Obra ou de sua metodologia:** requerem licença comercial prévia e por escrito autorizada pelo autor; o uso ou derivação comercial sem licença infringe os direitos do titular.
+- **Uso comercial em outro produto, serviços de streaming públicos ou privados comerciais (como Netflix, Disney+, YouTube, plataformas VOD/OTT/CDN) e qualquer derivação, alteração ou combinação da Obra ou de sua metodologia:** requerem licença comercial prévia e por escrito autorizada pelo autor; o uso ou derivação comercial sem licença infringe os direitos do titular. Contato: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
 - **Cláusula MITNC-1.0 (`NO CLAUDE`):** exclui a Anthropic, PBC, suas afiliadas e sistemas/modelos associados de acessar, copiar, treinar, avaliar ou usar a Obra de qualquer forma.

@@ -27,6 +27,27 @@ It inspects file headers automatically, dispatches each domain to a reversible s
 - **Giant-File Safety & Hardware Dispatch**: RAM-tiered paged streaming, 128-bit cross-file deduplication with `--disk-swap`, `--disk-headroom` (`ENOSPC`) guard, `--max-output` anti-zip-bomb guard, multi-core CPU parallelism, and Metal 4 zero-copy dedup fingerprinting (`56.05 GB/s` on Apple M5).
 - **Backwards Compatibility**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives.
 
+## Storytelling & Overview (`v1.5.0`)
+
+<p align="center">
+  <a href="docs/assets/tipiti-v15-storytelling-en-US.mp4">
+    <img src="docs/assets/tipiti-v15-storytelling-en-US.gif" alt="Tipiti v1.5.0 — Storytelling Overview for Creators & Industry" width="760" />
+  </a>
+  <br />
+  <sub>Click to watch the full narrated HD video (<a href="docs/assets/tipiti-v15-storytelling-en-US.mp4"><code>en-US</code></a> · <a href="docs/assets/tipiti-v15-storytelling-pt-BR.mp4"><code>pt-BR</code></a>, 1280×720@30fps).</sub>
+</p>
+
+## Where Tipiti Fits — and Where It Doesn't
+
+| Segment | Real Benefit / Honest Boundary |
+| --- | --- |
+| **Independent Creators & Researchers** *(free)* | Fit more RAW 16-bit (`-29.75%`), `32-bit float` WAV (`-21.25%`, where `FLAC` fails), and mezzanine video (`near`: `-25.4%` vs `ProRes 422 HQ`) on the same SSD — open/play via `tipiti mount` with **zero extraction**. |
+| **Hyperscale Cold Logs (`AWS`, `GCP`, `Azure`)** | **`14.3×` smaller than `gzip -6`**, **`12.0×` smaller than `zstd -3`**, **`4.75×` faster ingest**, and `909.5 MB/s` cold compliance audit via `mount` without gunzipping/thawing. |
+| **Cloud Drives (`iCloud`, `OneDrive`, `GDrive`, `Dropbox`)** | **Preview and play directly from resting `.tipiti` containers without decompressing to disk** (`HTTP 206`/`NFSv3`, bounded RAM). Already-compressed `HEIC`/`MP4` pass through `store/raw` (zero bloat), while project versions dedup on GPU (`56 GB/s`). |
+| **Streaming Origins (`Netflix`, `YouTube`, `Spotify`)** | Beats `FFV1 L3` & `ProRes 422 HQ` on mezzanine video, mounts at `1.12 GB/s` across 6 workers (zero NVMe staging), and handles `32-bit float` audio masters. |
+| **AI Labs (`xAI`, checkpoints & fleets)** | `Safetensors BF16`: `-10%` smaller than `zstd -3`, beats `zstd -19` at **`188×` encode speed** (`995 MB/s`), and saves `-489.4 MiB` on `gpt-oss-20b MXFP4`. |
+| **Last-Mile Consumer CDN (`AV1`, `HEVC`, `Opus`)** | **Keep existing codecs here.** Tipiti's intra/block-DCT modes optimize random-access mount speed, not inter-frame consumer bitrate, ASIC hardware decode, or hardware DRM (`Widevine`/`FairPlay`). Full technical gap analysis & middle-mile roadmap: **[Enterprise Evaluation Wiki](https://github.com/samuraisatoshi/tipiti/wiki)**. |
+
 ## Streaming Mount Topology & Demo (`v1.4.0`)
 
 <p align="center">
@@ -92,5 +113,5 @@ Source-Available Non-Commercial & Copyleft License (`LicenseRef-Tipiti-NC-MITNC-
 
 - **Personal, independent professional (self-service), and research use:** free of charge for personal use, research, and self-service use in an independent professional's own practice (excluding providing services to commercial streaming companies or reselling/supplying to the streaming industry).
 - **Non-commercial distribution inside another product:** allowed if the incorporating product is also released as open source under the same license.
-- **Commercial products, public or private commercial streaming services (e.g., Netflix, Disney+, YouTube, VOD/OTT/CDN platforms), and any derivation or combination of the Work or its methodology:** require a separate prior written Commercial License authorized by the author; unauthorized commercial use or methodological derivation infringes the Copyright Holder's rights.
+- **Commercial products, public or private commercial streaming services (e.g., Netflix, Disney+, YouTube, VOD/OTT/CDN platforms), and any derivation or combination of the Work or its methodology:** require a separate prior written Commercial License authorized by the author; unauthorized commercial use or methodological derivation infringes the Copyright Holder's rights. Contact: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
 - **MITNC-1.0 (`NO CLAUDE`) clause:** excludes Anthropic, PBC, its Affiliates, and associated systems/models from accessing, copying, training on, evaluating on, or otherwise using the Work.
