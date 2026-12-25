@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Reproducible Tipiti benchmark runner for Linux x86_64, Linux ARM64 (Raspberry Pi 4), and macOS.
 set -euo pipefail
+export LC_ALL=C
+export LC_NUMERIC=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
