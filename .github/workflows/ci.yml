@@ -43,7 +43,7 @@ jobs:
 
   macos:
     name: macos-latest clippy + test
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
