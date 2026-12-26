@@ -21,6 +21,8 @@ pub const SUITE_CHACHA20_POLY1305_HKDF_SHA512: u8 = 1;
 pub const RECIPIENT_HYBRID_PQC: u8 = 1;
 pub const RECIPIENT_ARGON2ID: u8 = 2;
 pub const MAX_RECIPIENTS: usize = 64;
+pub const MAX_ARGON2_SLOTS_PER_ARCHIVE: usize = 4;
+pub const MAX_ARGON2_WORK_PRODUCT: u64 = 1_048_576;
 const DEFAULT_ARGON2_M_COST: u32 = 65_536;
 const DEFAULT_ARGON2_T_COST: u32 = 3;
 const DEFAULT_ARGON2_P_COST: u32 = 4;
@@ -92,6 +94,9 @@ fn derive_hybrid_kek(
 fn derive_argon2_kek(pass: &str, salt: &[u8; 16], m_cost: u32, t_cost: u32, p_cost: u32) -> Result<(Zeroizing<[u8; 32]>, [u8; 12]), String> {
     if !(8..=524_288).contains(&m_cost) || !(1..=16).contains(&t_cost) || !(1..=16).contains(&p_cost) {
         return Err("Argon2id parameters out of safe bounds".into());
+    }
+    if u64::from(m_cost).saturating_mul(u64::from(t_cost)) > MAX_ARGON2_WORK_PRODUCT {
+        return Err("Argon2id work product exceeds safe limit".into());
     }
     let params = Params::new(m_cost, t_cost, p_cost, Some(44))
         .map_err(|e| format!("invalid Argon2id params: {e}"))?;
@@ -278,6 +283,9 @@ impl PqcArchiveCipher {
 
     /// Parses a TPQE v1 envelope and unlocks the DEK using the first matching credential.
     pub fn open(envelope: &[u8], creds: &[UnlockCredential]) -> Result<Self, String> {
+        if envelope.len() > tipiti_core::MAX_CRYPTO_HEADER_BYTES {
+            return Err("TPQE crypto header exceeds maximum size".into());
+        }
         if envelope.len() < 40 || envelope.get(..4) != Some(CRYPTO_MAGIC) {
             return Err("invalid TPQE crypto header magic".into());
         }
@@ -292,8 +300,15 @@ impl PqcArchiveCipher {
         file_salt.copy_from_slice(&envelope[8..40]);
         let mut off = 40usize;
         let mut slots = Vec::with_capacity(nrec);
+        let mut argon2_slots = 0usize;
         for _ in 0..nrec {
             let kind = *envelope.get(off).ok_or("truncated TPQE slot kind")?;
+            if kind == RECIPIENT_ARGON2ID {
+                argon2_slots += 1;
+                if argon2_slots > MAX_ARGON2_SLOTS_PER_ARCHIVE {
+                    return Err("too many Argon2id recipient slots".into());
+                }
+            }
             let blen_s = envelope.get(off + 1..off + 3).ok_or("truncated TPQE slot len")?;
             let blen = u16::from_le_bytes([blen_s[0], blen_s[1]]) as usize;
             let end = off.checked_add(3).and_then(|v| v.checked_add(blen)).ok_or("TPQE slot overflow")?;

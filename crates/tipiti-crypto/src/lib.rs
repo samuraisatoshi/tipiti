@@ -97,5 +97,38 @@ mod tests {
         dos_env.extend_from_slice(&1u32.to_le_bytes());
         dos_env.extend_from_slice(&[0u8; 16 + 48]);
         assert!(PqcArchiveCipher::open(&dos_env, &[UnlockCredential::Passphrase(Zeroizing::new("x".into()))]).is_err());
+
+        let huge = vec![0u8; tipiti_core::MAX_CRYPTO_HEADER_BYTES + 1];
+        assert!(PqcArchiveCipher::open(&huge, &[UnlockCredential::Passphrase(Zeroizing::new("x".into()))]).is_err());
+
+        let mut work_env = Vec::new();
+        work_env.extend_from_slice(CRYPTO_MAGIC);
+        work_env.push(CRYPTO_VERSION);
+        work_env.push(SUITE_CHACHA20_POLY1305_HKDF_SHA512);
+        work_env.extend_from_slice(&1u16.to_le_bytes());
+        work_env.extend_from_slice(&[0u8; 32]);
+        work_env.push(RECIPIENT_ARGON2ID);
+        work_env.extend_from_slice(&76u16.to_le_bytes());
+        work_env.extend_from_slice(&524_288u32.to_le_bytes());
+        work_env.extend_from_slice(&4u32.to_le_bytes());
+        work_env.extend_from_slice(&1u32.to_le_bytes());
+        work_env.extend_from_slice(&[0u8; 16 + 48]);
+        assert!(PqcArchiveCipher::open(&work_env, &[UnlockCredential::Passphrase(Zeroizing::new("x".into()))]).is_err());
+
+        let mut many_a2 = Vec::new();
+        many_a2.extend_from_slice(CRYPTO_MAGIC);
+        many_a2.push(CRYPTO_VERSION);
+        many_a2.push(SUITE_CHACHA20_POLY1305_HKDF_SHA512);
+        many_a2.extend_from_slice(&5u16.to_le_bytes());
+        many_a2.extend_from_slice(&[0u8; 32]);
+        for _ in 0..5 {
+            many_a2.push(RECIPIENT_ARGON2ID);
+            many_a2.extend_from_slice(&76u16.to_le_bytes());
+            many_a2.extend_from_slice(&65_536u32.to_le_bytes());
+            many_a2.extend_from_slice(&1u32.to_le_bytes());
+            many_a2.extend_from_slice(&1u32.to_le_bytes());
+            many_a2.extend_from_slice(&[0u8; 16 + 48]);
+        }
+        assert!(PqcArchiveCipher::open(&many_a2, &[UnlockCredential::Passphrase(Zeroizing::new("x".into()))]).is_err());
     }
 }

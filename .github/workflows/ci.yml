@@ -92,7 +92,8 @@ jobs:
             fuzz_decode_logs_ndjson \
             fuzz_decode_tensors \
             fuzz_decode_media \
-            fuzz_decode_bin; do
+            fuzz_decode_bin \
+            fuzz_crypto_envelope; do
             echo "::group::fuzz $target"
             cargo fuzz run "$target" -- -max_total_time=10 -rss_limit_mb=2048
             echo "::endgroup::"
