@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/tipiti-banner.svg" alt="Tipiti — Content-Aware Lossless Compression Engine" width="760" />
+  <img src="docs/assets/tipiti-banner.svg" alt="Tipiti — Domain-Aware Archival Container over zstd + Read-Only NFSv3 Mount" width="760" />
 </p>
 
 # Tipiti
@@ -8,24 +8,49 @@
 
 > **Name origin:** *tipiti* (*tepytí* in **Old Tupi**, a classical Indigenous language of Brazil from the Tupi-Guarani family, ancestor of Amazonian *Nheengatu*) is the woven cylindrical press used across Amazonas and Pará to squeeze out excess liquid while preserving the core substance intact — celebrated in traditional craft and the folkloric *Dança do Tipiti*.
 
-**Tipiti** is a hardware-aware, random-access, lossless compression container and **read-only virtual disk** written in pure Rust (`std` + system `libzstd` + optional Apple Silicon Metal 4).
-It inspects file headers automatically, dispatches each domain to a reversible specialized codec, bypasses incompressible planes directly to `STORE`, and enforces **Zero-Regret MDL**.
+**Tipiti** is a **domain-aware archival container over `zstd`** with a built-in **read-only virtual NFSv3 mount (`tipiti mount`)**, written in pure Rust (`std` + system `libzstd` + optional Apple Silicon Metal 4).
+It does not try to replace `zstd` as a generic byte compressor: Tipiti sits above `libzstd`, classifying files by magic bytes and Shannon entropy, applying reversible domain pre-transforms, compressing with `libzstd` (or bypassing to `STORE` via **Zero-Regret MDL**), and mounting archives directly over loopback NFSv3 with **zero extraction**.
+
+## Highest-ROI Use Cases
+
+1. **Cold Logs & Structured NDJSON (Observability & Long-Term Archival):** `LOG_TEMPLATE_COL`, `TEXT_TEMPLATE_V2`, and `ONTOLOGY_COLUMNAR` factor repeated templates, timestamps, IPv4 octets, UUID/hex IDs, and flat JSON schemas into columnar streams before `libzstd`. On the public `loghub_openssh` corpus (`70.02 MB`, Raspberry Pi 4 ARM64, [docs/BENCHMARKS.md](docs/BENCHMARKS.md)), Tipiti shrinks logs to **`2.91 MB` (`95.84%` saved)** vs `4.88 MB` (`zstd -3`) and `3.30 MB` (`xz -6`), at **`123×` faster encode** than `zstd -19` — and stays auditable in place via `tipiti mount` without extracting to disk.
+2. **AI Checkpoints (`BF16` / `Safetensors` / `MXFP4` / `GGUF`):** `TENSOR_AUTO` parses `GGUF v2/v3`, `Safetensors`, and `.npy` headers automatically (zero model-name hardcoding), splits exponents, mantissas, signs, and scales before `libzstd`, and bypasses high-entropy quantized planes (`> 7.85 bpb`) directly to `STORE`. On public checkpoints ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)), `smollm2_bf16` (`256.60 MB` Safetensors `BF16`) packs to **`180.77 MB` (`29.55%` saved)** — beating `zstd -3` (`200.70 MB`), `zstd -19` (`194.35 MB`), and `xz -6` (`182.28 MB`) at **`50×` faster encode** than `xz -6`; `parakeet_mxfp4` (`356.35 MB`) packs to **`334.27 MB`** (`-6.37 MB` vs best competitor, faster encode than `zstd -3`); and `gpt-oss-20b-MXFP4.gguf` (`11.28 GiB`) saves **`-489.4 MiB`** vs `zstd -3`.
+
+## How It Works: Pipeline & Zero-Extract Mount
+
+```text
+Input Files ─▶ Router (magic bytes + Shannon entropy)
+                  ├─▶ High-entropy / pre-compressed ───────────▶ Zero-Regret STORE
+                  └─▶ Reversible Domain Pre-Transform          ─▶ libzstd (or domain coder)
+                      (logs / NDJSON / tensors / RAW16 /          └─▶ MDL fallback to zstd/STORE
+                       PCM / video / binaries / structs)               │
+                                                                       ▼
+                                                        Indexed TPTI v1 Container (.tipiti)
+                                                                       │
+                                                                       ▼
+                                                  tipiti mount ──▶ Read-Only Loopback NFSv3
+                                                   (random-access pread, zero extraction)
+```
+
+- **Magic-byte + entropy routing (`router.rs`):** Inspects file headers and measures Shannon entropy to classify each payload automatically without relying on hardcoded filenames.
+- **Reversible domain pre-transforms:** Exposes domain structure (log templates, JSON columns, tensor bit-planes, image/video predictors, ARM64 BCJ + homology) so `libzstd` achieves stronger compression ratios.
+- **`libzstd` + Zero-Regret MDL:** Every transformed block is compared against raw `libzstd` and `STORE`, keeping only the smallest lossless output so incompressible data never bloats.
+- **Zero-extract `tipiti mount`:** Pure-Rust loopback NFSv3 server exposes the indexed `TPTI v1` archive as a read-only virtual disk with random-access `pread`, bounded-RAM LRU caching, and zero kernel extensions — inspect, audit, or stream files directly without unpacking the archive first.
 
 ## Core Capabilities
 
+- **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`) & Generalized Text Templates (`TEXT_TEMPLATE_V2`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, 4-plane IPv4 octets, and 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, and integers.
+- **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
 - **AI Tensor Auto-Codec (`GGUF v2/v3`, `Safetensors`, `.npy`)**: Zero model-name hardcoding; detects extensionless blobs, splits exponents/mantissas/signs/scales (`BF16`, `F16`, `F32`, `Q8_0`, `MXFP4`, `Q4_0`, `Q4_1`, `Q4_K`, `Q5_K`, `Q6_K`), and bypasses high-entropy planes (`> 7.85 bpb`) to `STORE`.
+- **Read-Only Virtual Disk (`tipiti mount v1.4.0`)**: Pure-Rust zero-copy `Arc<Vec<u8>>` VFS + pipelined loopback NFSv3 (`RpcPool` fair round-robin, `write_vectored`, lock-free `pread`) with content-aware bidirectional streaming buffer (`--buffer-size SIZE|auto`), multi-playhead tracking (`4` cursors per `(client, file)`), unified core/RAM `DecodeBudget`, 4-slot oversized LRU, and `--max-clients` caps. Streams 1080p lossless video at **`224.4 MB/s` cold / `2.34 GB/s` warm** and **`1,120.1 MB/s` across 6 concurrent clients** with zero extraction and zero kernel extensions.
 - **Pro 16-bit RAW Media (`RGB48`, `Bayer RGGB`, `Gray16`)**: Signed `i32` reversible `YCoCg-R` / `Haar-G` lifting, hybrid 4-tap smooth / edge-MED prediction, and per-plane MDL between `k`-split Escape-255 + `zstd` and `Tile64` adaptive Golomb-Rice.
 - **Binary Homology Codec (`BIN_HOMOLOGY` / `auto/bin`)**: Slice-aware ARM64 `B`/`BL`/`ADRP` BCJ (`Mach-O arm64`, `Fat Mach-O`, `ELF aarch64`) combined with a `v4zip`-inspired 4-stream columnar byte homology ontology (`tokens | snp_gaps | snp_muts | literals` + 4-byte phase-split literals MDL) in 16 MiB streaming windows with Zero-Regret MDL (`zstd -3` / `H1` / `H2` / `H3`) — saves **`-4.33 MB` (`-10.1%`)** vs `zstd -3` and **`-5.79 MB` (`-13.0%`)** vs `v1.2.0` across 24 real binaries (`108.8 MB`).
 - **Lossless Broadcast Video (`VIDEO_AVI`/`VIDEO_MEDIA` / `auto/vid`, `v1.6.0`)**: Byte-exact RIFF/AVI and Y4M (`I420`/`YV12`/`NV12` + optional 16/24-bit PCM) GOP-parallel codec (`6..12` frames/GOP) with NEON/SSE2 border-padded half-pel ME/MC (`PaddedRef`/`HpelRef`), slice-parallel 64-bit Golomb-Rice LOCO-I (`TAG_V6_INTRA=7`), per-MB hybrid `INTER_ST` (`TAG_V6_INTER=8`), bounded-RAM parallel `tipiti extract`, and 100% backward-compatible legacy `VID1`/`VID2` H5 decoding — beats **`FFV1 L3`** across 3 real Xiph.org clips (`-5.58 MB` smaller, **`10×–16×` faster enc**, **`10×–24×` faster extract**, **`243.1 MB/s`** cold TCP NFSv3 streaming).
 - **Lossless WAV/PCM Audio (`PCM_AUDIO` / `auto/pcm`)**: Standard PCM (`1`) and `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`) 16/24-bit 1–8 channel streaming with reversible `Mid/Side` lifting on `FL/FR` and `BL/BR` (5.1 surround), fixed LPC (`k=1..3`), and ZigZag byte-plane MDL.
 - **Fixed-Stride Binary Structs (`STRUCT_AUTO` / `auto/str`)**: Deterministic 32 KiB entropy probe detecting header offset, repeating stride (`4..=96 B`), and greedy modular delta vs `byte_planes` vs `store`.
-- **Generalized Text Templates (`TEXT_TEMPLATE_V2` / `auto/tpl`)**: 16 global typed streams extracting UUIDv4, hex IDs (`>=12` chars), repeated single-quoted enums, IPv4, and DoD ZigZag integers.
-- **Plain-Text Cloud Logs (`LOG_TEMPLATE_COL`)**: Template extraction with per-column zero-pad width promotion (`\x01P`), `i128` delta-of-delta ZigZag varints, and 4-plane IPv4 octets.
-- **Structured NDJSON (`ONTOLOGY_COLUMNAR`)**: Schema-factored columnar encoding with newline-aligned streaming blocks.
 - **Broad Media Formats & Opt-In Lossy Streaming (`v1.5.0`)**: Lossless default (`SHA-256` exact) across **video** (`AVI`, `Y4M` 8/10/16-bit, `MOV` `v210`/`2vuy`, `MKV` raw), **images** (`PPM`/`PGM` 8/16-bit, `BMP`, `TGA`, `TIFF`, `DNG` Bayer16, `DPX` 10/16-bit, `OpenEXR` `HALF`/`FLOAT`, `.raw`), and **audio** (`WAV` 8–32f, `RF64`, `AIFF`/`AIFC`, `CAF` 1–8 ch). Opt-in `--lossy near|high|balanced|streaming`, `--quality 1..100`, and `--lossy-scope all|video|image|audio` apply strictly to uncompressed media (non-media files remain 100% lossless; RGBA and OpenEXR float32 alpha stay bit-exact). Streams 1080p `lossy/vid` at **`694.1 MB/s` cold** (`4.0×` faster than lossless).
-- **Read-Only Virtual Disk (`tipiti mount v1.4.0`)**: Pure-Rust zero-copy `Arc<Vec<u8>>` VFS + pipelined loopback NFSv3 (`RpcPool` fair round-robin, `write_vectored`, lock-free `pread`) with content-aware bidirectional streaming buffer (`--buffer-size SIZE|auto`), multi-playhead tracking (`4` cursors per `(client, file)`), unified core/RAM `DecodeBudget`, 4-slot oversized LRU, and `--max-clients` caps. Streams 1080p lossless video at **`224.4 MB/s` cold / `2.34 GB/s` warm** and **`1,120.1 MB/s` across 6 concurrent clients** with zero extraction and zero kernel extensions.
 - **Giant-File Safety & Hardware Dispatch**: RAM-tiered paged streaming, 128-bit cross-file deduplication with `--disk-swap`, `--disk-headroom` (`ENOSPC`) guard, `--max-output` anti-zip-bomb guard, multi-core CPU parallelism, and Metal 4 zero-copy dedup fingerprinting (`56.05 GB/s` on Apple M5).
-- **Backwards Compatibility**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives. See [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) for the complete binary container specification.
+- **Backwards Compatibility & Security**: Writes `tipiti v1` (`TPTI\x00\x01` / `ITPT`), seamlessly reads legacy `.tarl` v1 (`TARL\x00\x01` / `LRAT`), and lists POSIX `ustar` archives. See [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) for the complete binary container specification and [SECURITY.md](SECURITY.md) for the disclosure policy and fuzzing posture.
 
 ## Storytelling & Overview (`v1.5.0`)
 
