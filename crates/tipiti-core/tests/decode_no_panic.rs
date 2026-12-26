@@ -147,3 +147,106 @@ fn test_fuzz_baseline_regressions_no_oom_no_panic() {
     snp_oom.extend_from_slice(&[0u8; 32]);
     check_decode(13, 2, 64, &snp_oom);
 }
+
+#[test]
+fn test_multistream_cumulative_budget_regressions() {
+    let run = |tid: u8, aid: u8, raw_len: u32, payload: &[u8]| {
+        let rec = BlockRecord {
+            offset: 84,
+            raw_len,
+            comp_len: payload.len() as u32,
+            xxh64: xxh64(payload, 0),
+            transform_id: tid,
+            algo_id: aid,
+        };
+        decode_block(&rec, payload)
+    };
+    let hundred_mb = (100u32 * 1024 * 1024).to_le_bytes();
+
+    // 1. log_template cumulative budget rejection (10 x 100 MiB)
+    let mut log_bomb = Vec::new();
+    log_bomb.extend_from_slice(&10u32.to_le_bytes());
+    log_bomb.extend_from_slice(&[1u8; 10]);
+    for _ in 0..10 { log_bomb.extend_from_slice(&hundred_mb); }
+    for _ in 0..10 { log_bomb.extend_from_slice(&4u32.to_le_bytes()); }
+    for _ in 0..10 { log_bomb.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]); }
+    assert!(run(4, 2, 64, &log_bomb).is_err());
+
+    // 2. log_template incremental output amplification rejection (10,000B x 500 rows)
+    let mut meta = vec![1u8, 0u8];
+    meta.extend_from_slice(&500u32.to_le_bytes());
+    meta.extend_from_slice(&1u32.to_le_bytes());
+    let big_tmpl = vec![b'A'; 10_000];
+    let ids = vec![0u8; 500];
+    let mut log_amp = Vec::new();
+    log_amp.extend_from_slice(&3u32.to_le_bytes());
+    log_amp.extend_from_slice(&[0u8; 3]);
+    for l in [meta.len(), big_tmpl.len(), ids.len()] {
+        log_amp.extend_from_slice(&(l as u32).to_le_bytes());
+    }
+    for l in [meta.len(), big_tmpl.len(), ids.len()] {
+        log_amp.extend_from_slice(&(l as u32).to_le_bytes());
+    }
+    log_amp.extend_from_slice(&meta);
+    log_amp.extend_from_slice(&big_tmpl);
+    log_amp.extend_from_slice(&ids);
+    assert!(run(4, 2, 64, &log_amp).is_err());
+
+    // 3a. text_template_v2 cumulative budget rejection (16 x 100 MiB)
+    let mut tpl_bomb = Vec::new();
+    for _ in 0..16 {
+        tpl_bomb.push(1);
+        tpl_bomb.extend_from_slice(&hundred_mb);
+        tpl_bomb.extend_from_slice(&4u32.to_le_bytes());
+        tpl_bomb.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]);
+    }
+    assert!(run(8, 2, 64, &tpl_bomb).is_err());
+
+    // 3b. text_template_v2 template row count mismatch (nr=0 vs tids=[0])
+    let mut t2_meta = vec![1u8, 0u8];
+    t2_meta.extend_from_slice(&1u32.to_le_bytes());
+    t2_meta.extend_from_slice(&1u32.to_le_bytes());
+    let mut t2_col = Vec::new();
+    t2_col.extend_from_slice(&0u32.to_le_bytes());
+    t2_col.extend_from_slice(&0u16.to_le_bytes());
+    let mut t2_streams: [&[u8]; 16] = [&[]; 16];
+    t2_streams[0] = &t2_meta;
+    t2_streams[1] = b"x";
+    t2_streams[2] = &[0u8];
+    t2_streams[3] = &t2_col;
+    let mut t2_payload = Vec::new();
+    for st in t2_streams {
+        t2_payload.push(0);
+        t2_payload.extend_from_slice(&(st.len() as u32).to_le_bytes());
+        t2_payload.extend_from_slice(&(st.len() as u32).to_le_bytes());
+        t2_payload.extend_from_slice(st);
+    }
+    assert!(run(8, 2, 1, &t2_payload).is_err());
+
+    // 4. tensor_codec cumulative plane budget rejection (8 x 100 MiB)
+    let mut tns_bomb = vec![1u8, 1u8, 8u8, 0u8];
+    tns_bomb.extend_from_slice(&32u32.to_le_bytes());
+    tns_bomb.extend_from_slice(&0u32.to_le_bytes());
+    for _ in 0..8 {
+        tns_bomb.push(1);
+        tns_bomb.extend_from_slice(&hundred_mb);
+        tns_bomb.extend_from_slice(&4u32.to_le_bytes());
+    }
+    for _ in 0..8 { tns_bomb.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]); }
+    assert!(run(7, 2, 64, &tns_bomb).is_err());
+
+    // 5. struct_codec hdr stream raw_len mismatch before decompress
+    let mut str_bomb = vec![1u8];
+    str_bomb.extend_from_slice(&0u32.to_le_bytes());
+    str_bomb.extend_from_slice(&4u16.to_le_bytes());
+    str_bomb.extend_from_slice(&16u32.to_le_bytes());
+    str_bomb.extend_from_slice(&1u16.to_le_bytes());
+    str_bomb.extend_from_slice(&0u16.to_le_bytes());
+    str_bomb.extend_from_slice(&4u16.to_le_bytes());
+    str_bomb.push(0);
+    str_bomb.push(1);
+    str_bomb.extend_from_slice(&hundred_mb);
+    str_bomb.extend_from_slice(&4u32.to_le_bytes());
+    str_bomb.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]);
+    assert!(run(9, 2, 64, &str_bomb).is_err());
+}

@@ -151,20 +151,30 @@ pub fn encode_text_v2(raw: &[u8], zstd_level: i32) -> Option<Vec<u8>> {
 
 enum DecCol { Uuid(usize), Hex(usize, Vec<usize>), QEnum(usize), Ipv4(usize), Uint(Vec<u64>), PInt(Vec<u64>, usize) }
 
+fn ensure_room(out: &[u8], add: usize, limit: usize) -> Result<(), String> {
+    if out.len().checked_add(add).is_none_or(|n| n > limit) {
+        return Err("template v2 decoded output exceeds expected_raw_len".into());
+    }
+    Ok(())
+}
+
 pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
-    let s = unpack_streams(payload)?;
+    let s = unpack_streams(payload, expected_raw_len)?;
     if s[0].len() != 10 || s[0][0] != FORMAT_VER || s[0][1] > 1 { return Err("invalid template v2 metadata".into()); }
     let (has_nl, nrows, ntmpls) = (s[0][1] == 1, read_u32(&s[0], 2) as usize, read_u32(&s[0], 6) as usize);
-    if nrows == 0 || ntmpls == 0 || ntmpls > nrows { return Err("invalid template v2 counts".into()); }
+    if nrows == 0 || ntmpls == 0 || ntmpls > nrows || nrows > expected_raw_len.saturating_add(1) {
+        return Err("invalid template v2 counts".into());
+    }
     let tmpls: Vec<&[u8]> = s[1].split(|&b| b == b'\n').collect();
     if tmpls.len() != ntmpls { return Err("template count mismatch".into()); }
     let qdict: Vec<&[u8]> = if s[7].is_empty() { Vec::new() } else { s[7].split(|&b| b == b'\n').collect() };
 
-    let (mut tpos, mut tids) = (0usize, Vec::with_capacity(nrows));
+    let (mut tpos, mut tids, mut counts) = (0usize, Vec::with_capacity(nrows), vec![0usize; ntmpls]);
     for _ in 0..nrows {
         let id = usize::try_from(read_leb128(&s[2], &mut tpos)?).map_err(|_| "tid overflow")?;
         if id >= ntmpls { return Err("tid out of range".into()); }
         tids.push(id);
+        counts[id] += 1;
     }
     if tpos != s[2].len() { return Err("trailing template ids".into()); }
     let (mut qpos, mut qids) = (0usize, Vec::new());
@@ -177,9 +187,10 @@ pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>
     let (mut mpos, mut u_off, mut hl_off, mut hb_off, mut q_off, mut ip_off, mut upos, mut pw_off, mut ppos):
         (usize, usize, usize, usize, usize, usize, usize, usize, usize) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
     let mut cols_by_t: Vec<Vec<DecCol>> = Vec::with_capacity(ntmpls);
-    for _ in 0..ntmpls {
+    for &expected_nr in &counts {
         if mpos + 6 > s[3].len() { return Err("truncated col meta".into()); }
         let nr = read_u32(&s[3], mpos) as usize;
+        if nr != expected_nr { return Err("template row count mismatch".into()); }
         let nc = u16::from_le_bytes([s[3][mpos + 4], s[3][mpos + 5]]) as usize;
         mpos += 6;
         if mpos + nc > s[3].len() { return Err("truncated col tags".into()); }
@@ -214,11 +225,19 @@ pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>
                     if (0..4).any(|p| ip_off > s[9 + p].len()) { return Err("truncated ip stream".into()); }
                     DecCol::Ipv4(st)
                 }
-                SlotKind::Uint => { let mut vs = Vec::with_capacity(nr); decode_dod(&s[13], &mut upos, nr, &mut vs)?; DecCol::Uint(vs) }
+                SlotKind::Uint => {
+                    if nr > s[13].len() - upos { return Err("truncated int slot stream".into()); }
+                    let mut vs = Vec::with_capacity(nr);
+                    decode_dod(&s[13], &mut upos, nr, &mut vs)?;
+                    DecCol::Uint(vs)
+                }
                 SlotKind::PInt => {
                     let st = pw_off; pw_off = pw_off.checked_add(nr).ok_or("pad width overflow")?;
                     if pw_off > s[14].len() { return Err("truncated pad widths".into()); }
-                    let mut vs = Vec::with_capacity(nr); decode_dod(&s[15], &mut ppos, nr, &mut vs)?; DecCol::PInt(vs, st)
+                    if nr > s[15].len() - ppos { return Err("truncated int slot stream".into()); }
+                    let mut vs = Vec::with_capacity(nr);
+                    decode_dod(&s[15], &mut ppos, nr, &mut vs)?;
+                    DecCol::PInt(vs, st)
                 }
             });
         }
@@ -229,14 +248,15 @@ pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>
     let (mut cursors, mut dbuf) = (vec![0usize; ntmpls], [0u8; 20]);
     let mut out = Vec::with_capacity(expected_raw_len.min(payload.len().saturating_mul(64).max(4096)));
     for (row, &tid) in tids.iter().enumerate() {
-        if row > 0 { out.push(b'\n'); }
+        if row > 0 { ensure_room(&out, 1, expected_raw_len)?; out.push(b'\n'); }
         let (r, mut i, mut ci, tmpl) = (cursors[tid], 0usize, 0usize, tmpls[tid]);
         cursors[tid] += 1;
         while i < tmpl.len() {
-            if tmpl[i] != SENTINEL { out.push(tmpl[i]); i += 1; continue; }
+            if tmpl[i] != SENTINEL { ensure_room(&out, 1, expected_raw_len)?; out.push(tmpl[i]); i += 1; continue; }
             if i + 1 >= tmpl.len() || ci >= cols_by_t[tid].len() { return Err("corrupt template sentinel".into()); }
             match &cols_by_t[tid][ci] {
                 DecCol::Uuid(st) => {
+                    ensure_room(&out, 36, expected_raw_len)?;
                     let u = &s[4][st + r * 16..st + r * 16 + 16];
                     push_hex(&mut out, &u[0..4]); out.push(b'-');
                     push_hex(&mut out, &u[4..6]); out.push(b'-');
@@ -244,20 +264,42 @@ pub fn decode_text_v2(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>
                     push_hex(&mut out, &u[8..10]); out.push(b'-');
                     push_hex(&mut out, &u[10..16]);
                 }
-                DecCol::Hex(st, offs) => push_hex(&mut out, &s[6][offs[r]..offs[r] + s[5][st + r] as usize]),
-                DecCol::QEnum(st) => out.extend_from_slice(qdict[qids[st + r]]),
-                DecCol::Ipv4(st) => { for p in 0..4 { if p > 0 { out.push(b'.'); } out.extend_from_slice(fmt_u64(u64::from(s[9 + p][st + r]), &mut dbuf)); } }
-                DecCol::Uint(vs) => out.extend_from_slice(fmt_u64(vs[r], &mut dbuf)),
+                DecCol::Hex(st, offs) => {
+                    let hlen = s[5][st + r] as usize;
+                    ensure_room(&out, hlen.saturating_mul(2), expected_raw_len)?;
+                    push_hex(&mut out, &s[6][offs[r]..offs[r] + hlen]);
+                }
+                DecCol::QEnum(st) => {
+                    let qv = qdict[qids[st + r]];
+                    ensure_room(&out, qv.len(), expected_raw_len)?;
+                    out.extend_from_slice(qv);
+                }
+                DecCol::Ipv4(st) => {
+                    for p in 0..4 {
+                        let d = fmt_u64(u64::from(s[9 + p][st + r]), &mut dbuf);
+                        ensure_room(&out, d.len() + usize::from(p > 0), expected_raw_len)?;
+                        if p > 0 { out.push(b'.'); }
+                        out.extend_from_slice(d);
+                    }
+                }
+                DecCol::Uint(vs) => {
+                    let d = fmt_u64(vs[r], &mut dbuf);
+                    ensure_room(&out, d.len(), expected_raw_len)?;
+                    out.extend_from_slice(d);
+                }
                 DecCol::PInt(vs, st) => {
                     let (w, d) = (s[14][st + r] as usize, fmt_u64(vs[r], &mut dbuf));
-                    if w > 0 && d.len() < w { out.resize(out.len() + (w - d.len()), b'0'); }
+                    if w > 19 { return Err("invalid pad width".into()); }
+                    let pad = w.saturating_sub(d.len());
+                    ensure_room(&out, pad + d.len(), expected_raw_len)?;
+                    if pad > 0 { out.resize(out.len() + pad, b'0'); }
                     out.extend_from_slice(d);
                 }
             }
             ci += 1; i += 2;
         }
     }
-    if has_nl { out.push(b'\n'); }
+    if has_nl { ensure_room(&out, 1, expected_raw_len)?; out.push(b'\n'); }
     if out.len() != expected_raw_len { return Err(format!("template v2 length mismatch: {} != {expected_raw_len}", out.len())); }
     Ok(out)
 }

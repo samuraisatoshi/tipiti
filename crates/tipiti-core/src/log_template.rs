@@ -208,6 +208,7 @@ fn encode_dod(vals: &[u64]) -> Vec<u8> {
 }
 
 fn decode_dod(data: &[u8], count: usize) -> Result<Vec<u64>, String> {
+    if count > data.len() { return Err("truncated int slot stream".into()); }
     let (mut vals, mut pos, mut prev, mut prev_d) = (Vec::with_capacity(count), 0, 0i128, 0i128);
     for _ in 0..count {
         let z = read_leb128(data, &mut pos)?;
@@ -247,7 +248,10 @@ fn read_u32(data: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
 }
 
-fn unpack_streams(payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+fn unpack_streams(payload: &[u8], expected_raw_len: usize) -> Result<Vec<Vec<u8>>, String> {
+    if expected_raw_len > crate::zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("log expected_raw_len exceeds limit".into());
+    }
     if payload.len() < 4 { return Err("truncated stream count".into()); }
     let sc = read_u32(payload, 0) as usize;
     if sc < 3 { return Err("invalid stream count".into()); }
@@ -255,22 +259,37 @@ fn unpack_streams(payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     let r_end = sc.checked_mul(4).and_then(|n| f_end.checked_add(n)).ok_or("table overflow")?;
     let c_end = sc.checked_mul(4).and_then(|n| r_end.checked_add(n)).ok_or("table overflow")?;
     if payload.len() < c_end { return Err("truncated stream table".into()); }
-    let (flags, mut off, mut streams) = (&payload[4..f_end], c_end, Vec::with_capacity(sc));
+    let budget = expected_raw_len.saturating_mul(4).saturating_add(256 * 1024).min(crate::zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES);
+    let (flags, mut off, mut total_raw, mut meta) = (&payload[4..f_end], c_end, 0usize, Vec::with_capacity(sc));
     for (i, &flag) in flags.iter().enumerate() {
+        if flag > 1 { return Err("invalid stream flag".into()); }
         let (rl, cl) = (read_u32(payload, f_end + i * 4) as usize, read_u32(payload, r_end + i * 4) as usize);
+        total_raw = total_raw.checked_add(rl).ok_or("log total_raw overflow")?;
+        if total_raw > budget { return Err("log cumulative stream size exceeds budget".into()); }
         let end = off.checked_add(cl).ok_or("stream offset overflow")?;
         if end > payload.len() { return Err("truncated stream payload".into()); }
-        let chunk = &payload[off..end];
+        meta.push((flag, rl, off, end));
         off = end;
-        streams.push(match flag {
-            0 if cl == rl => chunk.to_vec(),
-            0 => return Err("raw stream length mismatch".into()),
-            1 => crate::zstd_ffi::decompress(chunk, rl)?,
-            _ => return Err("invalid stream flag".into()),
-        });
     }
     if off != payload.len() { return Err("trailing bytes in envelope".into()); }
+    let mut streams = Vec::with_capacity(sc);
+    for (flag, rl, st_off, end) in meta {
+        let chunk = &payload[st_off..end];
+        streams.push(match flag {
+            0 if chunk.len() == rl => chunk.to_vec(),
+            0 => return Err("raw stream length mismatch".into()),
+            _ => crate::zstd_ffi::decompress(chunk, rl)?,
+        });
+    }
     Ok(streams)
+}
+
+fn push_checked(out: &mut Vec<u8>, src: &[u8], limit: usize) -> Result<(), String> {
+    if out.len().checked_add(src.len()).is_none_or(|n| n > limit) {
+        return Err("log decoded output exceeds expected_raw_len".into());
+    }
+    out.extend_from_slice(src);
+    Ok(())
 }
 
 fn parse_template(tmpl: &[u8]) -> Result<(Vec<TPart<'_>>, Vec<SlotKind>), String> {
@@ -290,11 +309,13 @@ fn parse_template(tmpl: &[u8]) -> Result<(Vec<TPart<'_>>, Vec<SlotKind>), String
 }
 
 pub fn decode_logs(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
-    let streams = unpack_streams(payload)?;
+    let streams = unpack_streams(payload, expected_raw_len)?;
     let meta = &streams[0];
     if meta.len() != META_LEN || meta[0] != FORMAT_VER || meta[1] > 1 { return Err("invalid log metadata".into()); }
     let (has_nl, nrows, ntmpls) = (meta[1] == 1, read_u32(meta, 2) as usize, read_u32(meta, 6) as usize);
-    if nrows == 0 || ntmpls == 0 || ntmpls > nrows { return Err("invalid row or template count".into()); }
+    if nrows == 0 || ntmpls == 0 || ntmpls > nrows || nrows > expected_raw_len.saturating_add(1) {
+        return Err("invalid row or template count".into());
+    }
     let raw_tmpls: Vec<&[u8]> = streams[1].split(|&b| b == b'\n').collect();
     if raw_tmpls.len() != ntmpls { return Err("template count mismatch".into()); }
     let (mut parsed, mut exp_streams) = (Vec::with_capacity(ntmpls), 3usize);
@@ -335,30 +356,37 @@ pub fn decode_logs(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, S
     let (mut cursors, mut buf) = (vec![0usize; ntmpls], [0u8; 20]);
     let mut out = Vec::with_capacity(expected_raw_len.min(payload.len().saturating_mul(64).max(4096)));
     for (row, &tid) in tids.iter().enumerate() {
-        if row > 0 { out.push(b'\n'); }
+        if row > 0 { push_checked(&mut out, b"\n", expected_raw_len)?; }
         let (r, mut ci) = (cursors[tid], 0usize);
         cursors[tid] += 1;
         for part in &parsed[tid].0 {
-            if let TPart::Lit(lit) = part { out.extend_from_slice(lit); continue; }
+            if let TPart::Lit(lit) = part { push_checked(&mut out, lit, expected_raw_len)?; continue; }
             match (part, &cols_by_t[tid][ci]) {
                 (TPart::Slot(SlotKind::Int | SlotKind::PInt), SlotCol::Int { vals, widths, has_pad }) => {
                     let d = fmt_u64(vals[r], &mut buf);
                     if *has_pad && widths[r] > 0 {
                         let w = usize::from(widths[r]);
                         if !(2..=19).contains(&w) || d.len() >= w { return Err("invalid pad width".into()); }
-                        out.resize(out.len() + (w - d.len()), b'0');
+                        let pad = w - d.len();
+                        if out.len().checked_add(pad).is_none_or(|n| n > expected_raw_len) {
+                            return Err("log decoded output exceeds expected_raw_len".into());
+                        }
+                        out.resize(out.len() + pad, b'0');
                     }
-                    out.extend_from_slice(d);
+                    push_checked(&mut out, d, expected_raw_len)?;
                 }
                 (TPart::Slot(SlotKind::Ipv4), SlotCol::Ipv4(p)) => {
-                    for (oct, plane) in p.iter().enumerate() { if oct > 0 { out.push(b'.'); } out.extend_from_slice(fmt_u64(u64::from(plane[r]), &mut buf)); }
+                    for (oct, plane) in p.iter().enumerate() {
+                        if oct > 0 { push_checked(&mut out, b".", expected_raw_len)?; }
+                        push_checked(&mut out, fmt_u64(u64::from(plane[r]), &mut buf), expected_raw_len)?;
+                    }
                 }
                 _ => return Err("slot kind mismatch".into()),
             }
             ci += 1;
         }
     }
-    if has_nl { out.push(b'\n'); }
+    if has_nl { push_checked(&mut out, b"\n", expected_raw_len)?; }
     if out.len() != expected_raw_len { return Err(format!("decoded length mismatch: got {}, expected {expected_raw_len}", out.len())); }
     Ok(out)
 }

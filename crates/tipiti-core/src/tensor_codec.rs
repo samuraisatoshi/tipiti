@@ -356,6 +356,9 @@ pub fn encode_tensor_payload(dtype: TensorDtype, raw: &[u8], zstd_level: i32) ->
 
 /// Decodes a multi-plane tensor envelope and verifies exact output length.
 pub fn decode_tensor_payload(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
+    if expected_raw_len > zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("tensor expected_raw_len exceeds limit".into());
+    }
     if payload.len() < HEADER_LEN {
         return Err("truncated tensor envelope header".into());
     }
@@ -366,35 +369,47 @@ pub fn decode_tensor_payload(payload: &[u8], expected_raw_len: usize) -> Result<
     let pcount = payload[2] as usize;
     let n_units = u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
     let tail_len = u32::from_le_bytes([payload[8], payload[9], payload[10], payload[11]]) as usize;
+    let body_len = n_units.checked_mul(dtype.block_stride()).ok_or("tensor body overflow")?;
+    if body_len.checked_add(tail_len) != Some(expected_raw_len) {
+        return Err("tensor expected length mismatch".into());
+    }
     let table_end = HEADER_LEN.checked_add(pcount.checked_mul(PLANE_ENTRY_LEN).ok_or("overflow")?).ok_or("overflow")?;
     if table_end > payload.len() {
         return Err("truncated tensor plane table".into());
     }
-    let mut pos = table_end;
-    let mut planes = Vec::with_capacity(pcount);
+    let budget = expected_raw_len.saturating_mul(2).saturating_add(64 * 1024).min(zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES);
+    let (mut pos, mut total_rlen, mut meta) = (table_end, 0usize, Vec::with_capacity(pcount));
     for i in 0..pcount {
         let e = HEADER_LEN + i * PLANE_ENTRY_LEN;
         let codec = payload[e];
+        if codec != PLANE_STORE && codec != PLANE_ZSTD {
+            return Err(format!("unsupported plane codec {codec}"));
+        }
         let rlen = u32::from_le_bytes([payload[e + 1], payload[e + 2], payload[e + 3], payload[e + 4]]) as usize;
         let clen = u32::from_le_bytes([payload[e + 5], payload[e + 6], payload[e + 7], payload[e + 8]]) as usize;
+        total_rlen = total_rlen.checked_add(rlen).ok_or("tensor total_rlen overflow")?;
+        if total_rlen > budget {
+            return Err("tensor cumulative plane size exceeds budget".into());
+        }
         let end = pos.checked_add(clen).ok_or("plane offset overflow")?;
         if end > payload.len() {
             return Err("truncated tensor plane payload".into());
         }
-        let seg = &payload[pos..end];
+        meta.push((codec, rlen, pos, end));
         pos = end;
+    }
+    if pos.checked_add(tail_len) != Some(payload.len()) {
+        return Err("tensor envelope tail length mismatch".into());
+    }
+    let mut planes = Vec::with_capacity(pcount);
+    for (codec, rlen, st_off, end) in meta {
+        let seg = &payload[st_off..end];
         let dec = match codec {
-            PLANE_STORE => {
-                if seg.len() != rlen { return Err("stored plane size mismatch".into()); }
-                seg.to_vec()
-            }
-            PLANE_ZSTD => zstd_ffi::decompress(seg, rlen)?,
-            other => return Err(format!("unsupported plane codec {other}")),
+            PLANE_STORE if seg.len() == rlen => seg.to_vec(),
+            PLANE_STORE => return Err("stored plane size mismatch".into()),
+            _ => zstd_ffi::decompress(seg, rlen)?,
         };
         planes.push(dec);
-    }
-    if pos + tail_len != payload.len() {
-        return Err("tensor envelope tail length mismatch".into());
     }
     let mut out = join_planes(dtype, &planes, n_units)?;
     out.extend_from_slice(&payload[pos..]);

@@ -164,9 +164,10 @@ fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) -> Option<()> {
     Some(())
 }
 
-fn pull_mdl(buf: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
+fn pull_mdl(buf: &[u8], pos: &mut usize, expected_len: usize) -> Result<Vec<u8>, String> {
     if *pos + 9 > buf.len() { return Err("truncated struct MDL header".into()); }
     let (flag, raw_len, comp_len) = (buf[*pos], read_u32(buf, *pos + 1) as usize, read_u32(buf, *pos + 5) as usize);
+    if raw_len != expected_len { return Err("struct stream raw length mismatch".into()); }
     *pos += 9;
     let end = pos.checked_add(comp_len).ok_or("struct stream overflow")?;
     if end > buf.len() { return Err("truncated struct MDL payload".into()); }
@@ -240,6 +241,9 @@ pub fn encode_struct_block(raw: &[u8], zstd_level: i32) -> Option<Vec<u8>> {
 }
 
 pub fn decode_struct_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
+    if expected_raw_len > zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("struct expected_raw_len exceeds limit".into());
+    }
     if payload.len() < 13 || payload[0] != FORMAT_VER { return Err("invalid struct block header".into()); }
     let (hdr_len, stride) = (read_u32(payload, 1) as usize, read_u16(payload, 5) as usize);
     let (nrec, nfields) = (read_u32(payload, 7) as usize, read_u16(payload, 11) as usize);
@@ -260,10 +264,12 @@ pub fn decode_struct_block(payload: &[u8], expected_raw_len: usize) -> Result<Ve
     }
     if covered.iter().any(|&c| !c) { return Err("struct field table does not cover stride".into()); }
 
-    let (hdr, tail) = (pull_mdl(payload, &mut pos)?, pull_mdl(payload, &mut pos)?);
     let body_len = nrec.checked_mul(stride).ok_or("struct body overflow")?;
-    let total_len = hdr_len.checked_add(body_len).and_then(|n| n.checked_add(tail.len())).ok_or("struct size overflow")?;
-    if hdr.len() != hdr_len || total_len != expected_raw_len { return Err("struct decoded length mismatch".into()); }
+    let hdr_plus_body = hdr_len.checked_add(body_len).ok_or("struct size overflow")?;
+    if hdr_plus_body > expected_raw_len { return Err("struct decoded length mismatch".into()); }
+    let tail_len = expected_raw_len - hdr_plus_body;
+    let (hdr, tail) = (pull_mdl(payload, &mut pos, hdr_len)?, pull_mdl(payload, &mut pos, tail_len)?);
+    let total_len = expected_raw_len;
 
     let mut out = vec![0u8; total_len];
     out[..hdr_len].copy_from_slice(&hdr);
@@ -276,9 +282,7 @@ pub fn decode_struct_block(payload: &[u8], expected_raw_len: usize) -> Result<Ve
             TR_DELTA_U64 | TR_DELTA_U32 | TR_DELTA_U16 => {
                 let mut pls = Vec::with_capacity(sz);
                 for _ in 0..sz {
-                    let pl = pull_mdl(payload, &mut pos)?;
-                    if pl.len() != nrec { return Err("delta plane length mismatch".into()); }
-                    pls.push(pl);
+                    pls.push(pull_mdl(payload, &mut pos, nrec)?);
                 }
                 let mut prev = 0u64;
                 for r in 0..nrec {
@@ -294,15 +298,13 @@ pub fn decode_struct_block(payload: &[u8], expected_raw_len: usize) -> Result<Ve
             }
             TR_BYTE_PLANES => {
                 for bi in 0..sz {
-                    let pl = pull_mdl(payload, &mut pos)?;
-                    if pl.len() != nrec { return Err("byte plane length mismatch".into()); }
+                    let pl = pull_mdl(payload, &mut pos, nrec)?;
                     for r in 0..nrec { body[r * stride + off + bi] = pl[r]; }
                 }
             }
             TR_STORE => {
-                let col = pull_mdl(payload, &mut pos)?;
                 let want = nrec.checked_mul(sz).ok_or("store column overflow")?;
-                if col.len() != want { return Err("store column length mismatch".into()); }
+                let col = pull_mdl(payload, &mut pos, want)?;
                 for r in 0..nrec { let p = r * stride + off; body[p..p + sz].copy_from_slice(&col[r * sz..(r + 1) * sz]); }
             }
             _ => return Err("unknown struct field transform".into()),

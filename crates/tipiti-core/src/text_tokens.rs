@@ -182,24 +182,34 @@ pub(crate) fn pack_streams(streams: &[Vec<u8>], zstd_level: i32) -> Option<Vec<u
     Some(out)
 }
 
-pub(crate) fn unpack_streams(payload: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-    let (mut pos, mut streams) = (0usize, Vec::with_capacity(STREAM_COUNT));
+pub(crate) fn unpack_streams(payload: &[u8], expected_raw_len: usize) -> Result<Vec<Vec<u8>>, String> {
+    if expected_raw_len > zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("template v2 expected_raw_len exceeds limit".into());
+    }
+    let budget = expected_raw_len.saturating_mul(4).saturating_add(256 * 1024).min(zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES);
+    let (mut pos, mut total_raw, mut meta) = (0usize, 0usize, Vec::with_capacity(STREAM_COUNT));
     for _ in 0..STREAM_COUNT {
         if pos + 9 > payload.len() { return Err("truncated template v2 stream header".into()); }
         let (flag, rl, cl) = (payload[pos], read_u32(payload, pos + 1) as usize, read_u32(payload, pos + 5) as usize);
+        if flag > 1 { return Err("invalid stream flag".into()); }
+        total_raw = total_raw.checked_add(rl).ok_or("template v2 total_raw overflow")?;
+        if total_raw > budget { return Err("template v2 cumulative stream size exceeds budget".into()); }
         pos += 9;
         let end = pos.checked_add(cl).ok_or("stream overflow")?;
         if end > payload.len() { return Err("truncated template v2 stream payload".into()); }
-        let chunk = &payload[pos..end];
+        meta.push((flag, rl, pos, end));
         pos = end;
-        streams.push(match flag {
-            0 if cl == rl => chunk.to_vec(),
-            0 => return Err("raw stream length mismatch".into()),
-            1 => zstd_ffi::decompress(chunk, rl)?,
-            _ => return Err("invalid stream flag".into()),
-        });
     }
     if pos != payload.len() { return Err("trailing bytes in template v2 payload".into()); }
+    let mut streams = Vec::with_capacity(STREAM_COUNT);
+    for (flag, rl, st_off, end) in meta {
+        let chunk = &payload[st_off..end];
+        streams.push(match flag {
+            0 if chunk.len() == rl => chunk.to_vec(),
+            0 => return Err("raw stream length mismatch".into()),
+            _ => zstd_ffi::decompress(chunk, rl)?,
+        });
+    }
     Ok(streams)
 }
 
