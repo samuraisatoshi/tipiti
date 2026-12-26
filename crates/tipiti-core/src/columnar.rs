@@ -29,17 +29,27 @@ fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
     let mut v = 0u64;
     let mut shift = 0u32;
     loop {
-        if *pos >= data.len() || shift >= 64 {
+        let b = *data.get(*pos).ok_or("truncated or invalid varint in columnar stream")?;
+        *pos += 1;
+        if shift >= 64 || (shift == 63 && b > 1) {
             return Err("truncated or invalid varint in columnar stream".into());
         }
-        let b = data[*pos];
-        *pos += 1;
-        v |= ((b & 0x7F) as u64) << shift;
+        v |= u64::from(b & 0x7F) << shift;
         if (b & 0x80) == 0 {
             return Ok(v);
         }
         shift += 7;
     }
+}
+
+fn is_canonical_i64(s: &str) -> bool {
+    if s == "0" {
+        return true;
+    }
+    let digits = s.strip_prefix('-').unwrap_or(s).as_bytes();
+    matches!(digits.first(), Some(b'1'..=b'9'))
+        && digits.iter().all(u8::is_ascii_digit)
+        && s.parse::<i64>().is_ok()
 }
 
 fn parse_flat_json(line: &str) -> Option<Vec<(&str, &str, bool)>> {
@@ -89,7 +99,7 @@ fn parse_flat_json(line: &str) -> Option<Vec<(&str, &str, bool)>> {
                 i += 1;
             }
             let val = &s[vs..i];
-            if val.is_empty() || val.parse::<i64>().is_err() {
+            if val.is_empty() || !is_canonical_i64(val) {
                 return None;
             }
             fields.push((key, val, false));
@@ -189,7 +199,7 @@ pub fn encode_ndjson(raw: &[u8]) -> Option<Vec<u8>> {
                     blob.extend_from_slice(s.as_bytes());
                 }
                 for row in &rows {
-                    blob.push(dict_map[row[c]]);
+                    blob.push(*dict_map.get(row[c])?);
                 }
                 col_blobs.push((KIND_ENUM, blob));
             } else {
@@ -219,42 +229,42 @@ pub fn encode_ndjson(raw: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Decodes an ONTOLOGY_COLUMNAR payload back to exact original NDJSON bytes.
-pub fn decode_ndjson(data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() < 8 || &data[0..4] != COL_MAGIC {
+pub fn decode_ndjson(data: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
+    if expected_raw_len > crate::zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("columnar expected size exceeds limit".into());
+    }
+    if data.len() < 8 || data.get(0..4) != Some(COL_MAGIC) {
         return Err("invalid columnar magic".into());
     }
-    let has_nl = data[4] != 0;
+    let has_nl = data.get(4).copied().unwrap_or(0) != 0;
     let mut pos = 5usize;
-    let nrows = get_varint(data, &mut pos)? as usize;
-    let ncols = get_varint(data, &mut pos)? as usize;
-    let mut keys = Vec::with_capacity(ncols);
+    let nrows = usize::try_from(get_varint(data, &mut pos)?).map_err(|_| "nrows overflow")?;
+    let ncols = usize::try_from(get_varint(data, &mut pos)?).map_err(|_| "ncols overflow")?;
+    if nrows > expected_raw_len || ncols > expected_raw_len {
+        return Err("columnar dimensions exceed output size".into());
+    }
+    let mut keys = Vec::with_capacity(ncols.min(4096));
     for _ in 0..ncols {
-        let klen = get_varint(data, &mut pos)? as usize;
-        if pos + klen > data.len() {
-            return Err("truncated columnar key".into());
-        }
-        keys.push(std::str::from_utf8(&data[pos..pos + klen]).map_err(|e| e.to_string())?);
-        pos += klen;
+        let klen = usize::try_from(get_varint(data, &mut pos)?).map_err(|_| "klen overflow")?;
+        let kend = pos.checked_add(klen).ok_or("columnar key overflow")?;
+        let kbytes = data.get(pos..kend).ok_or("truncated columnar key")?;
+        keys.push(std::str::from_utf8(kbytes).map_err(|e| e.to_string())?);
+        pos = kend;
     }
 
-    let mut cols: Vec<(bool, Vec<String>)> = Vec::with_capacity(ncols);
+    let mut cols: Vec<(bool, Vec<String>)> = Vec::with_capacity(ncols.min(4096));
     for _ in 0..ncols {
-        if pos >= data.len() {
-            return Err("truncated columnar kind".into());
-        }
-        let kind = data[pos];
+        let kind = *data.get(pos).ok_or("truncated columnar kind")?;
         pos += 1;
-        let blen = get_varint(data, &mut pos)? as usize;
-        if pos + blen > data.len() {
-            return Err("truncated columnar blob".into());
-        }
-        let blob = &data[pos..pos + blen];
-        pos += blen;
+        let blen = usize::try_from(get_varint(data, &mut pos)?).map_err(|_| "blen overflow")?;
+        let bend = pos.checked_add(blen).ok_or("columnar blob overflow")?;
+        let blob = data.get(pos..bend).ok_or("truncated columnar blob")?;
+        pos = bend;
         let mut bp = 0usize;
 
         match kind {
             KIND_INT => {
-                let mut vals = Vec::with_capacity(nrows);
+                let mut vals = Vec::with_capacity(nrows.min(4096));
                 let mut prev = 0i64;
                 let mut prev_d = 0i64;
                 for r in 0..nrows {
@@ -265,81 +275,90 @@ pub fn decode_ndjson(data: &[u8]) -> Result<Vec<u8>, String> {
                     prev_d = d;
                     vals.push(v.to_string());
                 }
+                if bp != blob.len() { return Err("trailing bytes in columnar int blob".into()); }
                 cols.push((false, vals));
             }
             KIND_ENUM => {
-                let dlen = get_varint(blob, &mut bp)? as usize;
+                let dlen = usize::try_from(get_varint(blob, &mut bp)?).map_err(|_| "dlen overflow")?;
+                if dlen > 256 { return Err("columnar enum dict exceeds limit".into()); }
                 let mut dict = Vec::with_capacity(dlen);
                 for _ in 0..dlen {
-                    let sl = get_varint(blob, &mut bp)? as usize;
-                    if bp + sl > blob.len() {
-                        return Err("truncated enum string".into());
-                    }
-                    dict.push(std::str::from_utf8(&blob[bp..bp + sl]).map_err(|e| e.to_string())?);
-                    bp += sl;
+                    let sl = usize::try_from(get_varint(blob, &mut bp)?).map_err(|_| "enum len overflow")?;
+                    let send = bp.checked_add(sl).ok_or("enum string overflow")?;
+                    let sbytes = blob.get(bp..send).ok_or("truncated enum string")?;
+                    dict.push(std::str::from_utf8(sbytes).map_err(|e| e.to_string())?);
+                    bp = send;
                 }
-                if bp + nrows > blob.len() {
-                    return Err("truncated enum indices".into());
-                }
-                let mut vals = Vec::with_capacity(nrows);
-                for r in 0..nrows {
-                    let idx = blob[bp + r] as usize;
-                    let s = dict.get(idx).ok_or("enum index out of bounds")?;
+                let iend = bp.checked_add(nrows).ok_or("enum indices overflow")?;
+                let idxs = blob.get(bp..iend).ok_or("truncated enum indices")?;
+                bp = iend;
+                if bp != blob.len() { return Err("trailing bytes in columnar enum blob".into()); }
+                let mut vals = Vec::with_capacity(nrows.min(4096));
+                for &idx_b in idxs {
+                    let s = dict.get(idx_b as usize).ok_or("enum index out of bounds")?;
                     vals.push((*s).to_string());
                 }
                 cols.push((true, vals));
             }
             KIND_STR => {
-                let llen = get_varint(blob, &mut bp)? as usize;
-                if bp + llen > blob.len() {
-                    return Err("truncated string length stream".into());
-                }
-                let lens_buf = &blob[bp..bp + llen];
-                bp += llen;
+                let llen = usize::try_from(get_varint(blob, &mut bp)?).map_err(|_| "llen overflow")?;
+                let lend = bp.checked_add(llen).ok_or("string length stream overflow")?;
+                let lens_buf = blob.get(bp..lend).ok_or("truncated string length stream")?;
+                bp = lend;
                 let mut lp = 0usize;
-                let mut vals = Vec::with_capacity(nrows);
+                let mut vals = Vec::with_capacity(nrows.min(4096));
                 for _ in 0..nrows {
-                    let sl = get_varint(lens_buf, &mut lp)? as usize;
-                    if bp + sl > blob.len() {
-                        return Err("truncated string payload".into());
-                    }
-                    vals.push(std::str::from_utf8(&blob[bp..bp + sl]).map_err(|e| e.to_string())?.to_string());
-                    bp += sl;
+                    let sl = usize::try_from(get_varint(lens_buf, &mut lp)?).map_err(|_| "str len overflow")?;
+                    let send = bp.checked_add(sl).ok_or("string payload overflow")?;
+                    let sbytes = blob.get(bp..send).ok_or("truncated string payload")?;
+                    vals.push(std::str::from_utf8(sbytes).map_err(|e| e.to_string())?.to_string());
+                    bp = send;
+                }
+                if lp != lens_buf.len() || bp != blob.len() {
+                    return Err("trailing bytes in columnar str blob".into());
                 }
                 cols.push((true, vals));
             }
             _ => return Err(format!("unknown columnar kind {kind}")),
         }
     }
+    if pos != data.len() {
+        return Err("trailing bytes in columnar payload".into());
+    }
 
-    let mut out = String::with_capacity(nrows * ncols * 12);
+    let mut out = Vec::with_capacity(expected_raw_len.min(65_536));
+    let push = |buf: &mut Vec<u8>, bytes: &[u8]| -> Result<(), String> {
+        if buf.len().checked_add(bytes.len()).is_none_or(|n| n > expected_raw_len) {
+            return Err("columnar decoded output exceeds expected size".into());
+        }
+        buf.extend_from_slice(bytes);
+        Ok(())
+    };
     for r in 0..nrows {
-        if r > 0 {
-            out.push('\n');
-        }
-        out.push('{');
+        if r > 0 { push(&mut out, b"\n")?; }
+        push(&mut out, b"{")?;
         for (c, key) in keys.iter().enumerate() {
-            if c > 0 {
-                out.push(',');
-            }
-            out.push('"');
-            out.push_str(key);
-            out.push_str("\":");
-            let (is_s, ref vals) = cols[c];
+            if c > 0 { push(&mut out, b",")?; }
+            push(&mut out, b"\"")?;
+            push(&mut out, key.as_bytes())?;
+            push(&mut out, b"\":")?;
+            let (is_s, ref vals) = *cols.get(c).ok_or("missing column")?;
+            let val = vals.get(r).ok_or("missing cell")?;
             if is_s {
-                out.push('"');
-                out.push_str(&vals[r]);
-                out.push('"');
+                push(&mut out, b"\"")?;
+                push(&mut out, val.as_bytes())?;
+                push(&mut out, b"\"")?;
             } else {
-                out.push_str(&vals[r]);
+                push(&mut out, val.as_bytes())?;
             }
         }
-        out.push('}');
+        push(&mut out, b"}")?;
     }
-    if has_nl {
-        out.push('\n');
+    if has_nl { push(&mut out, b"\n")?; }
+    if out.len() != expected_raw_len {
+        return Err(format!("columnar length mismatch: {} != {expected_raw_len}", out.len()));
     }
-    Ok(out.into_bytes())
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -360,7 +379,7 @@ mod tests {
         }
         let raw = s.as_bytes();
         let col = encode_ndjson(raw).expect("should encode flat ndjson");
-        let dec = decode_ndjson(&col).expect("should decode");
+        let dec = decode_ndjson(&col, raw.len()).expect("should decode");
         assert_eq!(dec, raw);
         let z_raw = crate::zstd_ffi::compress(raw, 3).unwrap();
         let z_col = crate::zstd_ffi::compress(&col, 3).unwrap();

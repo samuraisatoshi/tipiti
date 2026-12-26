@@ -23,6 +23,7 @@ use tipiti_core::{
     is_ustar_archive, validate_entry_path,
 };
 const VERSION: &str = "tipiti 1.6.0 (rust, tipiti-v1 v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
+const NDJSON_BLOCK_SIZE: usize = 4 * 1024 * 1024;
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
@@ -52,25 +53,30 @@ fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> 
     Ok(())
 }
 
-/// Splits a page buffer into <= DEFAULT_BLOCK_SIZE chunks (line-aligned for NDJSON).
-fn split_blocks(buf: &[u8], kind: ContentKind, is_eof: bool) -> (Vec<Vec<u8>>, usize) {
+/// Splits a page buffer into line-aligned chunks (4 MiB for NDJSON, clamped to page_size).
+fn split_blocks(buf: &[u8], kind: ContentKind, page_size: usize, is_eof: bool) -> (Vec<Vec<u8>>, usize) {
+    let target = if kind == ContentKind::StructuredNdjson {
+        NDJSON_BLOCK_SIZE.min(page_size.max(DEFAULT_BLOCK_SIZE))
+    } else {
+        DEFAULT_BLOCK_SIZE
+    };
     let mut blocks = Vec::new();
     let mut pos = 0usize;
     while pos < buf.len() {
         let rem = buf.len() - pos;
-        if rem < DEFAULT_BLOCK_SIZE && !is_eof {
+        if rem < target && !is_eof {
             break;
         }
-        let take = if rem <= DEFAULT_BLOCK_SIZE && is_eof {
+        let take = if rem <= target && is_eof {
             rem
         } else if matches!(kind, ContentKind::StructuredNdjson | ContentKind::CloudLog | ContentKind::TextOrCode) {
-            let window = &buf[pos..pos + rem.min(DEFAULT_BLOCK_SIZE)];
+            let window = &buf[pos..pos + rem.min(target)];
             match window.iter().rposition(|&b| b == b'\n') {
                 Some(nl) => nl + 1,
-                None => rem.min(DEFAULT_BLOCK_SIZE),
+                None => rem.min(target),
             }
         } else {
-            rem.min(DEFAULT_BLOCK_SIZE)
+            rem.min(target)
         };
         blocks.push(buf[pos..pos + take].to_vec());
         pos += take;
@@ -294,7 +300,7 @@ fn run_create_streaming(
                     )?;
                     break;
                 }
-                let (blocks, consumed) = split_blocks(&page, k, is_eof);
+                let (blocks, consumed) = split_blocks(&page, k, opts.cfg.page_size, is_eof);
                 if !blocks.is_empty() {
                     flush_page_blocks(
                         &mut writer, dedup, k, blocks, cores, use_gpu,

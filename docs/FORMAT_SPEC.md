@@ -36,7 +36,7 @@ Tipiti v1 is an indexed, random-access compression container designed for both l
 | ---: | ---: | :--- | :--- | :--- |
 | `0` | `6` | `[u8; 6]` | `magic` | ASCII `TPTI\x00\x01` (`54 50 54 49 00 01`); legacy read-compat: `TARL\x00\x01` |
 | `6` | `2` | `u16` | `flags` | Reserved feature bitmask (currently `0`) |
-| `8` | `1` | `u8` | `block_size_log2` | Nominal default block size is `2^N` bytes (written as `20` = `1 MiB` = `DEFAULT_BLOCK_SIZE`); domain-segmented blocks (e.g., video GOPs, image strips) record their exact `raw_len` individually |
+| `8` | `1` | `u8` | `block_size_log2` | Nominal default block size is `2^N` bytes (written as `20` = `1 MiB` = `DEFAULT_BLOCK_SIZE`); domain-segmented blocks (e.g., video GOPs, image strips, and `4 MiB` line-aligned `StructuredNdjson` blocks clamped to `page_size`) record their exact `raw_len` individually |
 | `9` | `1` | `u8` | `algo_id` | Default archive backend (`1` = `ALGO_ZSTD`) |
 | `10` | `2` | `[u8; 2]` | `reserved0` | Must be zero |
 | `12` | `8` | `u64` | `created_unix_ns` | Archive creation timestamp in Unix nanoseconds |
@@ -89,8 +89,9 @@ All other `algo_id` values (`4..=255`) are reserved; readers must return an erro
 | `14` | `TRANSFORM_VIDEO_MEDIA` | `2`, `3` | Magic `VID2`, 26-byte header + 9-byte MDL chunks (`[flag, raw_len:u32, comp_len:u32]`) — Unified AVI/Y4M/MOV/MKV GOP codec (`v1.6` SIMD/slice-parallel V6 lossless, legacy H5 decode, opt-in HEVC-T8 DCT lossy) |
 | `15` | `TRANSFORM_IMAGE_MEDIA` | `2`, `3` | Magic `IMG2`, `ENVELOPE_VER = 1`, 28-byte header, flags `LOSSY=1`/`ALPHA=2`/`F32_LL=4`/`TOP_DOWN=8` — Unified PNM/BMP/TGA/TIFF/DNG/DPX/OpenEXR/RAW strip codec (alpha and `float32` remain bit-exact) |
 | `16` | `TRANSFORM_AUDIO_MEDIA` | `2`, `3` | Magic `AUD2`, `ENVELOPE_VER = 1`, 20-byte header, flags `LOSSY=1`/`F32_LL=2` — Unified WAV/RF64/AIFF/AIFC/CAF 1–8 ch audio codec (lossless LPC/float or opt-in MDCT-1024 lossy) |
+| `17` | `TRANSFORM_NDJSON_V2` | `2` | Magic `TJ2\x01`, 10-byte header + 9-byte per-stream MDL table (`10` or `11` streams) — Zero-DOM byte-exact nested NDJSON codec with inline keys, dynamic row templates, deduplicated binary hex (`16`/`20`/`32` B), and optional schema-agnostic line clustering (`perm`) |
 
-IDs `1`, `2`, `5`, `6`, and `17..=255` are unassigned/reserved. Conformant readers must return an error on any unrecognized `transform_id` or `algo_id`.
+IDs `1`, `2`, `5`, `6`, and `18..=255` are unassigned/reserved. Conformant readers must return an error on any unrecognized `transform_id` or `algo_id`.
 
 ### 3.3 Zero-Byte Block Deduplication
 

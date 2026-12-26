@@ -10,12 +10,13 @@ use crate::image_media;
 use crate::image_pix::ImageMeta;
 use crate::format::{
     ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA,
-    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NONE,
-    TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
-    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI,
-    TRANSFORM_VIDEO_MEDIA,
+    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL,
+    TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO,
+    TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
 };
 use crate::log_template;
+use crate::ndjson_codec;
 use crate::pcm_codec;
 use crate::raw16_codec::{self, Raw16Mode};
 use crate::router::{self, ContentKind};
@@ -92,16 +93,27 @@ pub fn encode_block_framed(kind: ContentKind, raw: &[u8], zstd_level: i32) -> Re
 
     if kind == ContentKind::StructuredNdjson
         && let Some(col) = columnar::encode_ndjson(raw)
+        && let Ok(col_len) = u32::try_from(col.len())
         && let Ok(zcol) = zstd_ffi::compress(&col, zstd_level)
         && zcol.len() + 4 < best_len
     {
         let mut framed = Vec::with_capacity(4 + zcol.len());
-        framed.extend_from_slice(&(col.len() as u32).to_le_bytes());
+        framed.extend_from_slice(&col_len.to_le_bytes());
         framed.extend_from_slice(&zcol);
         best_len = framed.len();
         best_payload = Some(framed);
         best_t = TRANSFORM_ONTOLOGY_COLUMNAR;
         best_a = ALGO_ZSTD;
+    }
+
+    if kind == ContentKind::StructuredNdjson
+        && let Some(jsn) = ndjson_codec::encode_ndjson_v2(raw, zstd_level)
+        && jsn.len() < best_len
+    {
+        best_len = jsn.len();
+        best_payload = Some(jsn);
+        best_t = TRANSFORM_NDJSON_V2;
+        best_a = ALGO_MULTIPLANE;
     }
 
     if let Ok(zraw) = zstd_ffi::compress(raw, zstd_level)
@@ -424,20 +436,26 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         ALGO_LOSSY | ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_AUDIO_MEDIA => {
             audio_media::decode_audio_media_block(payload, rec.raw_len as usize)
         }
+        ALGO_MULTIPLANE if rec.transform_id == TRANSFORM_NDJSON_V2 => {
+            ndjson_codec::decode_ndjson_v2(payload, rec.raw_len as usize)
+        }
         ALGO_ZSTD if rec.transform_id == TRANSFORM_NONE => {
             zstd_ffi::decompress(payload, rec.raw_len as usize)
         }
-        ALGO_ZSTD => {
+        ALGO_ZSTD if rec.transform_id == TRANSFORM_ONTOLOGY_COLUMNAR => {
             if payload.len() < 4 {
                 return Err("truncated transformed payload".into());
             }
+            let expected = rec.raw_len as usize;
             let stage_len = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
-            let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
-            match rec.transform_id {
-                TRANSFORM_ONTOLOGY_COLUMNAR => columnar::decode_ndjson(&stage),
-                other => Err(format!("unsupported transform_id {other}")),
+            let max_stage = expected.saturating_mul(2).saturating_add(64 * 1024).min(zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES);
+            if stage_len > max_stage {
+                return Err("columnar stage_len exceeds budget".into());
             }
+            let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
+            columnar::decode_ndjson(&stage, expected)
         }
+        ALGO_ZSTD => Err(format!("unsupported zstd transform_id {}", rec.transform_id)),
         other => Err(format!("unsupported block algo_id {other}")),
     }
 }

@@ -59,6 +59,34 @@ pub fn is_ustar_archive(head: &[u8]) -> bool {
     head.len() >= 263 && (&head[257..263] == b"ustar\0" || &head[257..263] == b"ustar ")
 }
 
+/// Content-based NDJSON detector handling BOM, whitespace, CRLF, and oversized lines.
+pub fn looks_like_ndjson(data: &[u8]) -> bool {
+    let mut s = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+    while let Some(&b) = s.first() {
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') { s = &s[1..]; } else { break; }
+    }
+    if !s.starts_with(b"{") { return false; }
+    let window = s.get(..s.len().min(65_536)).unwrap_or(s);
+    let mut valid_lines = 0usize;
+    let mut saw_any = false;
+    for raw_ln in window.split(|&b| b == b'\n') {
+        let ln = raw_ln.trim_ascii();
+        if ln.is_empty() { continue; }
+        // Ignore a truncated trailing line inside the probe window.
+        if !ln.ends_with(b"}") && saw_any && raw_ln.as_ptr() as usize + raw_ln.len() == window.as_ptr() as usize + window.len() {
+            break;
+        }
+        if !ln.starts_with(b"{") || !ln.ends_with(b"}") { return false; }
+        let inner = ln.get(1..ln.len() - 1).unwrap_or(b"").trim_ascii();
+        if !inner.is_empty() && !inner.starts_with(b"\"") { return false; }
+        if !inner.is_empty() && !inner.contains(&b':') { return false; }
+        saw_any = true;
+        valid_lines += 1;
+        if valid_lines >= 12 { break; }
+    }
+    valid_lines >= 2
+}
+
 pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     if crate::avi_codec::parse_avi_header_prefix(data).is_some() {
         return ContentKind::RawVideoAvi;
@@ -87,7 +115,11 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     if data.starts_with(b"P6") {
         return ContentKind::RawImage;
     }
-    if (name.ends_with(".ndjson") || name.ends_with(".jsonl")) && data.starts_with(b"{") {
+    let lower = name.to_ascii_lowercase();
+    let trimmed = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data).trim_ascii_start();
+    if looks_like_ndjson(data)
+        || ((lower.ends_with(".ndjson") || lower.ends_with(".jsonl")) && trimmed.starts_with(b"{"))
+    {
         return ContentKind::StructuredNdjson;
     }
     if !sample.is_empty() && sample.iter().all(|&b| b == b'\n' || b == b'\r' || b == b'\t' || b >= 0x20) {

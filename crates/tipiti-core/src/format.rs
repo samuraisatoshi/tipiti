@@ -100,6 +100,7 @@ pub const TRANSFORM_BIN_HOMOLOGY: u8 = 13;
 pub const TRANSFORM_VIDEO_MEDIA: u8 = 14;
 pub const TRANSFORM_IMAGE_MEDIA: u8 = 15;
 pub const TRANSFORM_AUDIO_MEDIA: u8 = 16;
+pub const TRANSFORM_NDJSON_V2: u8 = 17;
 
 pub fn is_lossy_algo(algo_id: u8) -> bool {
     algo_id == ALGO_LOSSY
