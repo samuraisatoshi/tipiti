@@ -2,6 +2,8 @@
 
 Machine-oriented, authoritative specification for generating and validating `tipiti.yaml` configuration files against Tipiti's pure-`std` YAML subset parser (`crates/tipiti-cli/src/config_yaml.rs`) and policy resolver (`crates/tipiti-cli/src/profile.rs`).
 
+> **Embedded offline access:** This document is also compiled directly into the `tipiti` binary with runtime SHA-256 verification and hidden control-character filtering. Read it from any standalone install via `tipiti help yaml` (or `tipiti --help yaml`), inspect hashes via `tipiti help --manifest`, and pin the root manifest with `--expect-manifest <64-HEX>` or `TIPITI_HELP_MANIFEST_SHA256`.
+
 ---
 
 ## 1. Agent Contract & Mandatory Loop

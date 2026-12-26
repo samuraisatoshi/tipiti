@@ -171,6 +171,15 @@ For recurring pipelines with per-type rules (`logs`, `ndjson`, `tensors`, `video
 
 Full strict YAML schema & LLM agent authoring manual: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
 
+Standalone binaries also embed all agent documentation (`agent`, `yaml`, `profiles`, `crypto`, `mount`, `format`) with **build-time SHA-256 hashing and constant-time runtime verification** (plus hidden control/BiDi/zero-width filtering) to defend against binary/in-memory tampering and prompt injection:
+
+```sh
+./target/release/tipiti help                    # topic index + root manifest_sha256
+./target/release/tipiti help yaml               # (or: ./target/release/tipiti --help yaml)
+./target/release/tipiti help --manifest         # full per-topic SHA-256 table
+./target/release/tipiti help yaml --expect-manifest <64-HEX>   # pin against binary swap
+```
+
 ## Build, Test, and Usage
 
 Requires **Rust `1.88+`** (`edition = "2024"`; install via [`rustup`](https://rustup.rs) — distro packages such as Debian 13 `rustc 1.85.1` are below MSRV) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).

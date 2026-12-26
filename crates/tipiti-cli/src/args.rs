@@ -24,7 +24,10 @@ pub fn usage() -> &'static str {
        mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
        config <init|check|hash> ...         Generate, validate, or hash tipiti.yaml\n\
        keygen [-o key] [--pub-from key]       Generate or export PQC hybrid identity\n\
+       help [topic|--manifest|--all]          Show SHA-256-verified embedded agent docs\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
+     \n\
+     Embedded help topics: agent, yaml, profiles, crypto, mount, format\n\
      \n\
      Resource, Profile, Lossy & Safety Flags:\n\
        --profile NAME         Profile (fast|balanced|max-stream|archival) or YAML objective\n\

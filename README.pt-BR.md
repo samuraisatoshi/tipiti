@@ -171,6 +171,15 @@ Para pipelines recorrentes com regras por tipo (`logs`, `ndjson`, `tensors`, `vi
 
 Especificação estrita do esquema YAML e manual para LLM agents: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
 
+Os binários standalone também trazem toda a documentação para agentes embutida (`agent`, `yaml`, `profiles`, `crypto`, `mount`, `format`) com **hash SHA-256 gerado no build e verificação em tempo constante no runtime** (além de bloqueio de caracteres invisíveis/BiDi/escape) para evitar adulteração em memória/binário e *prompt injection*:
+
+```sh
+./target/release/tipiti help                    # índice de tópicos + manifest_sha256
+./target/release/tipiti help yaml               # (ou: ./target/release/tipiti --help yaml)
+./target/release/tipiti help --manifest         # tabela SHA-256 completa por tópico
+./target/release/tipiti help yaml --expect-manifest <64-HEX>   # fixa o manifesto externo
+```
+
 ## Compilação e Uso
 
 Requer **Rust `1.88+`** (`edition = "2024"`; instale via [`rustup`](https://rustup.rs) — pacotes de distro como `rustc 1.85.1` do Debian 13 ficam abaixo da MSRV) e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Ubuntu/Debian).

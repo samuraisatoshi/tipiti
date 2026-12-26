@@ -6,6 +6,7 @@ mod config_hash;
 mod config_yaml;
 mod crypto_cli;
 mod extract_par;
+mod help_docs;
 mod media_stream;
 mod mount_cmd;
 mod profile;
@@ -497,7 +498,10 @@ fn main() -> ExitCode {
     }
     let res = match raw[0].as_str() {
         "-V" | "--version" => { println!("{VERSION}"); Ok(()) }
-        "-h" | "--help" => { print!("{}", usage()); Ok(()) }
+        "-h" | "--help" => {
+            if raw.len() == 1 { print!("{}", usage()); Ok(()) } else { help_docs::cmd_help(&raw[1..]) }
+        }
+        "help" => help_docs::cmd_help(&raw[1..]),
         "create" => cmd_create(&raw[1..]), "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
         "list" => cmd_list(&raw[1..]), "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]), "mount" => mount_cmd::cmd_mount(&raw[1..]),
