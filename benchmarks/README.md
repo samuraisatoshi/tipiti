@@ -8,6 +8,8 @@ Zero Python dependencies — pure Bash + standard Unix utilities.
 
 ## 1. Prerequisites
 
+**Rust toolchain:** Rust `>= 1.88` (`edition = "2024"`, via [rustup](https://rustup.rs)). Distro-packaged compilers such as Debian 13's `rustc 1.85.1` are below MSRV and cannot compile `tipiti`.
+
 ### Debian 13 (`x86_64` VM) / Raspberry Pi OS (`ARM64`)
 ```sh
 sudo apt-get update && sudo apt-get install -y \

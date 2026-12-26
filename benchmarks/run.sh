@@ -8,6 +8,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 PROFILE="auto"
+MIN_RUST_VERSION="1.88"
+BENCH_USER_AGENT="${TIPITI_BENCH_UA:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36}"
 THREADS_LIST=""
 CORPORA_LIST=""
 TOOLS_LIST="tipiti,lz4,zstd3,zstd19,gzip6,brotli6,xz6"
@@ -100,9 +102,23 @@ elif [[ "$RAM_MB" -lt 10240 ]]; then
   TIPITI_PAGE_ARGS=(--page-size 64M)
 fi
 
+check_msrv() {
+  if ! command -v rustc >/dev/null 2>&1; then
+    echo "[bench] ERROR: rustc not found. Tipiti requires Rust >= $MIN_RUST_VERSION (edition 2024); install via https://rustup.rs" >&2
+    exit 1
+  fi
+  local ver
+  ver="$(rustc --version | awk '{print $2}' | awk -F. '{print $1 "." $2}')"
+  if ! awk -v v="$ver" -v m="$MIN_RUST_VERSION" 'BEGIN { split(v, a, "."); split(m, b, "."); exit !((a[1] > b[1]) || (a[1] == b[1] && a[2] >= b[2])) }'; then
+    echo "[bench] ERROR: rustc $ver is below Tipiti MSRV $MIN_RUST_VERSION (edition 2024). Distro packages (e.g. Debian 13 rustc 1.85.1) are too old; install stable Rust via https://rustup.rs" >&2
+    exit 1
+  fi
+}
+
 if [[ -z "$TIPITI_BIN" ]]; then
   TIPITI_BIN="$REPO_ROOT/target/release/tipiti"
   if [[ ! -x "$TIPITI_BIN" ]]; then
+    check_msrv
     echo "[bench] Building tipiti release binary..." >&2
     (cd "$REPO_ROOT" && cargo build --release --locked)
   fi
@@ -127,6 +143,14 @@ if command -v sha256sum >/dev/null 2>&1; then
   sha256_file() { sha256sum "$1" | awk '{print $1}'; }
 else
   sha256_file() { shasum -a 256 "$1" | awk '{print $1}'; }
+fi
+
+if command -v md5sum >/dev/null 2>&1; then
+  md5_file() { md5sum "$1" | awk '{print $1}'; }
+elif command -v md5 >/dev/null 2>&1; then
+  md5_file() { md5 -q "$1"; }
+else
+  md5_file() { echo ""; }
 fi
 
 file_size() {
@@ -198,9 +222,23 @@ json_escape() {
 }
 
 fetch_url() {
-  local url="$1" dest="$2"
+  local url="$1" dest="$2" expected_md5="${3:-}" fallback_url="${4:-}"
   if [[ -s "$dest" ]]; then
-    return 0
+    if [[ -n "$expected_md5" ]]; then
+      local cur_md5
+      cur_md5="$(md5_file "$dest")"
+      if [[ -z "$cur_md5" || "$cur_md5" == "$expected_md5" ]]; then
+        return 0
+      fi
+      if [[ "$NO_DOWNLOAD" -eq 1 ]]; then
+        echo "[bench] Cached file MD5 mismatch ($cur_md5 != $expected_md5) and --no-download set: $dest" >&2
+        return 1
+      fi
+      echo "[bench] Cached $(basename "$dest") MD5 mismatch ($cur_md5 != $expected_md5); re-downloading..." >&2
+      rm -f "$dest"
+    else
+      return 0
+    fi
   fi
   if [[ "$NO_DOWNLOAD" -eq 1 ]]; then
     echo "[bench] Missing cached file and --no-download set: $dest" >&2
@@ -208,8 +246,27 @@ fetch_url() {
   fi
   echo "[bench] Downloading $(basename "$dest")..." >&2
   local tmp="${dest}.part"
-  curl -fL --retry 3 --retry-delay 2 -o "$tmp" "$url"
-  mv "$tmp" "$dest"
+  local candidate
+  for candidate in "$url" "$fallback_url"; do
+    [[ -z "$candidate" ]] && continue
+    rm -f "$tmp"
+    if curl -fL --retry 3 --retry-delay 2 -A "$BENCH_USER_AGENT" -H "Accept: */*" -o "$tmp" "$candidate"; then
+      if [[ -n "$expected_md5" ]]; then
+        local got_md5
+        got_md5="$(md5_file "$tmp")"
+        if [[ -n "$got_md5" && "$got_md5" != "$expected_md5" ]]; then
+          echo "[bench] MD5 mismatch for $candidate ($got_md5 != $expected_md5)" >&2
+          rm -f "$tmp"
+          continue
+        fi
+      fi
+      mv "$tmp" "$dest"
+      return 0
+    fi
+  done
+  rm -f "$tmp"
+  echo "[bench] ERROR: failed to download $(basename "$dest") from all candidate URLs." >&2
+  return 1
 }
 
 prepare_smoke_corpora() {
@@ -253,7 +310,11 @@ prepare_public_corpus() {
       local tarf="$CACHE_DIR/SSH.tar.gz"
       local out="$CACHE_DIR/loghub_openssh.log"
       if [[ ! -s "$out" ]]; then
-        fetch_url "https://zenodo.org/records/8196385/files/SSH.tar.gz?download=1" "$tarf"
+        fetch_url \
+          "https://zenodo.org/records/8196385/files/SSH.tar.gz?download=1" \
+          "$tarf" \
+          "a44e40b4348697dabf2bba56885e0a38" \
+          "https://zenodo.org/api/records/8196385/files/SSH.tar.gz/content"
         mkdir -p "$CACHE_DIR/ssh_tmp"
         tar -xzf "$tarf" -C "$CACHE_DIR/ssh_tmp"
         local found

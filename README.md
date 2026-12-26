@@ -146,7 +146,7 @@ In `v1.6.0`, explicit `std::arch` SIMD is implemented **only** for lossless vide
 
 ## Build, Test, and Usage
 
-Requires Rust stable (`edition = "2024"`) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).
+Requires **Rust `1.88+`** (`edition = "2024"`; install via [`rustup`](https://rustup.rs) — distro packages such as Debian 13 `rustc 1.85.1` are below MSRV) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).
 
 ```sh
 cargo build --release     # builds target/release/tipiti

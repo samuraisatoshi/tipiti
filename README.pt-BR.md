@@ -146,6 +146,8 @@ Na `v1.6.0`, SIMD explícito via `std::arch` está implementado **apenas** na es
 
 ## Compilação e Uso
 
+Requer **Rust `1.88+`** (`edition = "2024"`; instale via [`rustup`](https://rustup.rs) — pacotes de distro como `rustc 1.85.1` do Debian 13 ficam abaixo da MSRV) e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Ubuntu/Debian).
+
 ```sh
 cargo build --release
 cargo test --workspace
