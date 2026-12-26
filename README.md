@@ -119,6 +119,31 @@ Percentages show **Space Saved** (higher is better). Reproducible suite script: 
 | `glm-ocr` (GGUF `BF16`+`F16`+`F32`, `auto/tns`) | `2.07 GiB` | `zstd -3`: `1.60 GiB` (`22.51%`) | **`1.56 GiB` (`24.70%`)** | **`-46.4 MiB` smaller** |
 | `embeddinggemma-300M-Q8_0.gguf` (GGUF `Q8_0`, `auto/tns`) | `318.1 MiB` | `zstd -3`: `298.7 MiB` (`6.09%`) | **`294.2 MiB` (`7.51%`)** | **`-4.5 MiB` smaller** (+ live `mount` verified) |
 
+## Performance Trade-Offs & Speed Roadmap
+
+### Current SIMD Status & Throughput Trade-Offs
+
+In `v1.6.0`, explicit `std::arch` SIMD is implemented **only** for lossless video motion estimation and half-pel interpolation in [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON and baseline `x86_64` SSE2; no runtime `AVX2`/`AVX-512` dispatch yet). All other domain pre-transforms (logs/NDJSON, AI tensors, 16-bit RAW, PCM audio, binary homology, structs, and DCT/MDCT) run in **scalar Rust** ahead of `libzstd` (which uses its own C/assembly routines in the final pass; Apple Silicon optionally uses Metal 4 for dedup fingerprinting).
+
+| Domain | Pre-Transform Engine (`v1.6.0`) | Enc / Dec Throughput | Where Space Savings Pay Off |
+| --- | --- | --- | --- |
+| **Cold Logs (`auto/log`, `auto/tpl`)** | Scalar Rust + `libzstd` | `49.2 / 170.9 MB/s` *(RPi 4 4T, `loghub_openssh`)* | High ROI for cold archival (`123×` faster enc than `zstd -19`, beats `xz -6`) |
+| **AI Checkpoints (`auto/tns`)** | Scalar Rust + `libzstd` | `28.9–80.2 / 92.0–133.9 MB/s` *(RPi 4 4T, `BF16`/`MXFP4`)* | High ROI (`50×` faster enc than `xz -6` on `BF16`; faster than `zstd -3` on `MXFP4`) |
+| **Lossless Video (`auto/vid`)** | `std::arch` NEON/SSE2 (`video_simd.rs`) + slice-parallel | `186–244 / 288–515 MB/s` *(M5 10c, Xiph.org)* | Beats `FFV1 L3` in size and decode speed (`243.1 MB/s` cold NFSv3) |
+| **16-bit RAW (`auto/r16`)** | Scalar Rust + `libzstd` | `~56–63 / 216–696 MB/s` *(M5 10c, `rgb16bit`)* | Strong space savings (`29.75%` vs `11.94%` `zstd -3`); encode CPU-bound by scalar lifting/MED |
+| **Binaries (`auto/bin`)** | Scalar Rust + `libzstd` | `11.7 / 192.2 MB/s` *(M5 10c, local 24-bin suite)* | Best for cold release/artifact archival (`-10.1%` vs `zstd -3`), not hot build caches |
+| **Generic / Nested JSON (`silesia`, `gharchive_ndjson`)** | Scalar MDL probe + `libzstd` | `18.2–56.8 / 165.8–216.7 MB/s` *(RPi 4 4T)* | Zero-Regret MDL adds encode overhead on generic bytes; deeply nested JSON falls back to 1 MiB blocks |
+
+### SIMD Optimization Roadmap (`x86_64` AVX2/AVX-512 & `ARM64` NEON)
+
+- **Tensors & Structs (`tensor_codec.rs`, `struct_codec.rs`):** Vectorize byte-plane shuffle/unshuffle and `BF16`/`FP16`/`MXFP4` splitting with `ARM64` NEON (`vld2q`/`vld4q`) and runtime-dispatched `x86_64` `AVX2` (`_mm256_shuffle_epi8`) / `AVX-512`.
+- **Logs & Nested NDJSON (`log_template.rs`, `columnar.rs`):** SIMD delimiter/token scanning (`NEON`/`AVX2`) plus nested-key columnar flattening to close the `gharchive_ndjson` gap vs streaming `zstd -3`.
+- **Media, Binaries & Video AVX2 (`raw16_codec.rs`, `pcm_codec.rs`, `bin_homology.rs`, `video_simd.rs`):** Upgrade `video_simd.rs` beyond baseline SSE2 with runtime `AVX2`/`AVX-512` dispatch; vectorize 16-bit `YCoCg-R`/MED lifting, PCM ZigZag byte-planes, and homology window scanning.
+
+### Publishing `tipiti-core` as a Rust Library Crate
+
+[`crates/tipiti-core`](crates/tipiti-core/Cargo.toml) is already OS/GPU-agnostic, carries zero external crates.io dependencies (`std` + system `libzstd`), enforces `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]`, and exposes `ArchiveReader`, `ArchiveWriter`, `ReaderLimits`, `router::classify`, `vfs`, and domain codecs. The planned next step is to stabilize and document the public Rust API under SemVer (and evaluate an optional `vendored-zstd` build mode) so Rust storage, observability, and AI pipelines can embed `TPTI v1` containers and read-only VFS directly without spawning the CLI, under the terms of [LICENSE](LICENSE).
+
 ## Build, Test, and Usage
 
 Requires Rust stable (`edition = "2024"`) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).

@@ -119,6 +119,31 @@ Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, 
 | `glm-ocr` (GGUF `BF16`+`F16`+`F32`, `auto/tns`) | `2,07 GiB` | `zstd -3`: `1,60 GiB` (`22,51%`) | **`1,56 GiB` (`24,70%`)** | **`-46,4 MiB` menor** |
 | `embeddinggemma-300M-Q8_0.gguf` (GGUF `Q8_0`, `auto/tns`) | `318,1 MiB` | `zstd -3`: `298,7 MiB` (`6,09%`) | **`294,2 MiB` (`7,51%`)** | **`-4,5 MiB` menor** (+ `mount` ao vivo OK) |
 
+## Trade-Offs de Velocidade e Roadmap
+
+### Status Atual de SIMD e Trade-Offs de Throughput
+
+Na `v1.6.0`, SIMD explícito via `std::arch` está implementado **apenas** na estimação de movimento e interpolação half-pel de vídeo lossless em [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON e baseline `x86_64` SSE2; ainda sem dispatch em runtime para `AVX2`/`AVX-512`). Todas as demais pré-transformações por domínio (logs/NDJSON, tensores de IA, RAW 16-bit, áudio PCM, homologia binária, structs e DCT/MDCT) rodam em **Rust escalar** antes do `libzstd` (que usa suas próprias rotinas em C/assembly na etapa final; no Apple Silicon há ainda Metal 4 opcional para fingerprinting de deduplicação).
+
+| Domínio | Motor de Pré-Transformação (`v1.6.0`) | Throughput Enc / Dec | Onde a Economia Compensa |
+| --- | --- | --- | --- |
+| **Logs Frios (`auto/log`, `auto/tpl`)** | Rust escalar + `libzstd` | `49,2 / 170,9 MB/s` *(RPi 4 4T, `loghub_openssh`)* | Alto ROI para arquivamento frio (`123×` mais rápido no enc que `zstd -19`, vence `xz -6`) |
+| **Checkpoints de IA (`auto/tns`)** | Rust escalar + `libzstd` | `28,9–80,2 / 92,0–133,9 MB/s` *(RPi 4 4T, `BF16`/`MXFP4`)* | Alto ROI (`50×` mais rápido no enc que `xz -6` em `BF16`; mais rápido que `zstd -3` em `MXFP4`) |
+| **Vídeo Lossless (`auto/vid`)** | `std::arch` NEON/SSE2 (`video_simd.rs`) + slices paralelos | `186–244 / 288–515 MB/s` *(M5 10c, Xiph.org)* | Vence `FFV1 L3` em tamanho e velocidade de decode (`243,1 MB/s` NFSv3 frio) |
+| **RAW 16-bit (`auto/r16`)** | Rust escalar + `libzstd` | `~56–63 / 216–696 MB/s` *(M5 10c, `rgb16bit`)* | Forte economia (`29,75%` vs `11,94%` `zstd -3`); encode limitado por lifting/MED escalar |
+| **Binários (`auto/bin`)** | Rust escalar + `libzstd` | `11,7 / 192,2 MB/s` *(M5 10c, suíte local 24 binários)* | Indicado para arquivo frio de releases/artefatos (`-10,1%` vs `zstd -3`), não caches quentes de build |
+| **Genérico / JSON Aninhado (`silesia`, `gharchive_ndjson`)** | Sonda MDL escalar + `libzstd` | `18,2–56,8 / 165,8–216,7 MB/s` *(RPi 4 4T)* | MDL Zero-Regret adiciona overhead no encode genérico; JSON muito aninhado cai em blocos de 1 MiB |
+
+### Roadmap de Otimização SIMD (`x86_64` AVX2/AVX-512 & `ARM64` NEON)
+
+- **Tensores & Structs (`tensor_codec.rs`, `struct_codec.rs`):** vetorizar shuffle/unshuffle de planos de bytes e divisão `BF16`/`FP16`/`MXFP4` com `ARM64` NEON (`vld2q`/`vld4q`) e dispatch em runtime para `x86_64` `AVX2` (`_mm256_shuffle_epi8`) / `AVX-512`.
+- **Logs & NDJSON Aninhado (`log_template.rs`, `columnar.rs`):** varredura SIMD de delimitadores/tokens (`NEON`/`AVX2`) e achatamento colunar de chaves aninhadas para fechar a diferença do `gharchive_ndjson` frente ao `zstd -3` em streaming.
+- **Mídia, Binários & Vídeo AVX2 (`raw16_codec.rs`, `pcm_codec.rs`, `bin_homology.rs`, `video_simd.rs`):** evoluir `video_simd.rs` além do baseline SSE2 com dispatch em runtime `AVX2`/`AVX-512`; vetorizar lifting `YCoCg-R`/MED 16-bit, planos ZigZag de PCM e varredura das janelas de homologia.
+
+### Publicação de `tipiti-core` como Crate de Biblioteca Rust
+
+[`crates/tipiti-core`](crates/tipiti-core/Cargo.toml) já é agnóstica a SO/GPU, não possui dependências externas do crates.io (`std` + `libzstd` do sistema), aplica `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]` e expõe `ArchiveReader`, `ArchiveWriter`, `ReaderLimits`, `router::classify`, `vfs` e os codecs de domínio. O próximo passo planejado é estabilizar e documentar a API pública em SemVer (além de avaliar um modo opcional `vendored-zstd`) para que sistemas Rust de storage, observabilidade e IA incorporem contêineres `TPTI v1` e o VFS somente leitura diretamente, sem invocar a CLI, sob os termos de [LICENSE](LICENSE).
+
 ## Compilação e Uso
 
 ```sh
