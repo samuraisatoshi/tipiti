@@ -141,7 +141,7 @@ For a quick (~15s) NDJSON-only check of the `TJ2\x01` codec:
 
 ### Step 4: Optional hardware probe & Linux `tipiti mount` NFSv3 check
 ```sh
-./target/release/tipiti probe
+./target/release/tipiti probe   # Verify tensor_simd=avx2 (or sse2) on x86_64
 ./target/release/tipiti create /tmp/gharchive.tipiti benchmarks/cache/gharchive_64m.ndjson --no-dedup
 ./target/release/tipiti verify /tmp/gharchive.tipiti
 ./target/release/tipiti mount /tmp/gharchive.tipiti --serve-only --cache-size 256M --buffer-size 128M
@@ -157,3 +157,5 @@ For a quick (~15s) NDJSON-only check of the `TJ2\x01` codec:
 git rev-parse --short HEAD
 lscpu | head -n 20
 ```
+
+> **One-click CI alternative:** Maintainers can also trigger the `ci` workflow via `workflow_dispatch` with `run_x86_bench=true` on GitHub Actions (`ubuntu-latest` `x86_64`) to run `gharchive_ndjson,loghub_openssh` (`1,4` threads, `balanced,max-stream`) and download the `x86_64-bench-smoke` artifact without affecting normal push or PR runs.
