@@ -53,43 +53,48 @@ pub fn zigzag_enc(v: i64) -> u64 { ((v << 1) ^ (v >> 63)) as u64 }
 #[inline]
 pub fn zigzag_dec(z: u64) -> i64 { ((z >> 1) as i64) ^ -((z & 1) as i64) }
 
+pub type HexBytes = ([u8; 32], u8);
+
+const HEX_LUT: [u8; 256] = {
+    let mut t = [255u8; 256];
+    let mut i = 0u8;
+    while i < 10 { t[(b'0' + i) as usize] = i; i += 1; }
+    let mut j = 0u8;
+    while j < 6 { t[(b'a' + j) as usize] = 10 + j; j += 1; }
+    t
+};
+
 #[inline]
-fn hex_nib(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    }
-}
+fn hex_nib(b: u8) -> u8 { HEX_LUT[b as usize] }
 
 #[inline]
 fn is_hex_byte(b: u8) -> bool { b.is_ascii_hexdigit() }
 
-pub fn parse_lower_hex_exact(s: &[u8]) -> Option<Vec<u8>> {
-    if !matches!(s.len(), 32 | 40 | 64) { return None; }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    for &[hi_b, lo_b] in s.as_chunks::<2>().0 {
-        let hi = hex_nib(hi_b)?;
-        let lo = hex_nib(lo_b)?;
-        out.push((hi << 4) | lo);
+pub fn parse_lower_hex_exact(s: &[u8]) -> Option<HexBytes> {
+    let len = s.len();
+    if !matches!(len, 32 | 40 | 64) { return None; }
+    let mut buf = [0u8; 32];
+    for (dst, &[hi_b, lo_b]) in buf.iter_mut().zip(s.as_chunks::<2>().0.iter()) {
+        let (hi, lo) = (hex_nib(hi_b), hex_nib(lo_b));
+        if (hi | lo) >= 16 { return None; }
+        *dst = (hi << 4) | lo;
     }
-    Some(out)
+    Some((buf, (len / 2) as u8))
 }
 
-pub fn find_embedded_hex(s: &[u8], start: usize) -> Option<(usize, usize, Vec<u8>)> {
+pub fn find_embedded_hex(s: &[u8], start: usize) -> Option<(usize, usize, HexBytes)> {
+    let len = s.len();
     let mut i = start;
-    while i + 32 <= s.len() {
-        if hex_nib(*s.get(i)?).is_none() || (i > 0 && is_hex_byte(*s.get(i - 1)?)) {
+    while i + 32 <= len {
+        if hex_nib(s[i]) >= 16 || (i > 0 && is_hex_byte(s[i - 1])) {
             i += 1;
             continue;
         }
         let mut j = i;
-        while let Some(&b) = s.get(j) {
-            if hex_nib(b).is_some() { j += 1; } else { break; }
-        }
-        let next_is_hex = s.get(j).is_some_and(|&b| is_hex_byte(b));
+        while j < len && hex_nib(s[j]) < 16 { j += 1; }
+        let next_is_hex = j < len && is_hex_byte(s[j]);
         if !next_is_hex && matches!(j - i, 32 | 40 | 64) {
-            let raw = parse_lower_hex_exact(s.get(i..j)?)?;
+            let raw = parse_lower_hex_exact(&s[i..j])?;
             return Some((i, j, raw));
         }
         i = j.max(i + 1);
@@ -97,21 +102,27 @@ pub fn find_embedded_hex(s: &[u8], start: usize) -> Option<(usize, usize, Vec<u8
     None
 }
 
+#[inline]
 pub fn is_utc_ts20(s: &[u8]) -> bool {
-    if s.len() != 20 { return false; }
-    let dig = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
-    dig.iter().all(|&i| s.get(i).is_some_and(u8::is_ascii_digit))
-        && s.get(4) == Some(&b'-') && s.get(7) == Some(&b'-')
-        && s.get(10) == Some(&b'T') && s.get(13) == Some(&b':')
-        && s.get(16) == Some(&b':') && s.get(19) == Some(&b'Z')
+    let Ok(a): Result<&[u8; 20], _> = s.try_into() else { return false; };
+    if a[19] != b'Z' || a[10] != b'T' || a[4] != b'-' || a[7] != b'-' || a[13] != b':' || a[16] != b':' {
+        return false;
+    }
+    a[0].is_ascii_digit() && a[1].is_ascii_digit() && a[2].is_ascii_digit() && a[3].is_ascii_digit()
+        && a[5].is_ascii_digit() && a[6].is_ascii_digit() && a[8].is_ascii_digit() && a[9].is_ascii_digit()
+        && a[11].is_ascii_digit() && a[12].is_ascii_digit() && a[14].is_ascii_digit() && a[15].is_ascii_digit()
+        && a[17].is_ascii_digit() && a[18].is_ascii_digit()
 }
 
+#[inline]
 pub fn scan_str_end(line: &[u8], start: usize) -> Option<usize> {
+    let len = line.len();
     let mut i = start + 1;
-    while let Some(&b) = line.get(i) {
+    while i < len {
+        let b = line[i];
         if b == b'\\' {
             i = i.checked_add(2)?;
-            if i > line.len() { return None; }
+            if i > len { return None; }
             continue;
         }
         if b == b'"' { return Some(i + 1); }
@@ -120,9 +131,21 @@ pub fn scan_str_end(line: &[u8], start: usize) -> Option<usize> {
     None
 }
 
+#[inline]
 pub fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > hay.len() { return None; }
-    hay.windows(needle.len()).position(|w| w == needle)
+    let n = needle.len();
+    if n == 0 || n > hay.len() { return None; }
+    let (first, last) = (needle[0], needle[n - 1]);
+    let limit = hay.len() - n;
+    let mid = &needle[1..n - 1];
+    let mut i = 0usize;
+    while i <= limit {
+        if hay[i] == first && hay[i + n - 1] == last && (n <= 2 || &hay[i + 1..i + n - 1] == mid) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 #[inline]
@@ -257,12 +280,13 @@ pub fn auto_cluster_lines(lines: &[&[u8]]) -> Option<Vec<usize>> {
         p.push(b'"'); p.extend_from_slice(k); p.extend_from_slice(b"\":\""); p
     };
     let (p_pat, s_pat) = (mk_pat(prim_key), mk_pat(sec_key));
-    let mut order: Vec<usize> = (0..lines.len()).collect();
-    order.sort_by_key(|&idx| {
-        let ln = lines.get(idx).copied().unwrap_or(b"");
+    let mut keyed: Vec<(&[u8], &[u8], usize)> = Vec::with_capacity(lines.len());
+    for (idx, &ln) in lines.iter().enumerate() {
         let pv = if p_pat.is_empty() { b"" } else { extract_kv_val(ln, &p_pat) };
         let sv = if s_pat.is_empty() { b"" } else { extract_kv_val(ln, &s_pat) };
-        (pv, sv)
-    });
+        keyed.push((pv, sv, idx));
+    }
+    keyed.sort_unstable();
+    let order: Vec<usize> = keyed.into_iter().map(|(_, _, idx)| idx).collect();
     if order.iter().enumerate().all(|(i, &o)| i == o) { None } else { Some(order) }
 }

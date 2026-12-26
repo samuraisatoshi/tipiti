@@ -1,6 +1,6 @@
 // Bounded-RAM parallel entry extraction with strict in-order output and XXH64 verification.
 use std::io::Write;
-use tipiti_core::format::{BlockRecord, decode_block};
+use tipiti_core::format::{ALGO_MULTIPLANE, BlockRecord, decode_block};
 use tipiti_core::{ArchiveEntry, ArchiveReader, Xxh64Hasher};
 
 /// Extracts one archive entry decoding batches in parallel while keeping RAM bounded by `page_size`.
@@ -17,15 +17,18 @@ pub fn extract_entry_parallel<W: Write>(
     let recs: &[BlockRecord] = reader.blocks.get(start..end).ok_or("block range out of bounds")?;
     let mut hasher = Xxh64Hasher::new(0);
     let (mut written, mut idx) = (0u64, 0usize);
-    let budget_cap = page_size.max(1);
+    let decode_budget = page_size.clamp(1, 64 * 1024 * 1024);
     let max_batch = cores.max(1);
 
     while idx < recs.len() {
         let mut batch_end = idx;
         let mut batch_raw = 0usize;
+        let mut batch_work = 0usize;
         while batch_end < recs.len() && (batch_end - idx) < max_batch {
-            let rl = recs[batch_end].raw_len as usize;
-            if batch_end > idx && batch_raw.saturating_add(rl) > budget_cap {
+            let rec = &recs[batch_end];
+            let rl = rec.raw_len as usize;
+            let est_mem = if rec.algo_id == ALGO_MULTIPLANE { rl.saturating_mul(2) } else { rl };
+            if batch_end > idx && batch_work.saturating_add(est_mem) > decode_budget {
                 break;
             }
             if rl as u64 > (*remaining_budget).saturating_sub(batch_raw as u64) {
@@ -35,6 +38,7 @@ pub fn extract_entry_parallel<W: Write>(
                 ));
             }
             batch_raw = batch_raw.saturating_add(rl);
+            batch_work = batch_work.saturating_add(est_mem);
             batch_end += 1;
         }
         let mut jobs = Vec::with_capacity(batch_end - idx);

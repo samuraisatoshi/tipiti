@@ -46,6 +46,19 @@ brew install zstd lz4 brotli xz pigz
 ./benchmarks/run.sh --profile smoke --threads 1,4
 ```
 
+### Compare built-in compression objectives (`balanced`, `max-stream`, `archival`)
+```sh
+./benchmarks/run.sh --tipiti-objectives balanced,max-stream,archival
+```
+
+### Use an explicit YAML config (see [`docs/CONFIG_YAML_SPEC.md`](../docs/CONFIG_YAML_SPEC.md))
+```sh
+./target/release/tipiti config init tipiti.yaml
+./benchmarks/run.sh --tipiti-config tipiti.yaml --tipiti-objectives cold-audit,cold-archival
+```
+
+`run.sh` rebuilds `target/release/tipiti` via `cargo build --release --locked` by default so benchmarks always match `HEAD`; pass `--no-build` to reuse an existing binary explicitly.
+
 Results are written automatically to:
 - `benchmarks/out/results_<arch>_<profile>.md` (Markdown report table)
 - `benchmarks/out/results_<arch>_<profile>.json` (machine-readable JSON)
@@ -109,11 +122,19 @@ source "$HOME/.cargo/env"
 rustc --version
 ```
 
-### Step 3: Run the full 6-corpus reproducible benchmark (post-`TJ2\x01`)
+### Step 3: Run the full 6-corpus reproducible benchmark (post-`TJ2\x01` + profiles)
 ```sh
 ./benchmarks/run.sh --profile standard --threads 1,$(nproc) --strict-tools
 ```
-On an 8-vCPU VM, that is equivalent to `--threads 1,8`. For a quick (~15s) NDJSON-only check of the `TJ2\x01` codec:
+On an 8-vCPU VM, that is equivalent to `--threads 1,8`. To compare `balanced`, `max-stream`, and `archival` objectives side by side (including `gharchive_ndjson` and `silesia`):
+```sh
+./benchmarks/run.sh --profile standard --threads 1,$(nproc) --tipiti-objectives balanced,max-stream,archival --strict-tools
+```
+Or benchmark custom objectives from a `tipiti.yaml` validated against [`docs/CONFIG_YAML_SPEC.md`](../docs/CONFIG_YAML_SPEC.md):
+```sh
+./benchmarks/run.sh --profile standard --threads 1,$(nproc) --tipiti-config tipiti.yaml --tipiti-objectives cold-audit,cold-archival --tools tipiti
+```
+For a quick (~15s) NDJSON-only check of the `TJ2\x01` codec:
 ```sh
 ./benchmarks/run.sh --profile standard --corpora gharchive_ndjson --threads 1,$(nproc) --strict-tools
 ```

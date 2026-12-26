@@ -17,6 +17,14 @@ fn nfs_opts(port: u16, linux: bool, nfs_ra: usize) -> String {
     }
 }
 
+fn serve_only_hint(port: u16, linux: bool, nfs_ra: usize) -> String {
+    if linux {
+        format!("mount -t nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, true, nfs_ra))
+    } else {
+        format!("mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra))
+    }
+}
+
 fn mount_nfs(port: u16, mnt: &Path, nfs_ra: usize) -> Result<(), String> {
     let export = format!("127.0.0.1:/tipiti-{port}");
     #[cfg(target_os = "macos")]
@@ -86,7 +94,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
             opts.archive.display(), files, format_size(raw_bytes), port,
             format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );
-        println!("hint: mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra));
+        println!("hint: {}", serve_only_hint(port, cfg!(target_os = "linux"), nfs_ra));
     } else if let Some(mnt) = &opts.mountpoint {
         fs::create_dir_all(mnt).map_err(|e| format!("create mountpoint {}: {e}", mnt.display()))?;
         if let Err(e) = mount_nfs(port, mnt, nfs_ra) {
@@ -121,4 +129,24 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
         st.active_streams, st.decode_waits, format_size(st.peak_inflight_bytes as u64)
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::serve_only_hint;
+
+    #[test]
+    fn serve_only_hint_matches_target_os() {
+        let linux_hint = serve_only_hint(2049, true, 16);
+        assert!(linux_hint.starts_with("mount -t nfs -o nolock,"));
+        assert!(!linux_hint.contains("mount_nfs"));
+        assert!(!linux_hint.contains("nolocks"));
+        assert!(!linux_hint.contains("deadtimeout"));
+        assert!(!linux_hint.contains("readahead"));
+
+        let mac_hint = serve_only_hint(2049, false, 16);
+        assert!(mac_hint.starts_with("mount_nfs -o nolocks,"));
+        assert!(mac_hint.contains("deadtimeout=5"));
+        assert!(mac_hint.contains("readahead=16"));
+    }
 }

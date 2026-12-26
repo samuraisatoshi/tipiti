@@ -16,6 +16,9 @@ TOOLS_LIST="tipiti,lz4,zstd3,zstd19,gzip6,brotli6,xz6"
 CACHE_DIR="$SCRIPT_DIR/cache"
 OUT_DIR="$SCRIPT_DIR/out"
 TIPITI_BIN=""
+TIPITI_OBJECTIVES=""
+TIPITI_CONFIG=""
+NO_BUILD=0
 STRICT_TOOLS=0
 NO_DOWNLOAD=0
 EXTRA_FILES=()
@@ -25,17 +28,20 @@ usage() {
 Usage: ./benchmarks/run.sh [options]
 
 Options:
-  --profile MODE      auto | standard | rpi4 | smoke (default: auto)
-  --threads LIST      Comma-separated thread counts (default: 1,<CPU_CORES>)
-  --corpora LIST      Comma-separated corpus IDs to run
-  --tools LIST        Comma-separated tools (default: tipiti,lz4,zstd3,zstd19,gzip6,brotli6,xz6)
-  --extra-file PATH   Include a local file (repeatable; e.g. custom MXFP4/Safetensors checkpoint)
-  --cache-dir DIR     Download/cache directory (default: benchmarks/cache)
-  --out-dir DIR       Output directory for .md and .json reports (default: benchmarks/out)
-  --tipiti-bin PATH   Path to tipiti release binary (default: auto-build target/release/tipiti)
-  --strict-tools      Fail if any requested competitor CLI is missing
-  --no-download       Do not download missing corpora (use cached files only)
-  -h, --help          Show this help
+  --profile MODE            auto | standard | rpi4 | smoke (default: auto)
+  --threads LIST            Comma-separated thread counts (default: 1,<CPU_CORES>)
+  --corpora LIST            Comma-separated corpus IDs to run
+  --tools LIST              Comma-separated tools (default: tipiti,lz4,zstd3,zstd19,gzip6,brotli6,xz6)
+  --tipiti-objectives LIST  Comma-separated Tipiti profiles/objectives (e.g. balanced,max-stream,archival)
+  --tipiti-config PATH      Optional tipiti.yaml config file passed via --config PATH
+  --extra-file PATH         Include a local file (repeatable; e.g. custom MXFP4/Safetensors checkpoint)
+  --cache-dir DIR           Download/cache directory (default: benchmarks/cache)
+  --out-dir DIR             Output directory for .md and .json reports (default: benchmarks/out)
+  --tipiti-bin PATH         Path to tipiti release binary (default: auto-build target/release/tipiti)
+  --no-build                Skip default cargo build --release --locked (reuse existing binary)
+  --strict-tools            Fail if any requested competitor CLI is missing
+  --no-download             Do not download missing corpora (use cached files only)
+  -h, --help                Show this help
 EOF
 }
 
@@ -45,10 +51,13 @@ while [[ $# -gt 0 ]]; do
     --threads) THREADS_LIST="$2"; shift 2 ;;
     --corpora) CORPORA_LIST="$2"; shift 2 ;;
     --tools) TOOLS_LIST="$2"; shift 2 ;;
+    --tipiti-objectives) TIPITI_OBJECTIVES="$2"; shift 2 ;;
+    --tipiti-config) TIPITI_CONFIG="$2"; shift 2 ;;
     --extra-file) EXTRA_FILES+=("$2"); shift 2 ;;
     --cache-dir) CACHE_DIR="$2"; shift 2 ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
     --tipiti-bin) TIPITI_BIN="$2"; shift 2 ;;
+    --no-build) NO_BUILD=1; shift ;;
     --strict-tools) STRICT_TOOLS=1; shift ;;
     --no-download) NO_DOWNLOAD=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -117,11 +126,19 @@ check_msrv() {
 
 if [[ -z "$TIPITI_BIN" ]]; then
   TIPITI_BIN="$REPO_ROOT/target/release/tipiti"
-  if [[ ! -x "$TIPITI_BIN" ]]; then
+  if [[ "$NO_BUILD" -eq 0 ]]; then
     check_msrv
-    echo "[bench] Building tipiti release binary..." >&2
+    echo "[bench] Ensuring tipiti release binary matches HEAD..." >&2
     (cd "$REPO_ROOT" && cargo build --release --locked)
+  elif [[ ! -x "$TIPITI_BIN" ]]; then
+    echo "[bench] ERROR: --no-build set but $TIPITI_BIN does not exist or is not executable." >&2
+    exit 1
   fi
+fi
+
+if [[ -n "$TIPITI_CONFIG" ]]; then
+  [[ -f "$TIPITI_CONFIG" ]] || { echo "[bench] ERROR: --tipiti-config not found: $TIPITI_CONFIG" >&2; exit 1; }
+  "$TIPITI_BIN" config check "$TIPITI_CONFIG" >&2
 fi
 
 mkdir -p "$CACHE_DIR" "$OUT_DIR"
@@ -400,7 +417,7 @@ done
 check_tool() {
   local tool="$1" bin=""
   case "$tool" in
-    tipiti) bin="$TIPITI_BIN" ;;
+    tipiti|tipiti:*) bin="$TIPITI_BIN" ;;
     lz4) bin="lz4" ;;
     zstd3|zstd19) bin="zstd" ;;
     gzip6) bin="gzip" ;;
@@ -408,7 +425,7 @@ check_tool() {
     xz6) bin="xz" ;;
     *) echo "Unknown tool: $tool" >&2; return 1 ;;
   esac
-  if [[ "$tool" == "tipiti" ]]; then
+  if [[ "$tool" == "tipiti" || "$tool" == tipiti:* ]]; then
     [[ -x "$bin" ]] && return 0
   else
     command -v "$bin" >/dev/null 2>&1 && return 0
@@ -424,7 +441,16 @@ check_tool() {
 IFS=',' read -r -a REQ_TOOLS <<< "$TOOLS_LIST"
 ACTIVE_TOOLS=()
 for t in "${REQ_TOOLS[@]}"; do
-  if check_tool "$t"; then
+  if [[ "$t" == "tipiti" && -n "$TIPITI_OBJECTIVES" ]]; then
+    if check_tool "tipiti"; then
+      IFS=',' read -r -a REQ_OBJS <<< "$TIPITI_OBJECTIVES"
+      for obj in "${REQ_OBJS[@]}"; do
+        obj="${obj#"${obj%%[![:space:]]*}"}"
+        obj="${obj%"${obj##*[![:space:]]}"}"
+        [[ -n "$obj" ]] && ACTIVE_TOOLS+=("tipiti:$obj")
+      done
+    fi
+  elif check_tool "$t"; then
     ACTIVE_TOOLS+=("$t")
   fi
 done
@@ -452,7 +478,7 @@ fi
 FIRST_JSON=1
 append_row() {
   local corpus="$1" raw_b="$2" threads="$3" eff_t="$4" tool="$5" label="$6"
-  local comp_b="$7" enc_s="$8" dec_s="$9" enc_rss_kib="${10}" dec_rss_kib="${11}" sha_ok="${12}" note="${13}"
+  local comp_b="$7" enc_s="$8" dec_s="$9" enc_rss_kib="${10}" dec_rss_kib="${11}" sha_ok="${12}" note="${13}" objective="${14:-}"
 
   local raw_mb comp_mb ratio saved enc_mbs dec_mbs enc_rss_mib dec_rss_mib t_disp sha_disp
   raw_mb="$(awk -v b="$raw_b" 'BEGIN { printf "%.2f", b / 1048576.0 }')"
@@ -477,24 +503,39 @@ append_row() {
 
   [[ "$FIRST_JSON" -eq 0 ]] && printf ',\n' >> "$ROWS_JSON"
   FIRST_JSON=0
-  printf '    {"corpus":"%s","raw_bytes":%s,"requested_threads":%s,"effective_threads":%s,"tool":"%s","label":"%s","comp_bytes":%s,"ratio":%s,"saved_pct":%s,"enc_sec":%s,"dec_sec":%s,"enc_mb_s":%s,"dec_mb_s":%s,"enc_rss_mib":%s,"dec_rss_mib":%s,"sha256_ok":%s,"note":"%s"}' \
-    "$(json_escape "$corpus")" "$raw_b" "$threads" "$eff_t" "$(json_escape "$tool")" "$(json_escape "$label")" \
+  printf '    {"corpus":"%s","raw_bytes":%s,"requested_threads":%s,"effective_threads":%s,"tool":"%s","objective":"%s","label":"%s","comp_bytes":%s,"ratio":%s,"saved_pct":%s,"enc_sec":%s,"dec_sec":%s,"enc_mb_s":%s,"dec_mb_s":%s,"enc_rss_mib":%s,"dec_rss_mib":%s,"sha256_ok":%s,"note":"%s"}' \
+    "$(json_escape "$corpus")" "$raw_b" "$threads" "$eff_t" "$(json_escape "$tool")" "$(json_escape "$objective")" "$(json_escape "$label")" \
     "$comp_b" "$ratio" "$saved" "$enc_s" "$dec_s" "$enc_mbs" "$dec_mbs" "$enc_rss_mib" "$dec_rss_mib" \
     "$sha_ok" "$(json_escape "$note")" >> "$ROWS_JSON"
 }
 
 run_one() {
   local cid="$1" src="$2" src_bytes="$3" src_sha="$4" threads="$5" tool="$6"
-  local base="$WORK_DIR/${cid}_${tool}_t${threads}"
+  local safe_tool="${tool//[^a-zA-Z0-9_-]/_}"
+  local base="$WORK_DIR/${cid}_${safe_tool}_t${threads}"
   local outf="" decf="$base.dec" dec_dir="$base.decdir"
-  local label="$tool" eff_t="$threads" note="" enc_s="0" enc_rss=0 dec_s="0" dec_rss=0
+  local label="$tool" eff_t="$threads" note="" objective="" enc_s="0" enc_rss=0 dec_s="0" dec_rss=0
 
   case "$tool" in
-    tipiti)
+    tipiti|tipiti:*)
       outf="$base.tipiti"
-      label="tipiti"
+      local tipiti_extra_args=()
+      if [[ -n "$TIPITI_CONFIG" ]]; then
+        tipiti_extra_args+=(--config "$TIPITI_CONFIG")
+      else
+        tipiti_extra_args+=(${TIPITI_PAGE_ARGS[@]+"${TIPITI_PAGE_ARGS[@]}"})
+      fi
+      if [[ "$tool" == tipiti:* ]]; then
+        objective="${tool#tipiti:}"
+        label="tipiti ($objective)"
+        tipiti_extra_args+=(--objective "$objective")
+      elif [[ -n "$TIPITI_CONFIG" ]]; then
+        label="tipiti (yaml)"
+      else
+        label="tipiti"
+      fi
       rm -rf "$dec_dir" && mkdir -p "$dec_dir"
-      run_timed env TIPITI_THREADS="$threads" "$TIPITI_BIN" create "$outf" "$src" --no-dedup --threads "$threads" ${TIPITI_PAGE_ARGS[@]+"${TIPITI_PAGE_ARGS[@]}"} >/dev/null
+      run_timed env TIPITI_THREADS="$threads" "$TIPITI_BIN" create "$outf" "$src" --no-dedup --threads "$threads" "${tipiti_extra_args[@]}" >/dev/null
       enc_s="$LAST_SEC"; enc_rss="$LAST_RSS_KIB"
       run_timed env TIPITI_THREADS="$threads" "$TIPITI_BIN" extract "$outf" -C "$dec_dir" --threads "$threads" --max-output 4G >/dev/null
       dec_s="$LAST_SEC"; dec_rss="$LAST_RSS_KIB"
@@ -575,7 +616,7 @@ run_one() {
   fi
 
   append_row "$cid" "$src_bytes" "$threads" "$eff_t" "$tool" "$label" \
-    "$comp_b" "$enc_s" "$dec_s" "$enc_rss" "$dec_rss" "$sha_ok" "$note"
+    "$comp_b" "$enc_s" "$dec_s" "$enc_rss" "$dec_rss" "$sha_ok" "$note" "$objective"
 
   rm -rf "$outf" "$decf" "$dec_dir"
   [[ "$sha_ok" == "true" ]] || exit 1
@@ -608,6 +649,8 @@ done
 
 TIPITI_VER="$("$TIPITI_BIN" --version 2>/dev/null | head -n 1 || echo "unknown")"
 RUN_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+PAGE_LABEL="${TIPITI_PAGE_ARGS[*]:-auto}"
+[[ -n "$TIPITI_CONFIG" ]] && PAGE_LABEL="from-yaml"
 
 cat > "$MD_OUT" <<EOF
 # Tipiti Reproducible Benchmark Report
@@ -616,7 +659,7 @@ cat > "$MD_OUT" <<EOF
 - **Platform:** \`$OS_NAME\` · \`$ARCH\` · \`$HW_MODEL\`
 - **Hardware:** \`$CPU_CORES\` CPU cores · \`$RAM_MB\` MiB RAM
 - **Profile:** \`$PROFILE\` · **Threads:** \`$THREADS_LIST\`
-- **Tipiti:** \`$TIPITI_VER\` (\`--no-dedup\`, page args: \`${TIPITI_PAGE_ARGS[*]:-auto}\`)
+- **Tipiti:** \`$TIPITI_VER\` (\`--no-dedup\`, page args: \`$PAGE_LABEL\`, config: \`${TIPITI_CONFIG:-none}\`, objectives: \`${TIPITI_OBJECTIVES:-default}\`)
 
 | Corpus | Raw (MB) | Threads | Tool | Comp (MB) | Ratio | Saved (%) | Enc (MB/s) | Dec (MB/s) | Enc RSS (MiB) | Dec RSS (MiB) | SHA-256 |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -638,6 +681,8 @@ cat > "$JSON_OUT" <<EOF
   "profile": "$(json_escape "$PROFILE")",
   "threads": "$(json_escape "$THREADS_LIST")",
   "tipiti_version": "$(json_escape "$TIPITI_VER")",
+  "tipiti_config": "$(json_escape "$TIPITI_CONFIG")",
+  "tipiti_objectives": "$(json_escape "$TIPITI_OBJECTIVES")",
   "results": [
 $(cat "$ROWS_JSON")
   ]
