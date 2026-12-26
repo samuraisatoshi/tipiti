@@ -125,9 +125,9 @@ Verificado `SHA-256` exato (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.
 
 ### Status Atual de SIMD e Trade-Offs de Throughput
 
-Na `v1.6.0`, SIMD explícito via `std::arch` está implementado **apenas** na estimação de movimento e interpolação half-pel de vídeo lossless em [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON e baseline `x86_64` SSE2; ainda sem dispatch em runtime para `AVX2`/`AVX-512`). Todas as demais pré-transformações por domínio (logs/NDJSON, tensores de IA, RAW 16-bit, áudio PCM, homologia binária, structs e DCT/MDCT) rodam em **Rust escalar** antes do `libzstd` (que usa suas próprias rotinas em C/assembly na etapa final; no Apple Silicon há ainda Metal 4 opcional para fingerprinting de deduplicação).
+Na `v1.7.0`, SIMD explícito via `std::arch` está implementado **apenas** na estimação de movimento e interpolação half-pel de vídeo lossless em [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON e baseline `x86_64` SSE2; ainda sem dispatch em runtime para `AVX2`/`AVX-512`). Todas as demais pré-transformações por domínio (logs/NDJSON, tensores de IA, RAW 16-bit, áudio PCM, homologia binária, structs e DCT/MDCT) rodam em **Rust escalar** antes do `libzstd` (que usa suas próprias rotinas em C/assembly na etapa final; no Apple Silicon há ainda Metal 4 opcional para fingerprinting de deduplicação).
 
-| Domínio | Motor de Pré-Transformação (`v1.6.0`) | Throughput Enc / Dec | Onde a Economia Compensa |
+| Domínio | Motor de Pré-Transformação (`v1.7.0`) | Throughput Enc / Dec | Onde a Economia Compensa |
 | --- | --- | --- | --- |
 | **Logs Frios (`auto/log`, `auto/tpl`)** | Rust escalar + `libzstd` | `49,2 / 170,9 MB/s` *(RPi 4 4T, `loghub_openssh`)* | Alto ROI para arquivamento frio (`123×` mais rápido no enc que `zstd -19`, vence `xz -6`) |
 | **Checkpoints de IA (`auto/tns`)** | Rust escalar + `libzstd` | `28,9–80,2 / 92,0–133,9 MB/s` *(RPi 4 4T, `BF16`/`MXFP4`)* | Alto ROI (`50×` mais rápido no enc que `xz -6` em `BF16`; mais rápido que `zstd -3` em `MXFP4`) |

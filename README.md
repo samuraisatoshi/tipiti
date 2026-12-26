@@ -125,9 +125,9 @@ Verified byte-exact `SHA-256` (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, 
 
 ### Current SIMD Status & Throughput Trade-Offs
 
-In `v1.6.0`, explicit `std::arch` SIMD is implemented **only** for lossless video motion estimation and half-pel interpolation in [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON and baseline `x86_64` SSE2; no runtime `AVX2`/`AVX-512` dispatch yet). All other domain pre-transforms (logs/NDJSON, AI tensors, 16-bit RAW, PCM audio, binary homology, structs, and DCT/MDCT) run in **scalar Rust** ahead of `libzstd` (which uses its own C/assembly routines in the final pass; Apple Silicon optionally uses Metal 4 for dedup fingerprinting).
+In `v1.7.0`, explicit `std::arch` SIMD is implemented **only** for lossless video motion estimation and half-pel interpolation in [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON and baseline `x86_64` SSE2; no runtime `AVX2`/`AVX-512` dispatch yet). All other domain pre-transforms (logs/NDJSON, AI tensors, 16-bit RAW, PCM audio, binary homology, structs, and DCT/MDCT) run in **scalar Rust** ahead of `libzstd` (which uses its own C/assembly routines in the final pass; Apple Silicon optionally uses Metal 4 for dedup fingerprinting).
 
-| Domain | Pre-Transform Engine (`v1.6.0`) | Enc / Dec Throughput | Where Space Savings Pay Off |
+| Domain | Pre-Transform Engine (`v1.7.0`) | Enc / Dec Throughput | Where Space Savings Pay Off |
 | --- | --- | --- | --- |
 | **Cold Logs (`auto/log`, `auto/tpl`)** | Scalar Rust + `libzstd` | `49.2 / 170.9 MB/s` *(RPi 4 4T, `loghub_openssh`)* | High ROI for cold archival (`123×` faster enc than `zstd -19`, beats `xz -6`) |
 | **AI Checkpoints (`auto/tns`)** | Scalar Rust + `libzstd` | `28.9–80.2 / 92.0–133.9 MB/s` *(RPi 4 4T, `BF16`/`MXFP4`)* | High ROI (`50×` faster enc than `xz -6` on `BF16`; faster than `zstd -3` on `MXFP4`) |

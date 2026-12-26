@@ -1,6 +1,6 @@
 # Tipiti v1 Binary Container Format Specification (`TPTI\x00\x01`)
 
-**Status:** Stable (`FORMAT_VERSION = 1`, synced with Tipiti `v1.6.0`)  
+**Status:** Stable (`FORMAT_VERSION = 1`, synced with Tipiti `v1.7.0`)  
 **Magic Pair:** Header `TPTI\x00\x01` (`54 50 54 49 00 01`) · Footer `ITPT` (`49 54 50 54`)  
 **Legacy Read Compatibility:** `.tarl` v1 (`TARL\x00\x01` / `LRAT`) and POSIX `ustar`  
 **Byte Order:** Little-endian for all multi-byte integer fields

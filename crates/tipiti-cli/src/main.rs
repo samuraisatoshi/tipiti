@@ -28,7 +28,7 @@ use tipiti_core::{
     DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
     is_ustar_archive, validate_entry_path,
 };
-const VERSION: &str = "tipiti 1.6.0 (rust, tipiti-v1 v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
+const VERSION: &str = "tipiti 1.7.0 (rust, tipiti-v1 pqc-hybrid + agent-help + profiles-yaml + tj2-ndjson + v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
