@@ -13,6 +13,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 tipiti-core = { path = "../crates/tipiti-core" }
+tipiti-crypto = { path = "../crates/tipiti-crypto" }
 
 [[bin]]
 name = "fuzz_format_open"
@@ -52,6 +53,13 @@ bench = false
 [[bin]]
 name = "fuzz_decode_bin"
 path = "fuzz_targets/fuzz_decode_bin.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_crypto_envelope"
+path = "fuzz_targets/fuzz_crypto_envelope.rs"
 test = false
 doc = false
 bench = false

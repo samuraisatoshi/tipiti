@@ -12,6 +12,7 @@ Isolated Cargo workspace keeping fuzzing dependencies completely separate from t
 | `fuzz_decode_tensors` | `TENSOR_AUTO` multi-plane decoder + `tensor_parse::inspect_file` (`GGUF`, `Safetensors`, `.npy`) |
 | `fuzz_decode_media` | `RAW16_MEDIA`, `PCM_AUDIO`, `VIDEO_AVI`, `VIDEO_MEDIA` (ll/lossy), `IMAGE_MEDIA` (ll/lossy), `AUDIO_MEDIA` (ll/lossy) |
 | `fuzz_decode_bin` | `bin_bcj::local_arm64_slices` + `BIN_HOMOLOGY` decoder |
+| `fuzz_crypto_envelope` | `TPQE v1` envelope opener, Argon2id bounds, key/keyfile parser, encrypted `ArchiveReader` + AEAD |
 
 ## Baseline Results
 
@@ -25,6 +26,7 @@ Verified locally on macOS ARM64 (`nightly-aarch64-apple-darwin`, `cargo-fuzz 0.1
 | `fuzz_decode_tensors` | 20s | 176,557 | 8,407 | 148 MB | PASS |
 | `fuzz_decode_media` | 20s | 142,265 | 6,774 | 430 MB | PASS |
 | `fuzz_decode_bin` | 20s | 847,507 | 40,357 | 516 MB | PASS |
+| `fuzz_crypto_envelope` | 21s | 484,573 | 23,075 | 72 MB | PASS |
 
 CI runs the `fuzz-smoke` job (`ubuntu-latest`, 10s per target, `-rss_limit_mb=2048`) on pull requests and pushes to `main`.
 
