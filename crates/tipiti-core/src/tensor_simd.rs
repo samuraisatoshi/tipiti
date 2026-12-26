@@ -17,7 +17,8 @@ pub fn active_tensor_simd() -> &'static str {
 pub(crate) fn split_bf16(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 2;
     let (mut exp, mut rest) = (vec![0u8; n], vec![0u8; n]);
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     // Safety: loop bounds guarantee 32B input and 16B output per iteration.
     unsafe {
@@ -54,7 +55,8 @@ pub(crate) fn join_bf16(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String>
     }
     let (exp, rest) = (&planes[0], &planes[1]);
     let mut out = vec![0u8; n * 2];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -88,7 +90,8 @@ pub(crate) fn join_bf16(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String>
 pub(crate) fn split_byte_shuffle_2(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 2;
     let (mut p0, mut p1) = (vec![0u8; n], vec![0u8; n]);
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -116,7 +119,8 @@ pub(crate) fn join_byte_shuffle_2(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8
     }
     let (p0, p1) = (&planes[0], &planes[1]);
     let mut out = vec![0u8; n * 2];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -140,7 +144,8 @@ pub(crate) fn join_byte_shuffle_2(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8
 pub(crate) fn split_f32(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 4;
     let mut p = [vec![0u8; n], vec![0u8; n], vec![0u8; n], vec![0u8; n]];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -173,7 +178,8 @@ pub(crate) fn join_f32(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String> 
         return Err("F32 plane length mismatch".into());
     }
     let mut out = vec![0u8; n * 4];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -203,7 +209,8 @@ pub(crate) fn join_f32(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8>, String> 
 pub(crate) fn split_byte_shuffle_4(body: &[u8]) -> Vec<Vec<u8>> {
     let n = body.len() / 4;
     let mut p = [vec![0u8; n], vec![0u8; n], vec![0u8; n], vec![0u8; n]];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {
@@ -230,7 +237,8 @@ pub(crate) fn join_byte_shuffle_4(planes: &[Vec<u8>], n: usize) -> Result<Vec<u8
         return Err("byte-shuffle plane length mismatch".into());
     }
     let mut out = vec![0u8; n * 4];
-    let mut i = 0usize;
+    #[cfg(not(target_arch = "x86_64"))] let mut i = 0usize;
+    #[cfg(target_arch = "x86_64")] let mut i;
     #[cfg(target_arch = "aarch64")]
     unsafe {
         while i + 16 <= n {

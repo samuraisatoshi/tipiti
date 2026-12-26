@@ -176,7 +176,7 @@ pub(super) unsafe fn split_f32_sse2(body: &[u8], p: &mut [Vec<u8>; 4], n: usize)
         let mut i = 0usize;
         while i + 16 <= n {
             let bp = body.as_ptr().add(i * 4);
-            let rol = |v| unsafe { _mm_or_si128(_mm_slli_epi32::<1>(v), _mm_srli_epi32::<31>(v)) };
+            let rol = |v| _mm_or_si128(_mm_slli_epi32::<1>(v), _mm_srli_epi32::<31>(v));
             let (b0, b1, b2, b3) = sse2_transpose4x16(
                 rol(_mm_loadu_si128(bp as *const __m128i)), rol(_mm_loadu_si128(bp.add(16) as *const __m128i)),
                 rol(_mm_loadu_si128(bp.add(32) as *const __m128i)), rol(_mm_loadu_si128(bp.add(48) as *const __m128i)),
@@ -195,7 +195,7 @@ pub(super) unsafe fn join_f32_sse2(p: &[Vec<u8>], out: &mut [u8], n: usize) -> u
     unsafe {
         let mut i = 0usize;
         while i + 16 <= n {
-            let ror = |v| unsafe { _mm_or_si128(_mm_srli_epi32::<1>(v), _mm_slli_epi32::<31>(v)) };
+            let ror = |v| _mm_or_si128(_mm_srli_epi32::<1>(v), _mm_slli_epi32::<31>(v));
             let (r0, r1, r2, r3) = sse2_untranspose4x16(
                 _mm_loadu_si128(p[3].as_ptr().add(i) as *const __m128i), _mm_loadu_si128(p[2].as_ptr().add(i) as *const __m128i),
                 _mm_loadu_si128(p[1].as_ptr().add(i) as *const __m128i), _mm_loadu_si128(p[0].as_ptr().add(i) as *const __m128i),
