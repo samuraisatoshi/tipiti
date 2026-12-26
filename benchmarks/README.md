@@ -74,3 +74,65 @@ Use `--extra-file /path/to/checkpoint.gguf` to include additional local checkpoi
 - **`tipiti`:** locked via both `--threads <T>` and `TIPITI_THREADS=<T>` (with automatic `--page-size 16M` for `< 4 GiB` RAM and `64M` for `< 10 GiB` RAM on Raspberry Pi 4).
 - **Competitors:** locked to `1` and `N` threads (`zstd -T<T>`, `xz -T<T>`, `pigz -p <T>`, `lz4 -T<T>` when supported by the installed `lz4` CLI). Inherently single-threaded CLIs (`brotli`, plain `gzip`, older `lz4`) run once at `1` thread.
 - **Metrics reported per row:** Compression Ratio (`×`), Space Saved (`%`), Encode `MB/s`, Decode `MB/s`, Encode Peak RSS (`MiB`), Decode Peak RSS (`MiB`), and `SHA-256` verification (`OK`/`FAIL`).
+
+---
+
+## 5. Step-by-Step Guide for Independent Linux `x86_64` Machines
+
+Use this copy-pasteable flow on a clean Linux `x86_64` server or VM (e.g., Debian 13, Ubuntu 24.04+, Fedora/RHEL) to reproduce the full post-`TJ2\x01` benchmark suite.
+
+### Step 1: Clone or update the repository
+```sh
+git clone https://github.com/samuraisatoshi/tipiti.git
+cd tipiti
+# Or, if already cloned:
+git checkout main && git pull --ff-only
+```
+
+### Step 2: Install system packages and Rust `>= 1.88` via `rustup`
+Debian 13 / Ubuntu:
+```sh
+sudo apt-get update && sudo apt-get install -y \
+  build-essential libzstd-dev curl unzip time \
+  lz4 zstd gzip pigz brotli xz-utils
+```
+Fedora / RHEL:
+```sh
+sudo dnf install -y \
+  gcc make zstd-devel curl unzip time \
+  lz4 zstd gzip pigz brotli xz
+```
+Install current stable Rust (distro packages such as Debian 13's `rustc 1.85.1` are below MSRV `1.88` and cannot compile `tipiti`):
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+rustc --version
+```
+
+### Step 3: Run the full 6-corpus reproducible benchmark (post-`TJ2\x01`)
+```sh
+./benchmarks/run.sh --profile standard --threads 1,$(nproc) --strict-tools
+```
+On an 8-vCPU VM, that is equivalent to `--threads 1,8`. For a quick (~15s) NDJSON-only check of the `TJ2\x01` codec:
+```sh
+./benchmarks/run.sh --profile standard --corpora gharchive_ndjson --threads 1,$(nproc) --strict-tools
+```
+
+### Step 4: Optional hardware probe & Linux `tipiti mount` NFSv3 check
+```sh
+./target/release/tipiti probe
+./target/release/tipiti create /tmp/gharchive.tipiti benchmarks/cache/gharchive_64m.ndjson --no-dedup
+./target/release/tipiti verify /tmp/gharchive.tipiti
+./target/release/tipiti mount /tmp/gharchive.tipiti --serve-only --cache-size 256M --buffer-size 128M
+# Or mount read-only onto a directory (requires nfs-common / mount.nfs):
+# mkdir -p /tmp/tipiti-mnt && ./target/release/tipiti mount /tmp/gharchive.tipiti /tmp/tipiti-mnt --buffer-size auto
+```
+
+### Step 5: Artifacts to collect and share back
+- `benchmarks/out/results_x86_64_standard.md`
+- `benchmarks/out/results_x86_64_standard.json`
+- Commit SHA and CPU info:
+```sh
+git rev-parse --short HEAD
+lscpu | head -n 20
+```
