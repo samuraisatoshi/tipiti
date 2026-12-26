@@ -79,10 +79,11 @@ jobs:
       - name: Install libzstd (Ubuntu)
         run: sudo apt-get update && sudo apt-get install -y libzstd-dev
       - uses: dtolnay/rust-toolchain@nightly
-      - uses: taiki-e/install-action@cargo-fuzz
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: fuzz
+      - name: Install cargo-fuzz
+        run: command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz --locked
       - name: Run cargo-fuzz smoke-test (10s per target)
         run: |
           for target in \
