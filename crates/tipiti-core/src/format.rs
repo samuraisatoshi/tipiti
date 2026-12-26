@@ -7,10 +7,15 @@ pub use crate::block_codec::{
 };
 use crate::checksum::{Xxh64Hasher, crc32c};
 use crate::dedup::DedupRef;
+use crate::format_crypto::{
+    ArchiveCipher, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES, build_block_aad, build_index_aad,
+    rd_i64, rd_u16, rd_u32, rd_u64,
+};
 use crate::router;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HEADER_MAGIC: &[u8; 6] = b"TPTI\x00\x01";
@@ -51,30 +56,14 @@ impl Default for ReaderLimits {
     }
 }
 
-fn rd_u16(b: &[u8], off: usize) -> Result<u16, String> {
-    let s = b.get(off..off + 2).ok_or("truncated u16 field")?;
-    Ok(u16::from_le_bytes([s[0], s[1]]))
-}
-fn rd_u32(b: &[u8], off: usize) -> Result<u32, String> {
-    let s = b.get(off..off + 4).ok_or("truncated u32 field")?;
-    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-}
-fn rd_u64(b: &[u8], off: usize) -> Result<u64, String> {
-    let s = b.get(off..off + 8).ok_or("truncated u64 field")?;
-    Ok(u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
-}
-fn rd_i64(b: &[u8], off: usize) -> Result<i64, String> {
-    Ok(i64::from_le_bytes(rd_u64(b, off)?.to_le_bytes()))
-}
-
-fn validate_block_record(rec: &BlockRecord, file_len: u64, index_offset: u64, limits: &ReaderLimits) -> Result<usize, String> {
+fn validate_block_record(rec: &BlockRecord, file_len: u64, data_start: u64, index_offset: u64, limits: &ReaderLimits) -> Result<usize, String> {
     if rec.comp_len > limits.max_block_comp_len {
         return Err(format!("block comp_len {} exceeds limit {}", rec.comp_len, limits.max_block_comp_len));
     }
     if rec.raw_len > limits.max_block_raw_len {
         return Err(format!("block raw_len {} exceeds limit {}", rec.raw_len, limits.max_block_raw_len));
     }
-    let min_off = (HEADER_SIZE + BLOCK_HDR_SIZE) as u64;
+    let min_off = data_start.saturating_add(BLOCK_HDR_SIZE as u64);
     let block_end = rec.offset.checked_add(rec.comp_len as u64).ok_or("block offset overflow")?;
     if rec.offset < min_off || block_end > index_offset || block_end > file_len {
         return Err("block offset or length out of archive bounds".into());
@@ -139,26 +128,35 @@ pub struct PendingEntry {
 pub struct ArchiveWriter {
     file: File,
     cursor: u64,
+    cipher: Option<Arc<dyn ArchiveCipher>>,
     pub blocks: Vec<BlockRecord>,
     entries: Vec<ArchiveEntry>,
 }
 
 impl ArchiveWriter {
     pub fn create(path: &Path) -> Result<Self, String> {
+        Self::create_with_cipher(path, None)
+    }
+
+    pub fn create_with_cipher(path: &Path, cipher: Option<Arc<dyn ArchiveCipher>>) -> Result<Self, String> {
         let mut file = File::create(path).map_err(|e| format!("create archive: {e}"))?;
         let mut hdr = [0u8; HEADER_SIZE];
         hdr[0..6].copy_from_slice(HEADER_MAGIC);
-        hdr[8] = 20;
-        hdr[9] = ALGO_ZSTD;
-        let now_ns = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0);
+        let crypto_len = if let Some(ref c) = cipher {
+            let len = c.header_bytes().len();
+            if len == 0 || len > MAX_CRYPTO_HEADER_BYTES { return Err("invalid crypto header length".into()); }
+            hdr[6..8].copy_from_slice(&FLAG_ENCRYPTED.to_le_bytes());
+            hdr[24..28].copy_from_slice(&(len as u32).to_le_bytes());
+            len
+        } else { 0 };
+        hdr[8] = 20; hdr[9] = ALGO_ZSTD;
+        let now_ns = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
         hdr[12..20].copy_from_slice(&now_ns.to_le_bytes());
         let hcrc = crc32c(&hdr[0..20]);
         hdr[20..24].copy_from_slice(&hcrc.to_le_bytes());
         file.write_all(&hdr).map_err(|e| format!("write header: {e}"))?;
-        Ok(Self { file, cursor: HEADER_SIZE as u64, blocks: Vec::new(), entries: Vec::new() })
+        if let Some(ref c) = cipher { file.write_all(c.header_bytes()).map_err(|e| format!("write crypto header: {e}"))?; }
+        Ok(Self { file, cursor: (HEADER_SIZE + crypto_len) as u64, cipher, blocks: Vec::new(), entries: Vec::new() })
     }
 
     pub fn begin_entry(&self, entry_path: String, mode: u32, mtime_ns: i64) -> Result<PendingEntry, String> {
@@ -172,22 +170,28 @@ impl ArchiveWriter {
     }
 
     pub fn write_encoded_block(&mut self, blk: EncodedBlock) -> Result<BlockRecord, String> {
-        let comp_len = blk.payload.len() as u32;
+        let payload_offset = self.cursor + BLOCK_HDR_SIZE as u64;
         let mut bh = [0u8; BLOCK_HDR_SIZE];
-        bh[0..4].copy_from_slice(&blk.raw_len.to_le_bytes());
-        bh[4..8].copy_from_slice(&comp_len.to_le_bytes());
-        bh[8..16].copy_from_slice(&blk.xxh64.to_le_bytes());
-        bh[16] = blk.transform_id;
-        bh[17] = blk.algo_id;
+        let (stored, comp_len) = if let Some(ref c) = self.cipher {
+            let aad = build_block_aad(payload_offset, blk.raw_len, blk.transform_id, blk.algo_id);
+            let ct = c.encrypt_block(payload_offset, &aad, &blk.payload)?;
+            let cl = u32::try_from(ct.len()).map_err(|_| "encrypted block exceeds 4 GiB")?;
+            bh[4..8].copy_from_slice(&cl.to_le_bytes());
+            (ct, cl)
+        } else {
+            let cl = blk.payload.len() as u32;
+            bh[0..4].copy_from_slice(&blk.raw_len.to_le_bytes());
+            bh[4..8].copy_from_slice(&cl.to_le_bytes());
+            bh[8..16].copy_from_slice(&blk.xxh64.to_le_bytes());
+            bh[16] = blk.transform_id;
+            bh[17] = blk.algo_id;
+            (blk.payload, cl)
+        };
         self.file.write_all(&bh).map_err(|e| format!("write block header: {e}"))?;
-        self.file.write_all(&blk.payload).map_err(|e| format!("write block payload: {e}"))?;
+        self.file.write_all(&stored).map_err(|e| format!("write block payload: {e}"))?;
         let rec = BlockRecord {
-            offset: self.cursor + BLOCK_HDR_SIZE as u64,
-            raw_len: blk.raw_len,
-            comp_len,
-            xxh64: blk.xxh64,
-            transform_id: blk.transform_id,
-            algo_id: blk.algo_id,
+            offset: payload_offset, raw_len: blk.raw_len, comp_len,
+            xxh64: blk.xxh64, transform_id: blk.transform_id, algo_id: blk.algo_id,
         };
         self.blocks.push(rec.clone());
         self.cursor += BLOCK_HDR_SIZE as u64 + comp_len as u64;
@@ -256,6 +260,10 @@ impl ArchiveWriter {
         idx.extend_from_slice(&path_pool);
 
         let index_offset = self.cursor;
+        if let Some(ref c) = self.cipher {
+            let iaad = build_index_aad(index_offset, self.entries.len() as u32);
+            idx = c.encrypt_index(&iaad, &idx)?;
+        }
         let index_size = idx.len() as u64;
         let index_crc = crc32c(&idx);
         self.file.write_all(&idx).map_err(|e| format!("write index: {e}"))?;
@@ -276,13 +284,17 @@ impl ArchiveWriter {
 pub struct ArchiveReader {
     file: File,
     file_len: u64,
+    data_start: u64,
     index_offset: u64,
     limits: ReaderLimits,
+    cipher: Option<Arc<dyn ArchiveCipher>>,
     pub blocks: Vec<BlockRecord>,
     pub entries: Vec<ArchiveEntry>,
 }
 
 impl ArchiveReader {
+    pub fn is_encrypted(&self) -> bool { self.cipher.is_some() }
+
     /// Opens a Tipiti v1 (or legacy TARL v1) archive using default safety limits.
     pub fn open(path: &Path) -> Result<Self, String> {
         Self::open_with_limits(path, ReaderLimits::default())
@@ -290,6 +302,16 @@ impl ArchiveReader {
 
     /// Opens an archive enforcing `limits` before any untrusted heap allocation.
     pub fn open_with_limits(path: &Path, limits: ReaderLimits) -> Result<Self, String> {
+        Self::open_with_cipher_opener(path, limits, |_, _| {
+            Err("archive is encrypted (PQC); provide --identity <keyfile> or --passphrase-file <path>".into())
+        })
+    }
+
+    /// Opens a plaintext or encrypted archive invoking `opener` only when `FLAG_ENCRYPTED` is set.
+    pub fn open_with_cipher_opener<F>(path: &Path, limits: ReaderLimits, opener: F) -> Result<Self, String>
+    where
+        F: FnOnce(&[u8; HEADER_SIZE], &[u8]) -> Result<Arc<dyn ArchiveCipher>, String>,
+    {
         let mut file = File::open(path).map_err(|e| format!("open archive: {e}"))?;
         let total = file.metadata().map_err(|e| format!("stat archive: {e}"))?.len();
         if total < (HEADER_SIZE + FOOTER_SIZE) as u64 {
@@ -304,6 +326,21 @@ impl ArchiveReader {
         if crc32c(&hdr[0..20]) != rd_u32(&hdr, 20)? {
             return Err("Tipiti v1 header CRC32C mismatch".into());
         }
+        let flags = rd_u16(&hdr, 6)?;
+        if (flags & !FLAG_ENCRYPTED) != 0 {
+            return Err(format!("unsupported Tipiti header flags 0x{flags:04x}"));
+        }
+        let (data_start, cipher) = if (flags & FLAG_ENCRYPTED) != 0 {
+            let clen = rd_u32(&hdr, 24)? as usize;
+            if clen == 0 || clen > MAX_CRYPTO_HEADER_BYTES {
+                return Err("invalid crypto header length".into());
+            }
+            let min_total = (HEADER_SIZE as u64).saturating_add(clen as u64).saturating_add(FOOTER_SIZE as u64);
+            if min_total > total { return Err("truncated crypto header".into()); }
+            let mut chdr = vec![0u8; clen];
+            file.read_exact(&mut chdr).map_err(|e| format!("read crypto header: {e}"))?;
+            (HEADER_SIZE as u64 + clen as u64, Some(opener(&hdr, &chdr)?))
+        } else { (HEADER_SIZE as u64, None) };
 
         file.seek(SeekFrom::End(-(FOOTER_SIZE as i64))).map_err(|e| format!("seek footer: {e}"))?;
         let mut ftr = [0u8; FOOTER_SIZE];
@@ -325,7 +362,7 @@ impl ArchiveReader {
             .checked_add(index_size)
             .and_then(|v| v.checked_add(FOOTER_SIZE as u64))
             .ok_or("archive footer offset overflow")?;
-        if index_offset < HEADER_SIZE as u64 || index_end != total {
+        if index_offset < data_start || index_end != total {
             return Err("corrupt archive footer offsets".into());
         }
         if index_size > limits.max_index_bytes {
@@ -337,6 +374,10 @@ impl ArchiveReader {
         file.read_exact(&mut idx).map_err(|e| format!("read index: {e}"))?;
         if crc32c(&idx) != expected_icrc {
             return Err("Tipiti v1 index CRC32C mismatch".into());
+        }
+        if let Some(ref c) = cipher {
+            let iaad = build_index_aad(index_offset, entry_count as u32);
+            idx = c.decrypt_index(&iaad, &idx)?;
         }
 
         let mut p = 0usize;
@@ -363,7 +404,7 @@ impl ArchiveReader {
                 transform_id: *idx.get(p + 24).ok_or("truncated block record")?,
                 algo_id: *idx.get(p + 25).ok_or("truncated block record")?,
             };
-            validate_block_record(&rec, total, index_offset, &limits)?;
+            validate_block_record(&rec, total, data_start, index_offset, &limits)?;
             blocks.push(rec);
             p += BLOCK_REC_SIZE;
         }
@@ -412,11 +453,11 @@ impl ArchiveReader {
                 first_block_idx, block_count, transform_id, algo_id,
             });
         }
-        Ok(Self { file, file_len: total, index_offset, limits, blocks, entries })
+        Ok(Self { file, file_len: total, data_start, index_offset, limits, cipher, blocks, entries })
     }
 
     fn validate_block_bounds(&self, rec: &BlockRecord) -> Result<usize, String> {
-        validate_block_record(rec, self.file_len, self.index_offset, &self.limits)
+        validate_block_record(rec, self.file_len, self.data_start, self.index_offset, &self.limits)
     }
 
     pub fn read_raw_block(&mut self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
@@ -424,6 +465,10 @@ impl ArchiveReader {
         self.file.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
         let mut buf = vec![0u8; comp_len];
         self.file.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
+        if let Some(ref c) = self.cipher {
+            let aad = build_block_aad(rec.offset, rec.raw_len, rec.transform_id, rec.algo_id);
+            return c.decrypt_block(rec.offset, &aad, &buf);
+        }
         Ok(buf)
     }
 
@@ -441,6 +486,10 @@ impl ArchiveReader {
             let mut fh = self.file.try_clone().map_err(|e| format!("clone archive handle: {e}"))?;
             fh.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
             fh.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
+        }
+        if let Some(ref c) = self.cipher {
+            let aad = build_block_aad(rec.offset, rec.raw_len, rec.transform_id, rec.algo_id);
+            return c.decrypt_block(rec.offset, &aad, &buf);
         }
         Ok(buf)
     }

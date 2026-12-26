@@ -12,6 +12,7 @@ pub mod columnar;
 pub mod dct_t8;
 pub mod dedup;
 pub mod format;
+pub mod format_crypto;
 pub mod image_dct;
 pub mod image_demux;
 pub mod image_media;
@@ -63,6 +64,7 @@ pub use format::{
     encode_image_media_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
     encode_tensor_block_framed, encode_video_media_gop_framed, is_lossy_algo,
 };
+pub use format_crypto::{ArchiveCipher, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES};
 pub use audio_demux::{AudioContainer, AudioSampleFmt, AudioTrackMeta, parse_audio_header_prefix, probe_audio_file};
 pub use image_demux::{meta_from_raw_geom, parse_image_header_prefix, probe_image_file};
 pub use image_pix::{ImageContainer, ImageMeta, ImagePixFmt};

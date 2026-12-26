@@ -4,6 +4,7 @@ mod args;
 mod bin_stream;
 mod config_hash;
 mod config_yaml;
+mod crypto_cli;
 mod extract_par;
 mod media_stream;
 mod mount_cmd;
@@ -22,7 +23,7 @@ use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{EncodedBlock, decode_block, encode_block_framed};
 use tipiti_core::{
-    ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DedupKey, DedupRef,
+    ALGO_STORE, ArchiveWriter, ContentKind, DedupKey, DedupRef,
     DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
     is_ustar_archive, validate_entry_path,
 };
@@ -212,8 +213,10 @@ fn cmd_create(raw_args: &[String]) -> Result<(), String> {
 
     // Fail fast before creating output file if free space is below headroom.
     tipiti_hw::check_disk_headroom(&opts.archive, 0, opts.cfg.disk_headroom)?;
+    let cipher = crypto_cli::build_create_cipher(&opts.crypto)?;
+    let use_dedup = if cipher.is_some() && !opts.cli_dedup_explicit { false } else { opts.cfg.dedup };
 
-    let mut dedup = if !opts.cfg.dedup {
+    let mut dedup = if !use_dedup {
         DedupStore::disabled()
     } else if opts.cfg.disk_swap {
         let dir = opts.archive.parent().unwrap_or_else(|| Path::new("."));
@@ -222,7 +225,7 @@ fn cmd_create(raw_args: &[String]) -> Result<(), String> {
         DedupStore::in_memory(opts.cfg.max_in_memory_dedup_entries())
     };
 
-    let res = run_create_streaming(&opts, inputs, &mut dedup);
+    let res = run_create_streaming(&opts, inputs, &mut dedup, cipher);
     if res.is_err() {
         let _ = fs::remove_file(&opts.archive);
     }
@@ -233,10 +236,12 @@ fn run_create_streaming(
     opts: &args::CreateOpts,
     inputs: Vec<(String, PathBuf)>,
     dedup: &mut DedupStore,
+    cipher: Option<std::sync::Arc<dyn tipiti_core::ArchiveCipher>>,
 ) -> Result<(), String> {
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
-    let mut writer = ArchiveWriter::create(&opts.archive)?;
+    let encrypted = cipher.is_some();
+    let mut writer = ArchiveWriter::create_with_cipher(&opts.archive, cipher)?;
     let mut total_raw = 0u64;
     let mut dedup_saved = 0u64;
     let mut dedup_hits = 0u64;
@@ -311,38 +316,36 @@ fn run_create_streaming(
 
     let (arch_bytes, nentries) = writer.finish()?;
     let pct = if total_raw > 0 { (arch_bytes as f64 / total_raw as f64) * 100.0 } else { 100.0 };
+    let enc_tag = if encrypted { ", encrypted=pqc-hybrid" } else { "" };
     let prof_tag = if opts.policy.show_profile_tag() { format!(", profile={}", opts.policy.label) } else { String::new() };
     if lossy_on {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}{}, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}{}{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), opts.policy.lossy_summary(), lossless_protected, prof_tag,
+            format_size(dedup_saved), opts.policy.lossy_summary(), lossless_protected, prof_tag, enc_tag,
             format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     } else {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved{}, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved{}{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), prof_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
+            format_size(dedup_saved), prof_tag, enc_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     }
     Ok(())
 }
 
 fn cmd_list(args: &[String]) -> Result<(), String> {
-    if args.is_empty() {
-        return Err("usage: tipiti list <archive>".into());
-    }
-    let path = Path::new(&args[0]);
+    let (path, crypto) = args::parse_list(args)?;
     let mut head = [0u8; 512];
-    if let Ok(mut f) = File::open(path) {
+    if let Ok(mut f) = File::open(&path) {
         let n = f.read(&mut head).unwrap_or(0);
         if is_ustar_archive(&head[..n]) {
             println!("detected POSIX ustar archive: {}", path.display());
-            return list_ustar(path);
+            return list_ustar(&path);
         }
     }
-    let reader = ArchiveReader::open(path)?;
+    let reader = crypto_cli::open_archive_with_crypto(&path, &crypto)?;
     for e in &reader.entries {
         println!(
             "{:>10}  {:>5}/{:<3}  {:016x}  {}",
@@ -381,7 +384,7 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_extract(raw_args, &base_cfg)?;
-    let reader = ArchiveReader::open(&opts.archive)?;
+    let reader = crypto_cli::open_archive_with_crypto(&opts.archive, &opts.crypto)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let targets: Vec<_> = reader
         .entries
@@ -425,7 +428,7 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
 fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_verify(raw_args, &base_cfg)?;
-    let mut reader = ArchiveReader::open(&opts.archive)?;
+    let mut reader = crypto_cli::open_archive_with_crypto(&opts.archive, &opts.crypto)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let total_refs = reader.blocks.len();
 
@@ -498,7 +501,8 @@ fn main() -> ExitCode {
         "create" => cmd_create(&raw[1..]), "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
         "list" => cmd_list(&raw[1..]), "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]), "mount" => mount_cmd::cmd_mount(&raw[1..]),
-        "config" => config_yaml::cmd_config(&raw[1..]), "probe" => cmd_probe(),
+        "config" => config_yaml::cmd_config(&raw[1..]), "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
+        "probe" => cmd_probe(),
         other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };
     match res {

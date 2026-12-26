@@ -87,7 +87,11 @@ impl VirtualFs {
 
     /// Opens an archive index and initializes the concurrent block cache and read-ahead pool.
     pub fn open_with_options(path: &Path, opts: VfsOptions) -> Result<Self, String> {
-        let reader = Arc::new(ArchiveReader::open(path)?);
+        Self::open_with_reader(Arc::new(ArchiveReader::open(path)?), opts)
+    }
+
+    /// Initializes the VFS from an already-opened (plaintext or PQC-unlocked) archive reader.
+    pub fn open_with_reader(reader: Arc<ArchiveReader>, opts: VfsOptions) -> Result<Self, String> {
         let mut nodes: Vec<VfsNode> = Vec::new();
         nodes.push(VfsNode::Dir {
             parent: 1,

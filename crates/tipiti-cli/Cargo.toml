@@ -11,4 +11,5 @@ path = "src/main.rs"
 
 [dependencies]
 tipiti-core = { path = "../tipiti-core" }
+tipiti-crypto = { path = "../tipiti-crypto" }
 tipiti-hw = { path = "../tipiti-hw" }

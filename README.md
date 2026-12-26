@@ -191,6 +191,20 @@ cargo test --workspace    # runs full unit and integration suite
 ./target/release/tipiti probe
 ```
 
+## Post-Quantum Hybrid Encryption (`ML-KEM-1024` + `X25519` + `ChaCha20-Poly1305`)
+
+Encrypt archives with **Compress-then-Encrypt** (`TPQE v1` envelope, per-block AEAD, zero on-disk block metadata, encrypted Central Index, and zero-extraction `tipiti mount` in RAM) using audited RustCrypto crates isolated in `crates/tipiti-crypto` (keeping `tipiti-core` at zero external dependencies):
+
+```sh
+./target/release/tipiti keygen -o backup.key > backup.pub      # mode 0600 identity + tipiti1pub:...
+./target/release/tipiti create vault.tipiti /data --recipient backup.pub [--passphrase-file pass.txt]
+./target/release/tipiti list vault.tipiti --identity backup.key
+./target/release/tipiti verify vault.tipiti --identity backup.key
+./target/release/tipiti extract vault.tipiti -C out/ --identity backup.key
+./target/release/tipiti mount vault.tipiti /tmp/my-mnt --identity backup.key
+```
+Supports multiple `--recipient` keys/files, `Argon2id` passphrase fallback (`--passphrase-file` / `--encrypt` with `TIPITI_PASSPHRASE`), and `TIPITI_IDENTITY`. Default dedup is disabled when encrypting unless `--dedup` is passed explicitly.
+
 ## License
 
 Source-Available Commercial & Non-Commercial Copyleft License (`LicenseRef-Tipiti-NC-MITNC-1.0`) — see [LICENSE](LICENSE):

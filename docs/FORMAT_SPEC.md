@@ -35,13 +35,13 @@ Tipiti v1 is an indexed, random-access compression container designed for both l
 | Offset | Size | Type | Field | Description |
 | ---: | ---: | :--- | :--- | :--- |
 | `0` | `6` | `[u8; 6]` | `magic` | ASCII `TPTI\x00\x01` (`54 50 54 49 00 01`); legacy read-compat: `TARL\x00\x01` |
-| `6` | `2` | `u16` | `flags` | Reserved feature bitmask (currently `0`) |
+| `6` | `2` | `u16` | `flags` | Feature bitmask: `0x0000` (plaintext), `0x0001` (`FLAG_ENCRYPTED` — PQC hybrid `TPQE v1`, Section 8) |
 | `8` | `1` | `u8` | `block_size_log2` | Nominal default block size is `2^N` bytes (written as `20` = `1 MiB` = `DEFAULT_BLOCK_SIZE`); domain-segmented blocks (e.g., video GOPs, image strips, and `4 MiB` line-aligned `StructuredNdjson` blocks clamped to `page_size`) record their exact `raw_len` individually |
 | `9` | `1` | `u8` | `algo_id` | Default archive backend (`1` = `ALGO_ZSTD`) |
 | `10` | `2` | `[u8; 2]` | `reserved0` | Must be zero |
 | `12` | `8` | `u64` | `created_unix_ns` | Archive creation timestamp in Unix nanoseconds |
 | `20` | `4` | `u32` | `header_crc32c` | CRC32C (Castagnoli) over header bytes `0..20` |
-| `24` | `40` | `[u8; 40]` | `reserved1` | Must be zero |
+| `24` | `40` | `[u8; 40]` | `reserved1` | When `FLAG_ENCRYPTED` is set, bytes `24..28` store `crypto_hdr_len: u32 LE` (`1..=1048576`) and bytes `28..64` are zero; otherwise all 40 bytes are zero |
 
 ---
 
@@ -210,7 +210,33 @@ When opening an archive, readers must validate:
 
 ---
 
-## 8. Versioning & Legacy Compatibility
+## 8. Post-Quantum Hybrid Encryption (`FLAG_ENCRYPTED = 0x0001`, `TPQE v1`)
+
+When `hdr.flags & 0x0001 != 0`, Tipiti applies **Compress-then-Encrypt** using the isolated `tipiti-crypto` crate (keeping `tipiti-core` free of external dependencies via the `ArchiveCipher` trait):
+
+1. **Crypto Envelope (`TPQE v1`, immediately after the 64-byte File Header):**
+   - Bytes `0..4`: ASCII `TPQE`
+   - Byte `4`: `version = 1`
+   - Byte `5`: `suite = 1` (`ChaCha20-Poly1305` AEAD + `HKDF-SHA512`)
+   - Bytes `6..8`: `recipient_count: u16 LE` (`1..=64`)
+   - Bytes `8..40`: `file_salt` (32 random bytes)
+   - Followed by `recipient_count` slots (`[kind: u8, body_len: u16 LE, body]`):
+     - `kind = 1` (`RECIPIENT_HYBRID_PQC`, 1,656 B): `fingerprint (8 B) || epk_x25519 (32 B) || ct_mlkem1024 (1,568 B) || wrapped_dek (48 B)`. Combines **NIST FIPS 203 `ML-KEM-1024`** + **`X25519`** via `HKDF-SHA512`.
+     - `kind = 2` (`RECIPIENT_ARGON2ID`, 76 B): `m_cost_kib: u32 LE || t_cost: u32 LE || p_cost: u32 LE || salt (16 B) || wrapped_dek (48 B)`. Defaults: `64 MiB`, `t=3`, `p=4` (reader caps `m_cost <= 512 MiB`, `t/p <= 16`).
+2. **Per-block AEAD & zero metadata leakage:**
+   - Keys and nonce prefixes derive from `HKDF-SHA512(file_salt, DEK)` bound to `SHA-256(TPQE_envelope)`.
+   - Each block uses a unique 12-byte nonce (`block_nonce_prefix[4] || payload_offset_be[8]`) and AAD (`payload_offset LE || raw_len LE || transform_id || algo_id`).
+   - On disk, encrypted 20-byte block headers zero `raw_len`, `xxh64`, `transform_id`, and `algo_id`, storing only `comp_len`.
+   - Default deduplication is automatically disabled when encryption is enabled unless `--dedup` is passed explicitly.
+3. **Encrypted Central Index:**
+   - The full Central Index (entry paths, sizes, timestamps, block records, plaintext `xxh64` tags) is encrypted with a separate `index_key`, `index_nonce`, and AAD (`index_offset LE || entry_count LE`).
+   - Readers without a matching `--identity` / `TIPITI_IDENTITY` or `--passphrase-file` / `TIPITI_PASSPHRASE` cannot run `list`, `verify`, `extract`, or `mount`.
+4. **Zero-extraction `tipiti mount`:**
+   - Authenticated random-access `pread` decrypts only the requested block(s) in RAM via `VirtualFs::open_with_reader`; plaintext is never written to disk.
+
+---
+
+## 9. Versioning & Legacy Compatibility
 
 - **Format evolution (`FORMAT_VERSION = 1`):** New codecs and improvements are introduced via new `transform_id` assignments or versioned inner envelope tags (e.g., `VID1`/`VID2` carrying both `v1.6` V6 tags and legacy H5 decoders) without breaking the outer 64/20/28/48/32-byte v1 container layout.
 - **Legacy `.tarl` v1:** Archives carrying `TARL\x00\x01` / `LRAT` use the identical binary layout and are read transparently by `ArchiveReader::open`.
@@ -218,11 +244,14 @@ When opening an archive, readers must validate:
 
 ---
 
-## 9. Reference Implementation
+## 10. Reference Implementation
 
-The canonical Rust reference implementation lives in `crates/tipiti-core/src/`:
+The canonical Rust reference implementation lives in `crates/tipiti-core/src/` (and `crates/tipiti-crypto/src/`):
 
 - [`format.rs`](../crates/tipiti-core/src/format.rs) — container constants, `ArchiveWriter`, `ArchiveReader`, index serialization/parsing
+- [`format_crypto.rs`](../crates/tipiti-core/src/format_crypto.rs) — zero-dependency `ArchiveCipher` trait, `FLAG_ENCRYPTED`, AAD builders
+- [`envelope.rs`](../crates/tipiti-crypto/src/envelope.rs) — `TPQE v1` envelope (`ML-KEM-1024` + `X25519` + `Argon2id` + `ChaCha20-Poly1305`)
+- [`keys.rs`](../crates/tipiti-crypto/src/keys.rs) — hybrid key generation, `tipiti1pub:` encoding, `0600` keyfile persistence
 - [`block_codec.rs`](../crates/tipiti-core/src/block_codec.rs) — `encode_*_framed`, `decode_block`, MDL selection, algorithm/transform dispatch
 - [`checksum.rs`](../crates/tipiti-core/src/checksum.rs) — pure-Rust `crc32c`, `xxh64`, and streaming `Xxh64Hasher`
 - [`router.rs`](../crates/tipiti-core/src/router.rs) — content classification, Shannon entropy probe, `is_ustar_archive`, `validate_entry_path`

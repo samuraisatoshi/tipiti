@@ -2,6 +2,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
@@ -72,7 +73,9 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
         Some(b) => format_size(b as u64),
         None => format!("auto(<={})", format_size(eff_buf as u64)),
     };
-    let vfs = VirtualFs::open_with_options(&opts.archive, vfs_opts)?;
+    let reader = Arc::new(crate::crypto_cli::open_archive_with_crypto(&opts.archive, &opts.crypto)?);
+    let enc_label = if reader.is_encrypted() { ", encrypted=pqc-hybrid" } else { "" };
+    let vfs = VirtualFs::open_with_reader(reader, vfs_opts)?;
     let files = vfs.node_count().saturating_sub(1);
     let raw_bytes = vfs.total_raw_bytes();
     let srv = Nfs3Server::bind(vfs, opts.port)?.with_max_clients(opts.max_clients);
@@ -90,7 +93,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
 
     if opts.serve_only {
         println!(
-            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
+            "serving {} ({} entries, {} raw) on 127.0.0.1:{} (ro NFSv3{enc_label}, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
             opts.archive.display(), files, format_size(raw_bytes), port,
             format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );
@@ -103,7 +106,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
             return Err(e);
         }
         println!(
-            "mounted {} -> {} ({} entries, {} raw, ro NFSv3 127.0.0.1:{}, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
+            "mounted {} -> {} ({} entries, {} raw, ro NFSv3{enc_label} 127.0.0.1:{}, cache={}, buffer={}, workers={}, readahead={}, max_clients={})",
             opts.archive.display(), mnt.display(), files, format_size(raw_bytes), port,
             format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );

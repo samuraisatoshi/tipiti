@@ -191,6 +191,20 @@ cargo test --workspace
 ./target/release/tipiti probe
 ```
 
+## Criptografia Híbrida Pós-Quântica (`ML-KEM-1024` + `X25519` + `ChaCha20-Poly1305`)
+
+Proteja arquivos `.tipiti` com **Compress-then-Encrypt** (envelope `TPQE v1`, AEAD por bloco, metadados de bloco zerados em disco, Índice Central criptografado e `tipiti mount` direto na RAM sem extração), isolado em `crates/tipiti-crypto` com crates auditadas RustCrypto (mantendo `tipiti-core` com zero dependências externas):
+
+```sh
+./target/release/tipiti keygen -o backup.key > backup.pub      # identidade 0600 + tipiti1pub:...
+./target/release/tipiti create cofre.tipiti /data --recipient backup.pub [--passphrase-file pass.txt]
+./target/release/tipiti list cofre.tipiti --identity backup.key
+./target/release/tipiti verify cofre.tipiti --identity backup.key
+./target/release/tipiti extract cofre.tipiti -C saida/ --identity backup.key
+./target/release/tipiti mount cofre.tipiti /tmp/meu-disco --identity backup.key
+```
+Suporta múltiplos destinatários (`--recipient`), senha forte `Argon2id` (`--passphrase-file` / `--encrypt` com `TIPITI_PASSPHRASE`) e `TIPITI_IDENTITY`. A deduplicação padrão é desativada automaticamente em arquivos criptografados (exceto se `--dedup` for passado explicitamente).
+
 ## Licença
 
 Licença Source-Available Comercial e Não Comercial Copyleft (`LicenseRef-Tipiti-NC-MITNC-1.0`) — veja [LICENSE](LICENSE):

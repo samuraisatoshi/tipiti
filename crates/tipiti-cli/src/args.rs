@@ -1,6 +1,7 @@
 // CLI flag parsing for tipiti inspect, create, extract, and verify commands.
 use crate::config_hash::{ConfigChecksum, parse_md5_hex, parse_sha256_hex};
 use crate::config_yaml;
+use crate::crypto_cli::{CryptoCreateArgs, CryptoOpenArgs, parse_create_crypto_flag, parse_open_crypto_flag};
 use crate::profile::{BuiltinProfile, CompressionPolicy, validate_block_size, validate_level};
 use std::path::PathBuf;
 use tipiti_core::{
@@ -22,6 +23,7 @@ pub fn usage() -> &'static str {
        verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
        mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
        config <init|check|hash> ...         Generate, validate, or hash tipiti.yaml\n\
+       keygen [-o key] [--pub-from key]       Generate or export PQC hybrid identity\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
      Resource, Profile, Lossy & Safety Flags:\n\
@@ -32,6 +34,11 @@ pub fn usage() -> &'static str {
        --config PATH          Explicit YAML config file (or set TIPITI_CONFIG env var)\n\
        --config-sha256 HEX    Verify YAML config SHA-256 (or TIPITI_CONFIG_SHA256)\n\
        --config-md5 HEX       Verify YAML config MD5 (or TIPITI_CONFIG_MD5; legacy)\n\
+       --recipient KEY|FILE   Encrypt for PQC hybrid recipient (ML-KEM-1024+X25519)\n\
+       --identity FILE        Unlock encrypted archive with PQC identity (TIPITI_IDENTITY)\n\
+       --passphrase-file FILE Passphrase file for Argon2id encrypt/unlock\n\
+       --passphrase TEXT      Inline passphrase for Argon2id (or TIPITI_PASSPHRASE)\n\
+       --encrypt              Enable Argon2id encryption using TIPITI_PASSPHRASE\n\
        --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
        --threads N            Limit worker threads for create/extract/verify (default: auto)\n\
        --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
@@ -85,6 +92,8 @@ pub struct CreateOpts {
     pub raw_geom: Option<RawGeom>,
     pub policy: CompressionPolicy,
     pub threads: Option<usize>,
+    pub crypto: CryptoCreateArgs,
+    pub cli_dedup_explicit: bool,
 }
 
 fn finalize_lossy(
@@ -122,12 +131,14 @@ pub struct ExtractOpts {
     pub max_output: u64,
     pub disk_headroom: u64,
     pub threads: Option<usize>,
+    pub crypto: CryptoOpenArgs,
 }
 
 pub struct VerifyOpts {
     pub archive: PathBuf,
     pub page_size: usize,
     pub threads: Option<usize>,
+    pub crypto: CryptoOpenArgs,
 }
 
 pub struct MountOpts {
@@ -140,6 +151,7 @@ pub struct MountOpts {
     pub max_clients: usize,
     pub port: u16,
     pub serve_only: bool,
+    pub crypto: CryptoOpenArgs,
 }
 
 fn parse_threads(raw: &str) -> Result<usize, String> {
@@ -204,7 +216,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     let mut positional = Vec::new();
     let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
     let (mut profile_name, mut cli_level, mut cli_block, mut config_path) = (None, None, None, None::<PathBuf>);
-    let (mut cfg_sha256, mut cfg_md5) = (None, None);
+    let (mut cfg_sha256, mut cfg_md5, mut crypto) = (None, None, CryptoCreateArgs::default());
     let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu) =
         (false, false, false, false, false, false);
     let mut i = 0usize;
@@ -223,6 +235,11 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
             "--config" => config_path = Some(PathBuf::from(next_val(args, &mut i, "--config")?)),
             "--config-sha256" => cfg_sha256 = Some(parse_sha256_hex(next_val(args, &mut i, "--config-sha256")?)?),
             "--config-md5" => cfg_md5 = Some(parse_md5_hex(next_val(args, &mut i, "--config-md5")?)?),
+            f @ ("--recipient" | "--passphrase" | "--passphrase-file") => {
+                let v = next_val(args, &mut i, f)?;
+                parse_create_crypto_flag(f, Some(v), &mut crypto)?;
+            }
+            "--encrypt" => { parse_create_crypto_flag("--encrypt", None, &mut crypto)?; }
             "--page-size" => { cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize; cli_page = true; }
             "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
             "--memory-limit" => { cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?; cli_mem = true; }
@@ -278,15 +295,29 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup })
+}
+
+pub fn parse_list(args: &[String]) -> Result<(PathBuf, CryptoOpenArgs), String> {
+    let (mut crypto, mut pos) = (CryptoOpenArgs::default(), Vec::new());
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
+                parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
+            }
+            f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for list")),
+            p => pos.push(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    if pos.len() != 1 { return Err("usage: tipiti list <archive> [--identity FILE] [--passphrase-file FILE]".into()); }
+    Ok((pos.remove(0), crypto))
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
-    let mut dest = PathBuf::from(".");
-    let mut max_output = cfg.max_output;
-    let mut disk_headroom = cfg.disk_headroom;
-    let mut threads = None;
-    let mut positional = Vec::new();
+    let (mut dest, mut max_output, mut disk_headroom) = (PathBuf::from("."), cfg.max_output, cfg.disk_headroom);
+    let (mut threads, mut crypto, mut positional) = (None, CryptoOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -294,6 +325,9 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
             "--max-output" => max_output = parse_size(next_val(args, &mut i, "--max-output")?)?,
             "--disk-headroom" => disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
             "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
+            f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
+                parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
+            }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for extract")),
             p => positional.push(p.to_string()),
         }
@@ -303,18 +337,19 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
         return Err("usage: tipiti extract <archive.tipiti> [-C dir] [--max-output SIZE] [entry...]".into());
     }
     let archive = PathBuf::from(positional.remove(0));
-    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom, threads })
+    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom, threads, crypto })
 }
 
 pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts, String> {
-    let mut page_size = cfg.page_size;
-    let mut threads = None;
-    let mut positional = Vec::new();
+    let (mut page_size, mut threads, mut crypto, mut positional) = (cfg.page_size, None, CryptoOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             "--page-size" => page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
             "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
+            f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
+                parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
+            }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for verify")),
             p => positional.push(PathBuf::from(p)),
         }
@@ -323,35 +358,25 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
     if positional.len() != 1 {
         return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
     }
-    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024), threads })
+    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024), threads, crypto })
 }
 
 pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize) -> Result<MountOpts, String> {
     let mut cache_bytes = default_cache;
     let mut cache_explicit = false;
     let mut buffer_bytes: Option<usize> = None;
-    let mut workers = default_workers;
-    let mut readahead = 0usize;
-    let mut max_clients = 64usize;
-    let mut port = 0u16;
-    let mut serve_only = false;
-    let mut positional = Vec::new();
+    let (mut workers, mut readahead, mut max_clients, mut port, mut serve_only) = (default_workers, 0usize, 64usize, 0u16, false);
+    let (mut crypto, mut positional) = (CryptoOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
-            "--cache-size" => {
-                cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize;
-                cache_explicit = true;
-            }
+            "--cache-size" => { cache_bytes = parse_size(next_val(args, &mut i, "--cache-size")?)? as usize; cache_explicit = true; }
             "--buffer-size" => {
                 let raw = next_val(args, &mut i, "--buffer-size")?;
-                if raw.eq_ignore_ascii_case("auto") || raw.trim() == "0" {
-                    buffer_bytes = None;
-                } else {
+                if raw.eq_ignore_ascii_case("auto") || raw.trim() == "0" { buffer_bytes = None; }
+                else {
                     let b = parse_size(raw)? as usize;
-                    if b < 1024 * 1024 {
-                        return Err("--buffer-size must be at least 1M or 'auto'".into());
-                    }
+                    if b < 1024 * 1024 { return Err("--buffer-size must be at least 1M or 'auto'".into()); }
                     buffer_bytes = Some(b);
                 }
             }
@@ -360,6 +385,9 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
             "--max-clients" => max_clients = next_val(args, &mut i, "--max-clients")?.parse().map_err(|_| "invalid --max-clients")?,
             "--port" => port = next_val(args, &mut i, "--port")?.parse().map_err(|_| "invalid --port")?,
             "--serve-only" => serve_only = true,
+            f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
+                parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
+            }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for mount")),
             p => positional.push(PathBuf::from(p)),
         }
@@ -371,24 +399,14 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
     cache_bytes = cache_bytes.max(1024 * 1024);
     if let Some(buf) = buffer_bytes {
         if cache_explicit && buf > cache_bytes {
-            return Err(format!(
-                "--buffer-size ({}) cannot exceed --cache-size ({})",
-                format_size(buf as u64), format_size(cache_bytes as u64)
-            ));
+            return Err(format!("--buffer-size ({}) cannot exceed --cache-size ({})", format_size(buf as u64), format_size(cache_bytes as u64)));
         }
-        if !cache_explicit && buf.saturating_mul(2) > cache_bytes {
-            cache_bytes = buf.saturating_mul(2);
-        }
+        if !cache_explicit && buf.saturating_mul(2) > cache_bytes { cache_bytes = buf.saturating_mul(2); }
     }
     let archive = positional.remove(0);
     let mountpoint = positional.pop();
-    if !serve_only && mountpoint.is_none() {
-        return Err("mountpoint is required unless --serve-only is set".into());
-    }
-    Ok(MountOpts {
-        archive, mountpoint, cache_bytes, buffer_bytes,
-        workers: workers.clamp(1, 16), readahead, max_clients: max_clients.clamp(1, 512), port, serve_only,
-    })
+    if !serve_only && mountpoint.is_none() { return Err("mountpoint is required unless --serve-only is set".into()); }
+    Ok(MountOpts { archive, mountpoint, cache_bytes, buffer_bytes, workers: workers.clamp(1, 16), readahead, max_clients: max_clients.clamp(1, 512), port, serve_only, crypto })
 }
 
 #[cfg(test)]

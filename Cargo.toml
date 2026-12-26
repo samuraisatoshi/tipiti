@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/tipiti-core",
+    "crates/tipiti-crypto",
     "crates/tipiti-hw",
     "crates/tipiti-cli",
 ]
