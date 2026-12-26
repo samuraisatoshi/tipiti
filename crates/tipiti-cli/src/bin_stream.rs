@@ -1,4 +1,5 @@
 // Streaming encoder for executables, shared libraries, Fat Mach-O, static archives, and fonts.
+use crate::profile::{CompressionPolicy, DomainType};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -9,7 +10,6 @@ use tipiti_core::{
 };
 
 pub type StreamSummary = (u64, u64, (u8, u8));
-const BIN_BLOCK_SIZE: usize = 16 * 1024 * 1024;
 
 fn is_macho_slice(f: &mut File, off: u64) -> bool {
     let mut magic = [0u8; 4];
@@ -22,14 +22,19 @@ fn is_macho_slice(f: &mut File, off: u64) -> bool {
     )
 }
 
-/// Streams recognized binary containers in 16 MiB windows with ARM64-only BCJ slice alignment.
+/// Streams recognized binary containers with ARM64-only BCJ slice alignment.
 pub fn try_stream_binary(
     full_path: &Path,
+    policy: &CompressionPolicy,
+    page_size: usize,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
     headroom: u64,
 ) -> Result<Option<StreamSummary>, String> {
+    let bpol = policy.resolve(DomainType::Binary);
+    let bin_block_size = bpol.effective_block_size(DomainType::Binary, page_size);
+    let zstd_level = bpol.level;
     let mut f = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
     let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", full_path.display()))?.len();
     if file_size < 4096 { return Ok(None); }
@@ -53,7 +58,7 @@ pub fn try_stream_binary(
         let mut est_bytes = 0u64;
         for _ in 0..batch_cap {
             if offset >= file_size { break; }
-            let take = (file_size - offset).min(BIN_BLOCK_SIZE as u64) as usize;
+            let take = (file_size - offset).min(bin_block_size as u64) as usize;
             let mut raw = vec![0u8; take];
             f.read_exact(&mut raw).map_err(|e| format!("read {}: {e}", full_path.display()))?;
             hasher.update(&raw);
@@ -65,7 +70,7 @@ pub fn try_stream_binary(
         tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
         let encoded: Vec<Result<EncodedBlock, String>> =
             tipiti_hw::parallel_map(jobs, cores, |(raw, slices)| {
-                encode_bin_block_framed(&raw, &slices, 3)
+                encode_bin_block_framed(&raw, &slices, zstd_level)
             });
         for r in encoded {
             let rec = writer.write_encoded_block(r?)?;

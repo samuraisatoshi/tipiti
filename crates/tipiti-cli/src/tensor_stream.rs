@@ -1,4 +1,5 @@
 // CLI tensor container inspection and bounded-RAM region-aware streaming.
+use crate::profile::{CompressionPolicy, DomainType};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -6,7 +7,7 @@ use std::path::Path;
 use tipiti_core::format::{EncodedBlock, encode_block_framed, encode_tensor_block_framed};
 use tipiti_core::tensor_parse::{TensorLayout, inspect_file};
 use tipiti_core::{
-    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey,
+    ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, ContentKind, DedupKey,
     DedupRef, DedupStore, TRANSFORM_NONE, TRANSFORM_TENSOR_AUTO, TensorDtype, Xxh64Hasher,
     classify, format_size, parse_avi_header_prefix, parse_pnm16_header, shannon_entropy,
 };
@@ -172,6 +173,7 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
     writer: &mut ArchiveWriter,
     dedup: &mut DedupStore,
     batch: Vec<(Option<TensorDtype>, Vec<u8>)>,
+    zstd_level: i32,
     cores: usize,
     use_gpu_prefilter: bool,
     archive_path: &Path,
@@ -237,8 +239,8 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
 
     let encoded: Vec<Result<EncodedBlock, String>> =
         tipiti_hw::parallel_map(unique_jobs, cores, |(dt, raw)| match dt {
-            Some(d) => encode_tensor_block_framed(d, &raw, 3),
-            None => encode_block_framed(ContentKind::Binary, &raw, 3),
+            Some(d) => encode_tensor_block_framed(d, &raw, zstd_level),
+            None => encode_block_framed(ContentKind::Binary, &raw, zstd_level),
         });
     let mut enc_slots: Vec<Option<EncodedBlock>> = Vec::with_capacity(encoded.len());
     for r in encoded {
@@ -292,6 +294,7 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
 #[allow(clippy::too_many_arguments)] pub fn stream_tensor_file(
     full_path: &Path,
     layout: &TensorLayout,
+    policy: &CompressionPolicy,
     writer: &mut ArchiveWriter,
     dedup: &mut DedupStore,
     page_size: usize,
@@ -302,6 +305,8 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
     dedup_saved: &mut u64,
     dedup_hits: &mut u64,
 ) -> Result<(u64, u64, (u8, u8)), String> {
+    let tpol = policy.resolve(DomainType::Tensors);
+    let target_block = tpol.effective_block_size(DomainType::Tensors, page_size);
     let mut file = File::open(full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
     let mut hasher = Xxh64Hasher::new(0);
     let mut file_bytes = 0u64;
@@ -314,9 +319,9 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
         let chunk_size = match reg.dtype {
             Some(dt) => {
                 let s = dt.block_stride().max(1);
-                (DEFAULT_BLOCK_SIZE / s).max(1) * s
+                (target_block / s).max(1) * s
             }
-            None => DEFAULT_BLOCK_SIZE,
+            None => target_block,
         } as u64;
         let mut rem = reg.byte_len;
         while rem > 0 {
@@ -332,7 +337,7 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
                 let jobs = std::mem::take(&mut batch);
                 batch_bytes = 0;
                 flush_tensor_batch(
-                    writer, dedup, jobs, cores, use_gpu, archive_path, headroom,
+                    writer, dedup, jobs, tpol.level, cores, use_gpu, archive_path, headroom,
                     &mut first_meta, &mut used_tensor_auto, dedup_saved, dedup_hits,
                 )?;
             }
@@ -340,7 +345,7 @@ fn print_tensor_layout(path: &Path, layout: &TensorLayout) {
     }
     if !batch.is_empty() {
         flush_tensor_batch(
-            writer, dedup, batch, cores, use_gpu, archive_path, headroom,
+            writer, dedup, batch, tpol.level, cores, use_gpu, archive_path, headroom,
             &mut first_meta, &mut used_tensor_auto, dedup_saved, dedup_hits,
         )?;
     }

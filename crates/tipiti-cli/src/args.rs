@@ -1,4 +1,6 @@
 // CLI flag parsing for tipiti inspect, create, extract, and verify commands.
+use crate::config_yaml;
+use crate::profile::{BuiltinProfile, CompressionPolicy, validate_block_size, validate_level};
 use std::path::PathBuf;
 use tipiti_core::{
     ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, LossyConfig, LossyPreset, LossyScope, Raw16Mode,
@@ -18,14 +20,20 @@ pub fn usage() -> &'static str {
        extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
        verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
        mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
+       config <init [path] | check <path>>    Generate or validate tipiti.yaml config\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
-     Resource, Lossy & Safety Flags:\n\
+     Resource, Profile, Lossy & Safety Flags:\n\
+       --profile NAME         Profile (fast|balanced|max-stream|archival) or YAML objective\n\
+       --objective NAME       Alias for --profile\n\
+       --level N              Override zstd compression level 1..19\n\
+       --block-size SIZE      Override independent block size (64K..128M, clamped to page)\n\
+       --config PATH          Explicit YAML config file (or set TIPITI_CONFIG env var)\n\
        --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
        --threads N            Limit worker threads for create/extract/verify (default: auto)\n\
        --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
        --disk-swap            Persist global dedup index on disk with bounded RAM cache\n\
-       --no-dedup             Disable cross-file/intra-file block deduplication\n\
+       --dedup / --no-dedup   Force enable or disable block deduplication\n\
        --disk-headroom SIZE   Free disk reserve required before writes (default 64M)\n\
        --max-output SIZE      Max bytes allowed during extract (default 1G)\n\
        --buffer-size SIZE     Mount streaming read-ahead buffer (default: auto)\n\
@@ -72,7 +80,7 @@ pub struct CreateOpts {
     pub inputs: Vec<PathBuf>,
     pub cfg: ResourceConfig,
     pub raw_geom: Option<RawGeom>,
-    pub lossy: LossyConfig,
+    pub policy: CompressionPolicy,
     pub threads: Option<usize>,
 }
 
@@ -192,35 +200,69 @@ pub fn parse_inspect(args: &[String]) -> Result<(PathBuf, Option<RawGeom>, Lossy
 pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOpts, String> {
     let mut positional = Vec::new();
     let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
+    let (mut profile_name, mut cli_level, mut cli_block, mut config_path) = (None, None, None, None::<PathBuf>);
+    let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu) =
+        (false, false, false, false, false, false);
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
-            "--page-size" => cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize,
+            "--profile" | "--objective" => profile_name = Some(next_val(args, &mut i, "--profile")?.to_string()),
+            "--level" => {
+                let raw = next_val(args, &mut i, "--level")?;
+                let l: i32 = raw.parse().map_err(|_| "invalid --level (expected 1..=19)")?;
+                cli_level = Some(validate_level(l)?);
+            }
+            "--block-size" => {
+                let b = parse_size(next_val(args, &mut i, "--block-size")?)? as usize;
+                cli_block = Some(validate_block_size(b)?);
+            }
+            "--config" => config_path = Some(PathBuf::from(next_val(args, &mut i, "--config")?)),
+            "--page-size" => { cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize; cli_page = true; }
             "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
-            "--memory-limit" => cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?,
-            "--disk-headroom" => cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?,
+            "--memory-limit" => { cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?; cli_mem = true; }
+            "--disk-headroom" => { cfg.disk_headroom = parse_size(next_val(args, &mut i, "--disk-headroom")?)?; cli_hdr = true; }
             "--raw-geom" => raw_geom = Some(parse_raw_geom(next_val(args, &mut i, "--raw-geom")?)?),
             "--lossy" => preset = Some(LossyPreset::parse(next_val(args, &mut i, "--lossy")?)?),
             "--quality" => {
                 quality = Some(next_val(args, &mut i, "--quality")?.parse::<u8>().map_err(|_| "invalid --quality (expected 1..=100)")?);
             }
             "--lossy-scope" => scope = Some(LossyScope::parse(next_val(args, &mut i, "--lossy-scope")?)?),
-            "--disk-swap" => cfg.disk_swap = true,
-            "--no-dedup" => cfg.dedup = false,
-            "--gpu" => cfg.use_gpu = Some(true),
-            "--no-gpu" => cfg.use_gpu = Some(false),
+            "--disk-swap" => { cfg.disk_swap = true; cli_swap = true; }
+            "--dedup" => { cfg.dedup = true; cli_dedup = true; }
+            "--no-dedup" => { cfg.dedup = false; cli_dedup = true; }
+            "--gpu" => { cfg.use_gpu = Some(true); cli_gpu = true; }
+            "--no-gpu" => { cfg.use_gpu = Some(false); cli_gpu = true; }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for create")),
             p => positional.push(PathBuf::from(p)),
         }
         i += 1;
     }
+    let env_cfg = config_path.or_else(|| {
+        std::env::var_os("TIPITI_CONFIG").filter(|v| !v.is_empty()).map(PathBuf::from)
+    });
+    let cli_threads = threads.is_some();
+    let mut policy = if let Some(path) = env_cfg {
+        let yaml = config_yaml::load_config(&path)?;
+        config_yaml::apply_config(
+            &yaml, profile_name.as_deref(), &mut cfg, &mut threads,
+            cli_page, cli_threads, cli_mem, cli_hdr, cli_dedup, cli_swap, cli_gpu,
+        )?
+    } else if let Some(name) = profile_name.as_deref() {
+        CompressionPolicy::from_builtin(BuiltinProfile::parse(name)?)
+    } else {
+        CompressionPolicy::default()
+    };
     cfg.validate()?;
+    let cli_lossy_set = preset.is_some() || quality.is_some() || scope.is_some();
     let lossy = finalize_lossy(preset, quality, scope)?;
+    policy.cli_level = cli_level;
+    policy.cli_block_size = cli_block;
+    if cli_lossy_set { policy.cli_lossy = Some(lossy); }
     if positional.len() < 2 {
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, lossy, threads })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads })
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
@@ -361,12 +403,19 @@ mod tests {
     fn test_parse_lossy_flags_and_labels() {
         let base = ResourceConfig::from_ram(8 * 1024 * 1024 * 1024);
         let c0 = parse_create(&sv(&["a.tipiti", "in.txt"]), base.clone()).unwrap();
-        assert!(!c0.lossy.is_enabled());
+        assert!(!c0.policy.any_lossy_enabled());
         let c1 = parse_create(&sv(&["a.tipiti", "in.avi", "--lossy", "streaming", "--lossy-scope", "video"]), base.clone()).unwrap();
-        assert_eq!(c1.lossy.video_quality(), Some(52));
-        assert_eq!(c1.lossy.image_quality(), None);
+        assert_eq!(c1.policy.resolve(crate::profile::DomainType::Video).lossy.video_quality(), Some(52));
+        assert_eq!(c1.policy.resolve(crate::profile::DomainType::Image).lossy.image_quality(), None);
         let c2 = parse_create(&sv(&["a.tipiti", "in.avi", "--quality", "100"]), base.clone()).unwrap();
-        assert!(!c2.lossy.is_enabled());
+        assert!(!c2.policy.any_lossy_enabled());
+        let cp = parse_create(&sv(&["a.tipiti", "in.log", "--profile", "archival", "--level", "12", "--block-size", "2M"]), base.clone()).unwrap();
+        assert_eq!(cp.policy.label, "archival");
+        assert_eq!(cp.policy.resolve(crate::profile::DomainType::Logs).level, 12);
+        assert_eq!(cp.policy.resolve(crate::profile::DomainType::Logs).block_size, Some(2 * 1024 * 1024));
+        assert!(parse_create(&sv(&["a.tipiti", "in.log", "--profile", "bogus"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.log", "--level", "20"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.log", "--block-size", "16K"]), base.clone()).is_err());
         assert_eq!(parse_create(&sv(&["a.tipiti", "in.txt", "--threads", "1"]), base.clone()).unwrap().threads, Some(1));
         assert_eq!(parse_extract(&sv(&["a.tipiti", "--threads", "4"]), &base).unwrap().threads, Some(4));
         assert_eq!(parse_verify(&sv(&["a.tipiti", "--threads", "2"]), &base).unwrap().threads, Some(2));

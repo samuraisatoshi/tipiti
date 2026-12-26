@@ -2,12 +2,15 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod args;
 mod bin_stream;
+mod config_yaml;
 mod extract_par;
 mod media_stream;
 mod mount_cmd;
+mod profile;
 mod tensor_stream;
 
 use args::{algo_label, transform_label, usage};
+use profile::DomainType;
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
@@ -18,12 +21,11 @@ use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 use tipiti_core::format::{EncodedBlock, decode_block, encode_block_framed};
 use tipiti_core::{
-    ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DEFAULT_BLOCK_SIZE, DedupKey, DedupRef,
+    ALGO_STORE, ArchiveReader, ArchiveWriter, ContentKind, DedupKey, DedupRef,
     DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
     is_ustar_archive, validate_entry_path,
 };
 const VERSION: &str = "tipiti 1.6.0 (rust, tipiti-v1 v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
-const NDJSON_BLOCK_SIZE: usize = 4 * 1024 * 1024;
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
@@ -53,13 +55,9 @@ fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> 
     Ok(())
 }
 
-/// Splits a page buffer into line-aligned chunks (4 MiB for NDJSON, clamped to page_size).
-fn split_blocks(buf: &[u8], kind: ContentKind, page_size: usize, is_eof: bool) -> (Vec<Vec<u8>>, usize) {
-    let target = if kind == ContentKind::StructuredNdjson {
-        NDJSON_BLOCK_SIZE.min(page_size.max(DEFAULT_BLOCK_SIZE))
-    } else {
-        DEFAULT_BLOCK_SIZE
-    };
+/// Splits a page buffer into line-aligned chunks targeting `target_block` bytes.
+fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool) -> (Vec<Vec<u8>>, usize) {
+    let target = target_block.max(64 * 1024);
     let mut blocks = Vec::new();
     let mut pos = 0usize;
     while pos < buf.len() {
@@ -88,6 +86,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, page_size: usize, is_eof: bool) -
     writer: &mut ArchiveWriter,
     dedup: &mut DedupStore,
     kind: ContentKind,
+    zstd_level: i32,
     blocks: Vec<Vec<u8>>,
     cores: usize,
     use_gpu_prefilter: bool,
@@ -153,7 +152,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, page_size: usize, is_eof: bool) -
     tipiti_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
 
     let encoded: Vec<Result<EncodedBlock, String>> =
-        tipiti_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, 3));
+        tipiti_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, zstd_level));
     let mut enc_slots: Vec<Option<EncodedBlock>> = Vec::with_capacity(encoded.len());
     for r in encoded {
         enc_slots.push(Some(r?));
@@ -243,34 +242,31 @@ fn run_create_streaming(
     let mut lossless_protected = 0u64;
     let mut io_buf = vec![0u8; opts.cfg.page_size.min(4 * 1024 * 1024)];
 
+    let lossy_on = opts.policy.any_lossy_enabled();
     for (rel, full_path) in inputs {
         let meta = fs::metadata(&full_path).map_err(|e| format!("stat {}: {e}", full_path.display()))?;
         let mode = meta.permissions().mode();
-        let mtime_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i64)
-            .unwrap_or(0);
+        let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i64).unwrap_or(0);
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
         if let Some((fb, ch, (ft, fa))) = media_stream::try_stream_media(
-            &full_path, opts.raw_geom, opts.lossy, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
+            &full_path, opts.raw_geom, &opts.policy, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
         if let Some((fb, ch, (ft, fa))) = bin_stream::try_stream_binary(
-            &full_path, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
+            &full_path, &opts.policy, opts.cfg.page_size, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? {
-            if opts.lossy.is_enabled() { lossless_protected += 1; }
+            if lossy_on { lossless_protected += 1; }
             writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue;
         }
         if let Some(layout) = tipiti_core::tensor_parse::inspect_file(&full_path) {
-            if opts.lossy.is_enabled() { lossless_protected += 1; }
+            if lossy_on { lossless_protected += 1; }
             let (file_bytes, chash, (ft, fa)) = tensor_stream::stream_tensor_file(
-                &full_path, &layout, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
+                &full_path, &layout, &opts.policy, &mut writer, dedup, opts.cfg.page_size, cores, use_gpu,
                 &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
             )?;
             writer.finish_entry(pending, file_bytes, chash, ft, fa); total_raw += file_bytes; continue;
         }
-        if opts.lossy.is_enabled() { lossless_protected += 1; }
+        if lossy_on { lossless_protected += 1; }
         let mut file = File::open(&full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
         let mut hasher = Xxh64Hasher::new(0);
         let mut page = Vec::new();
@@ -281,40 +277,32 @@ fn run_create_streaming(
         loop {
             let n = file.read(&mut io_buf).map_err(|e| format!("read {}: {e}", full_path.display()))?;
             let is_eof = n == 0;
-            if n > 0 {
-                hasher.update(&io_buf[..n]);
-                page.extend_from_slice(&io_buf[..n]);
-                file_bytes += n as u64;
-            }
-            if kind.is_none() && (page.len() >= 4096 || is_eof) {
-                kind = Some(classify(&rel, &page));
-            }
-            if let Some(k) = kind
-                && (page.len() >= opts.cfg.page_size || is_eof)
-            {
+            if n > 0 { hasher.update(&io_buf[..n]); page.extend_from_slice(&io_buf[..n]); file_bytes += n as u64; }
+            if kind.is_none() && (page.len() >= 4096 || is_eof) { kind = Some(classify(&rel, &page)); }
+            if let Some(k) = kind && (page.len() >= opts.cfg.page_size || is_eof) {
+                let dom = DomainType::from_content_kind(k);
+                let rp = opts.policy.resolve(dom);
                 if file_bytes == 0 && is_eof {
                     flush_page_blocks(
-                        &mut writer, dedup, k, vec![Vec::new()], cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, use_gpu,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
                     break;
                 }
-                let (blocks, consumed) = split_blocks(&page, k, opts.cfg.page_size, is_eof);
+                let tgt = rp.effective_block_size(dom, opts.cfg.page_size);
+                let (blocks, consumed) = split_blocks(&page, k, tgt, is_eof);
                 if !blocks.is_empty() {
                     flush_page_blocks(
-                        &mut writer, dedup, k, blocks, cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, blocks, cores, use_gpu,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
                     page.drain(..consumed);
                 }
-                if is_eof {
-                    break;
-                }
+                if is_eof { break; }
             }
         }
-
         let (ft, fa) = first_meta.unwrap_or((TRANSFORM_NONE, ALGO_STORE));
         writer.finish_entry(pending, file_bytes, hasher.finish(), ft, fa);
         total_raw += file_bytes;
@@ -322,18 +310,19 @@ fn run_create_streaming(
 
     let (arch_bytes, nentries) = writer.finish()?;
     let pct = if total_raw > 0 { (arch_bytes as f64 / total_raw as f64) * 100.0 } else { 100.0 };
-    if opts.lossy.is_enabled() {
+    let prof_tag = if opts.policy.show_profile_tag() { format!(", profile={}", opts.policy.label) } else { String::new() };
+    if lossy_on {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), opts.lossy.summary_label(), lossless_protected,
+            format_size(dedup_saved), opts.policy.lossy_summary(), lossless_protected, prof_tag,
             format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     } else {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
+            format_size(dedup_saved), prof_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     }
     Ok(())
@@ -508,7 +497,7 @@ fn main() -> ExitCode {
         "create" => cmd_create(&raw[1..]), "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
         "list" => cmd_list(&raw[1..]), "extract" => cmd_extract(&raw[1..]),
         "verify" => cmd_verify(&raw[1..]), "mount" => mount_cmd::cmd_mount(&raw[1..]),
-        "probe" => cmd_probe(),
+        "config" => config_yaml::cmd_config(&raw[1..]), "probe" => cmd_probe(),
         other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };
     match res {

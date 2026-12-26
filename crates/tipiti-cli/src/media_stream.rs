@@ -1,4 +1,5 @@
 // Media container & raw sample streaming (RAW16, WAV/PCM, and parallel-GOP RIFF/AVI).
+use crate::profile::{CompressionPolicy, DomainType};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -12,7 +13,7 @@ use tipiti_core::format::{
 use tipiti_core::image_demux::{meta_from_raw_geom, probe_image_file};
 use tipiti_core::video_demux::scan_video_gop_segments;
 use tipiti_core::{
-    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE, LossyConfig,
+    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ArchiveWriter, DEFAULT_BLOCK_SIZE,
     Raw16Mode, TRANSFORM_AUDIO_MEDIA, TRANSFORM_IMAGE_MEDIA, TRANSFORM_NONE, TRANSFORM_PCM_AUDIO,
     TRANSFORM_RAW16_MEDIA, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA, Xxh64Hasher,
     parse_pnm16_header, parse_wav_pcm_header,
@@ -23,47 +24,51 @@ pub type StreamSummary = (u64, u64, (u8, u8));
 pub fn try_stream_media(
     full_path: &Path,
     raw_geom: Option<(u32, u32, Raw16Mode)>,
-    lossy: LossyConfig,
+    policy: &CompressionPolicy,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
     headroom: u64,
 ) -> Result<Option<StreamSummary>, String> {
-    let iq = lossy.image_quality();
+    let ipol = policy.resolve(DomainType::Image);
+    let iq = ipol.lossy.image_quality();
     if iq.is_none() {
-        if let Some(s) = try_stream_raw16(full_path, raw_geom, writer, archive_path, headroom)? {
+        if let Some(s) = try_stream_raw16(full_path, raw_geom, ipol.level, writer, archive_path, headroom)? {
             return Ok(Some(s));
         }
-        if let Some(s) = try_stream_broad_image(full_path, None, None, writer, cores, archive_path, headroom)? {
+        if let Some(s) = try_stream_broad_image(full_path, None, None, ipol.level, writer, cores, archive_path, headroom)? {
             return Ok(Some(s));
         }
-    } else if let Some(s) = try_stream_broad_image(full_path, raw_geom, iq, writer, cores, archive_path, headroom)? {
+    } else if let Some(s) = try_stream_broad_image(full_path, raw_geom, iq, ipol.level, writer, cores, archive_path, headroom)? {
         return Ok(Some(s));
     }
-    let aq = lossy.audio_quality();
+    let apol = policy.resolve(DomainType::Audio);
+    let aq = apol.lossy.audio_quality();
     if aq.is_none() {
-        if let Some(s) = try_stream_wav_pcm(full_path, writer, archive_path, headroom)? {
+        if let Some(s) = try_stream_wav_pcm(full_path, apol.level, writer, archive_path, headroom)? {
             return Ok(Some(s));
         }
-        if let Some(s) = try_stream_broad_audio(full_path, None, writer, cores, archive_path, headroom)? {
+        if let Some(s) = try_stream_broad_audio(full_path, None, apol.level, writer, cores, archive_path, headroom)? {
             return Ok(Some(s));
         }
-    } else if let Some(s) = try_stream_broad_audio(full_path, aq, writer, cores, archive_path, headroom)? {
+    } else if let Some(s) = try_stream_broad_audio(full_path, aq, apol.level, writer, cores, archive_path, headroom)? {
         return Ok(Some(s));
     }
-    let vq = lossy.video_quality();
+    let vpol = policy.resolve(DomainType::Video);
+    let vq = vpol.lossy.video_quality();
     if vq.is_none()
-        && let Some(s) = try_stream_avi_video(full_path, writer, cores, archive_path, headroom)?
+        && let Some(s) = try_stream_avi_video(full_path, vpol.level, writer, cores, archive_path, headroom)?
     {
         return Ok(Some(s));
     }
-    try_stream_broad_video(full_path, vq, writer, cores, archive_path, headroom)
+    try_stream_broad_video(full_path, vq, vpol.level, writer, cores, archive_path, headroom)
 }
 
 /// Checks if a file is a 16-bit P6/P5 image or matches explicit `--raw-geom`, and streams it.
 pub fn try_stream_raw16(
     full_path: &Path,
     raw_geom: Option<(u32, u32, Raw16Mode)>,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     archive_path: &Path,
     headroom: u64,
@@ -106,7 +111,7 @@ pub fn try_stream_raw16(
         hasher.update(&pixels);
         let prefix = first_hdr.take().unwrap_or_default();
         tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pixels.len()) as u64, headroom)?;
-        let blk = encode_raw16_block_framed(mode, w, take_rows, &prefix, &pixels, 3)?;
+        let blk = encode_raw16_block_framed(mode, w, take_rows, &prefix, &pixels, zstd_level)?;
         let rec = writer.write_encoded_block(blk)?;
         if rec.transform_id == TRANSFORM_RAW16_MEDIA && rec.algo_id == ALGO_MULTIPLANE {
             used_r16 = true;
@@ -122,6 +127,7 @@ pub fn try_stream_raw16(
 /// Streams a 16/24-bit WAV/PCM file in frame-aligned blocks while preserving header and tail.
 pub fn try_stream_wav_pcm(
     full_path: &Path,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     archive_path: &Path,
     headroom: u64,
@@ -159,7 +165,7 @@ pub fn try_stream_wav_pcm(
         } else { Vec::new() };
         let prefix = first_hdr.take().unwrap_or_default();
         tipiti_hw::check_disk_headroom(archive_path, (prefix.len() + pcm.len() + tail.len()) as u64, headroom)?;
-        let blk = encode_pcm_block_framed(info.channels, info.bytes_per_sample, &prefix, &pcm, &tail, 3)?;
+        let blk = encode_pcm_block_framed(info.channels, info.bytes_per_sample, &prefix, &pcm, &tail, zstd_level)?;
         let rec = writer.write_encoded_block(blk)?;
         if rec.transform_id == TRANSFORM_PCM_AUDIO && rec.algo_id == ALGO_MULTIPLANE {
             used_pcm = true;
@@ -174,6 +180,7 @@ pub fn try_stream_wav_pcm(
 /// Streams a RIFF/AVI (I420 + optional PCM) file encoding GOP segments in parallel across cores.
 pub fn try_stream_avi_video(
     full_path: &Path,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
@@ -211,7 +218,7 @@ pub fn try_stream_avi_video(
         tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
         let encoded: Vec<Result<EncodedBlock, String>> =
             tipiti_hw::parallel_map(jobs, cores, |(seg, raw)| {
-                encode_avi_gop_block_framed(&info, &seg, &raw, 3)
+                encode_avi_gop_block_framed(&info, &seg, &raw, zstd_level)
             });
         for r in encoded {
             let rec = writer.write_encoded_block(r?)?;
@@ -231,6 +238,7 @@ pub fn try_stream_avi_video(
 pub fn try_stream_broad_video(
     full_path: &Path,
     lossy_q: Option<u8>,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
@@ -264,7 +272,7 @@ pub fn try_stream_broad_video(
         type GopJobOut = Result<(EncodedBlock, Option<Vec<u8>>, Vec<u8>), String>;
         let encoded: Vec<GopJobOut> =
             tipiti_hw::parallel_map(jobs, cores, |(seg, raw)| {
-                let (blk, rebuilt) = encode_video_media_gop_framed(&meta, &seg, &raw, lossy_q, 3)?;
+                let (blk, rebuilt) = encode_video_media_gop_framed(&meta, &seg, &raw, lossy_q, zstd_level)?;
                 Ok((blk, rebuilt, raw))
             });
         for r in encoded {
@@ -292,6 +300,7 @@ pub fn try_stream_broad_image(
     full_path: &Path,
     raw_geom: Option<(u32, u32, Raw16Mode)>,
     lossy_q: Option<u8>,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
@@ -358,7 +367,7 @@ pub fn try_stream_broad_image(
         tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
         type ImgStripOut = Result<(EncodedBlock, Option<Vec<u8>>, Vec<u8>, Vec<u8>, Vec<u8>), String>;
         let encoded: Vec<ImgStripOut> = tipiti_hw::parallel_map(jobs, cores, |(sm, pfx, body, trl)| {
-            let (blk, rebuilt) = encode_image_media_block_framed(&sm, &pfx, &body, &trl, lossy_q, 3)?;
+            let (blk, rebuilt) = encode_image_media_block_framed(&sm, &pfx, &body, &trl, lossy_q, zstd_level)?;
             Ok((blk, rebuilt, pfx, body, trl))
         });
         for r in encoded {
@@ -385,6 +394,7 @@ pub fn try_stream_broad_image(
 pub fn try_stream_broad_audio(
     full_path: &Path,
     lossy_q: Option<u8>,
+    zstd_level: i32,
     writer: &mut ArchiveWriter,
     cores: usize,
     archive_path: &Path,
@@ -436,7 +446,7 @@ pub fn try_stream_broad_audio(
         tipiti_hw::check_disk_headroom(archive_path, est_bytes, headroom)?;
         type AudChunkOut = Result<(EncodedBlock, Option<Vec<u8>>, Vec<u8>, Vec<u8>, Vec<u8>), String>;
         let encoded: Vec<AudChunkOut> = tipiti_hw::parallel_map(jobs, cores, |(pfx, pcm, trl)| {
-            let (blk, rebuilt) = encode_audio_media_block_framed(&meta, &pfx, &pcm, &trl, lossy_q, 3)?;
+            let (blk, rebuilt) = encode_audio_media_block_framed(&meta, &pfx, &pcm, &trl, lossy_q, zstd_level)?;
             Ok((blk, rebuilt, pfx, pcm, trl))
         });
         for r in encoded {
