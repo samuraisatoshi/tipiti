@@ -225,6 +225,11 @@ pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u
     let mut pos = 8usize;
     let hdr = pull_mdl(payload, &mut pos)?;
     let tail = pull_mdl(payload, &mut pos)?;
+    let pcm_len = nframes.checked_mul(ch).and_then(|n| n.checked_mul(bps)).ok_or("pcm size overflow")?;
+    let total_len = hdr.len().checked_add(pcm_len).and_then(|n| n.checked_add(tail.len())).ok_or("pcm total overflow")?;
+    if total_len != expected_raw_len {
+        return Err(format!("pcm decoded length mismatch: {total_len} != {expected_raw_len}"));
+    }
 
     let mut chans = Vec::with_capacity(ch);
     for _ in 0..ch {
@@ -271,11 +276,6 @@ pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u
         }
     }
 
-    let pcm_len = nframes.checked_mul(ch).and_then(|n| n.checked_mul(bps)).ok_or("pcm size overflow")?;
-    let total_len = hdr.len().checked_add(pcm_len).and_then(|n| n.checked_add(tail.len())).ok_or("pcm total overflow")?;
-    if total_len != expected_raw_len {
-        return Err(format!("pcm decoded length mismatch: {total_len} != {expected_raw_len}"));
-    }
     let mut out = Vec::with_capacity(total_len);
     out.extend_from_slice(&hdr);
     for f in 0..nframes {

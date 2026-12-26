@@ -68,3 +68,31 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  fuzz-smoke:
+    name: ubuntu-latest cargo-fuzz smoke-test
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libzstd (Ubuntu)
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: taiki-e/install-action@cargo-fuzz
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: Run cargo-fuzz smoke-test (10s per target)
+        run: |
+          for target in \
+            fuzz_format_open \
+            fuzz_router \
+            fuzz_decode_logs_ndjson \
+            fuzz_decode_tensors \
+            fuzz_decode_media \
+            fuzz_decode_bin; do
+            echo "::group::fuzz $target"
+            cargo fuzz run "$target" -- -max_total_time=10 -rss_limit_mb=2048
+            echo "::endgroup::"
+          done

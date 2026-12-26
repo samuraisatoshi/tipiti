@@ -400,8 +400,18 @@ pub fn decode_frame_h5(
     ctx: &mut VeCtx, blob: &[u8], prev: Option<&[u8]>, w: usize, h: usize, is_key: bool,
 ) -> Result<Vec<u8>, String> {
     if blob.is_empty() { return Err("empty encoded video frame".into()); }
+    if w == 0 || h == 0 || !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+        return Err("invalid video frame dimensions".into());
+    }
+    let fsz = w
+        .checked_mul(h)
+        .and_then(|px| px.checked_mul(3))
+        .map(|b| b / 2)
+        .ok_or("video frame size overflow")?;
+    if fsz > 512 * 1024 * 1024 {
+        return Err("video frame exceeds size limit".into());
+    }
     if is_key { ctx.reset(); }
-    let fsz = w * h * 3 / 2;
     match blob[0] {
         TAG_RAW_ZSTD => zstd_ffi::decompress(&blob[1..], fsz),
         TAG_H5_INTRA => Ok(dec_frame_intra(ctx, &blob[1..], w, h)),

@@ -118,3 +118,32 @@ fn test_router_classify_and_demux_never_panic_on_truncated_inputs() {
         }
     }
 }
+
+#[test]
+fn test_fuzz_baseline_regressions_no_oom_no_panic() {
+    // 1. fuzz_decode_logs_ndjson OOM (zstd expected size > frame header / limit)
+    let logs_oom: &[u8] = &[190, 63, 190, 190, 0, 190, 190, 74];
+    check_decode(3, 1, u32::from(u16::from_le_bytes([logs_oom[1], logs_oom[2]])), &logs_oom[3..]);
+    // 2. fuzz_decode_tensors OOM (untrusted plane raw_len before zstd header check)
+    let tns_oom: &[u8] = &[
+        10, 117, 117, 1, 1, 2, 255, 255, 255, 226, 0, 8, 213, 1, 1, 1, 117,
+        0, 0, 156, 0, 0, 0, 0, 0, 0, 17, 37, 124, 111, 111, 111, 65, 96,
+    ];
+    check_decode(7, 2, u32::from(u16::from_le_bytes([tns_oom[1], tns_oom[2]])), &tns_oom[3..]);
+    // 3. fuzz_decode_bin OOM (untrusted stage_len before zstd header check)
+    let bin_oom: &[u8] = &[1, 0, 7, 4, 20, 4, 4, 44, 1, 4, 248, 0, 210, 0, 0, 0, 0];
+    check_decode(13, 2, u32::from(u16::from_le_bytes([bin_oom[1], bin_oom[2]])), &bin_oom[3..]);
+    // 4. fuzz_decode_media VID2 w*h*3/2 multiply overflow in decode_frame_h5
+    let mut vid_ovf = b"VID2\0\0\0\0\0\0".to_vec();
+    vid_ovf.extend_from_slice(&[0xcc, 0xcd, 0xcd, 0xcd, 0x88, 0x98, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    check_decode(14, 2, 0x88ff, &vid_ovf);
+    assert!(tipiti_core::zstd_ffi::decompress(&[0x28, 0xb5, 0x2f, 0xfd, 0, 0], usize::MAX).is_err());
+    // 5. pcm_codec OOM when declared nframes exceeds expected_raw_len
+    let mut pcm_oom = vec![1u8, 8, 3, 0, 0xFF, 0xFF, 0xFF, 0x0F];
+    pcm_oom.extend_from_slice(&[0u8; 16]);
+    check_decode(11, 2, 64, &pcm_oom);
+    // 6. bin_homology OOM when n_snps exceeds expected_raw_len
+    let mut snp_oom = vec![0u8, 0x60, 0x00, 0x00, 0x6D];
+    snp_oom.extend_from_slice(&[0u8; 32]);
+    check_decode(13, 2, 64, &snp_oom);
+}

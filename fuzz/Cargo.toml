@@ -1,0 +1,57 @@
+[workspace]
+members = ["."]
+
+[package]
+name = "tipiti-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tipiti-core = { path = "../crates/tipiti-core" }
+
+[[bin]]
+name = "fuzz_format_open"
+path = "fuzz_targets/fuzz_format_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_router"
+path = "fuzz_targets/fuzz_router.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_decode_logs_ndjson"
+path = "fuzz_targets/fuzz_decode_logs_ndjson.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_decode_tensors"
+path = "fuzz_targets/fuzz_decode_tensors.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_decode_media"
+path = "fuzz_targets/fuzz_decode_media.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_decode_bin"
+path = "fuzz_targets/fuzz_decode_bin.rs"
+test = false
+doc = false
+bench = false

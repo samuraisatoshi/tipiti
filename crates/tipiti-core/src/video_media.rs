@@ -250,10 +250,16 @@ pub fn decode_video_media_gop(payload: &[u8], expected_raw_len: usize) -> Result
     let fmt = VideoPixFmt::from_id(payload[6]).ok_or("unknown VID2 pixel format")?;
     let (w, h) = (r_u32(payload, 7) as usize, r_u32(payload, 11) as usize);
     let (n_frames, n_spans) = (r_u32(payload, 15) as usize, r_u32(payload, 19) as usize);
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || !w.is_multiple_of(2) || !h.is_multiple_of(2) {
+        return Err("invalid VID2 dimensions".into());
+    }
+    if n_frames > 10_000 || n_spans > 100_000 {
+        return Err("VID2 frame/span count exceeds limit".into());
+    }
     let mut pos = HDR_LEN;
     let skel = pull_mdl(payload, &mut pos)?;
     let span_bytes = pull_mdl(payload, &mut pos)?;
-    if span_bytes.len() != n_spans * 9 { return Err("VID2 span table mismatch".into()); }
+    if n_spans.checked_mul(9).is_none_or(|b| span_bytes.len() != b) { return Err("VID2 span table mismatch".into()); }
     if pos + 9 > payload.len() { return Err("truncated VID2 audio header".into()); }
     let (a_mode, a_raw_len, a_comp_len) = (payload[pos], r_u32(payload, pos + 1) as usize, r_u32(payload, pos + 5) as usize);
     pos += 9;

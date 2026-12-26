@@ -164,7 +164,7 @@ fn dec_gaps(b: &[u8], pos: &mut usize, cnt: usize) -> Result<Vec<u32>, String> {
     if sl < 1 || end > b.len() { return Err("truncated gap stream".into()); }
     let s = &b[*pos..end]; *pos = end;
     let mut sp = 1usize;
-    let mut out = Vec::with_capacity(cnt);
+    let mut out = Vec::with_capacity(cnt.min(4096));
     match s[0] {
         0 => {
             let vb = unpack_mdl(s, &mut sp)?;
@@ -370,8 +370,12 @@ fn encode_homology_body(src: &[u8], lvl: i32) -> Option<Vec<u8>> {
 }
 
 fn decode_homology_body(b: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
+    if expected_len > zstd_ffi::MAX_ZSTD_DECOMPRESS_BYTES {
+        return Err("bin homology expected size exceeds limit".into());
+    }
     let mut pos = 0usize;
     let n_snps = rd_u32(b, &mut pos)? as usize;
+    if n_snps > expected_len { return Err("bin homology SNP count exceeds output".into()); }
     let tk = unpack_mdl(b, &mut pos)?;
     let td = unpack_mdl(b, &mut pos)?;
     let tl = unpack_mdl(b, &mut pos)?;
@@ -397,7 +401,7 @@ fn decode_homology_body(b: &[u8], expected_len: usize) -> Result<Vec<u8>, String
         _ => return Err("invalid bin homology lit mode".into()),
     };
 
-    let mut out = Vec::with_capacity(expected_len);
+    let mut out = Vec::with_capacity(expected_len.min(65536));
     let (mut lpos, mut ppos, mut si, mut bi, mut ii) = (0usize, [0usize; 4], 0usize, 0usize, 0usize);
     let (mut dp, mut lnp, mut sp) = (0usize, 0usize, 0usize);
     for &kind in &tk {
