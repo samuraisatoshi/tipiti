@@ -179,6 +179,30 @@ Measured read-only on Apple M5 (`auto/tns`, 100% SHA-256 bit-exact parity). For 
 
 *Note on `--max-output`:* `extract` enforces a `1G` default anti-zip-bomb guard; pass `--max-output 2G` (or `4G`) when extracting files/archives larger than `1 GiB`.
 
+### 4.1 Tensor SIMD Acceleration (`CD-111`, NEON / SSE2 / runtime AVX2)
+
+Zero-dependency `std::arch` kernels (`tensor_simd.rs` + `tensor_simd_x86.rs`) vectorize `BF16`, `F32`, `MXFP4`, and stride-2/stride-4 byte-shuffle pre-transforms while preserving exact compressed byte sizes and source SHA-256 parity.
+
+**Apple M5 (pure 64 MiB kernel micro-benchmark, `rustc -O`, 5 iterations):**
+
+| Kernel (`64 MiB`) | Scalar | NEON | Speedup |
+| --- | ---: | ---: | ---: |
+| `bf16_split` | `2.30 GiB/s` (`27.17 ms`) | **`30.61 GiB/s` (`2.04 ms`)** | **`13.3×`** |
+| `bf16_join` | `3.93 GiB/s` (`15.92 ms`) | **`38.50 GiB/s` (`1.62 ms`)** | **`9.8×`** |
+| `f32_split` | `2.61 GiB/s` (`23.94 ms`) | **`27.95 GiB/s` (`2.24 ms`)** | **`10.7×`** |
+| `mxfp4_split` | `1.55 GiB/s` (`40.24 ms`) | **`14.14 GiB/s` (`4.42 ms`)** | **`9.1×`** |
+
+**Raspberry Pi 4 Cortex-A72 (end-to-end `tipiti create` / `extract`, `--no-dedup`, `src_ok=OK`):**
+
+| Public Checkpoint | Compressed Size (Unchanged) | Metric | Scalar `v1.7.0` | **NEON `tensor_simd`** | Delta |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `smollm2_135m_bf16.safetensors` (`269.1 MB`) | `189,547,024 B` | 1T enc / dec | `7,597 / 2,918 ms` | **`6,805 / 2,622 ms`** | **`-10.4% / -10.1%`** |
+| `smollm2_135m_bf16.safetensors` (`269.1 MB`) | `189,547,024 B` | 4T enc / dec | `8,920 / 1,924 ms` | `8,891 / 1,859 ms` | `-0.3% / -3.4%` |
+| `parakeet_0.6b_mxfp4.gguf` (`373.7 MB`) | `350,511,148 B` | 1T enc / dec | `5,887 / 5,564 ms` | **`5,612 / 4,349 ms`** | **`-4.7% / -21.8%`** |
+| `parakeet_0.6b_mxfp4.gguf` (`373.7 MB`) | `350,511,148 B` | 4T enc / dec | `4,497 / 3,961 ms` | `4,519 / 3,321 ms` | `+0.5% / -16.2%` |
+
+*4T encode on Cortex-A72 is bounded by `libzstd` and SD/NVMe I/O rather than plane shuffle.*
+
 ---
 
 ## 5. Public Cinema 5.1 Audio (`BigBuckBunny-surround.wav`) & PCM Stress Tests

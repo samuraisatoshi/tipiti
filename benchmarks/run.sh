@@ -648,6 +648,8 @@ for i in "${!CORPUS_IDS[@]}"; do
 done
 
 TIPITI_VER="$("$TIPITI_BIN" --version 2>/dev/null | head -n 1 || echo "unknown")"
+TIPITI_TENSOR_SIMD="$("$TIPITI_BIN" probe 2>/dev/null | sed -n 's/.*tensor_simd=\([^ ]*\).*/\1/p' | head -n 1 || true)"
+[[ -z "$TIPITI_TENSOR_SIMD" ]] && TIPITI_TENSOR_SIMD="unknown"
 RUN_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 PAGE_LABEL="${TIPITI_PAGE_ARGS[*]:-auto}"
 [[ -n "$TIPITI_CONFIG" ]] && PAGE_LABEL="from-yaml"
@@ -659,7 +661,7 @@ cat > "$MD_OUT" <<EOF
 - **Platform:** \`$OS_NAME\` · \`$ARCH\` · \`$HW_MODEL\`
 - **Hardware:** \`$CPU_CORES\` CPU cores · \`$RAM_MB\` MiB RAM
 - **Profile:** \`$PROFILE\` · **Threads:** \`$THREADS_LIST\`
-- **Tipiti:** \`$TIPITI_VER\` (\`--no-dedup\`, page args: \`$PAGE_LABEL\`, config: \`${TIPITI_CONFIG:-none}\`, objectives: \`${TIPITI_OBJECTIVES:-default}\`)
+- **Tipiti:** \`$TIPITI_VER\` (\`--no-dedup\`, tensor_simd: \`$TIPITI_TENSOR_SIMD\`, page args: \`$PAGE_LABEL\`, config: \`${TIPITI_CONFIG:-none}\`, objectives: \`${TIPITI_OBJECTIVES:-default}\`)
 
 | Corpus | Raw (MB) | Threads | Tool | Comp (MB) | Ratio | Saved (%) | Enc (MB/s) | Dec (MB/s) | Enc RSS (MiB) | Dec RSS (MiB) | SHA-256 |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -681,6 +683,7 @@ cat > "$JSON_OUT" <<EOF
   "profile": "$(json_escape "$PROFILE")",
   "threads": "$(json_escape "$THREADS_LIST")",
   "tipiti_version": "$(json_escape "$TIPITI_VER")",
+  "tipiti_tensor_simd": "$(json_escape "$TIPITI_TENSOR_SIMD")",
   "tipiti_config": "$(json_escape "$TIPITI_CONFIG")",
   "tipiti_objectives": "$(json_escape "$TIPITI_OBJECTIVES")",
   "results": [
