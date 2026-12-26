@@ -96,17 +96,17 @@ Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, 
 
 ### Suíte Pública Reproduzível (Linux ARM64, Raspberry Pi 4 — `./benchmarks/run.sh`)
 
-Verificado `SHA-256` exato (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.819 MiB` RAM; concorrentes `2026-12-25`, `tipiti` pós-`TJ2` reexecutado `2026-12-26 @ c1267fb`; veja [docs/BENCHMARKS.md](docs/BENCHMARKS.md) §1.1):
+Verificado `SHA-256` exato (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.819 MiB` RAM; concorrentes `2026-12-25`, `tipiti` pós-`TJ2` `2026-12-26 @ c1267fb` + perfis `@ b851c31`; veja [docs/BENCHMARKS.md](docs/BENCHMARKS.md) §1.1 e §1.4):
 
-| Corpus Público | Original | `zstd -3` | `zstd -19` | `xz -6` (4T) | **`tipiti v1.6.0`** | Notas |
-|---|---:|---:|---:|---:|---:|---|
-| `loghub_openssh` (Zenodo SSH logs) | `70,02 MB` | `4,88 MB` (`93,03%`) | `2,86 MB` (`95,92%`) | `3,30 MB` (`95,29%`) | **`2,91 MB` (`95,84%`)** | `-1,97 MB` vs `zstd -3`, vence `xz -6`, **encode `120×` mais rápido** que `zstd -19` (4T) |
-| `gharchive_ndjson` (`auto/jsn`, `TJ2\x01`) | `63,98 MB` | `5,74 MB` (`91,03%`) | `3,82 MB` (`94,03%`) | `3,96 MB` (`93,82%`) | **`4,19 MB` (`93,45%`)** | **`-1,55 MB` (`-27,0%`) vs `zstd -3`**; enc `11,5×` vs `zstd -19` (4T); `18,4 / 139,1 MB/s` (4T) |
-| `smollm2_bf16` (Safetensors `BF16`) | `256,60 MB` | `200,70 MB` (`21,78%`) | `194,35 MB` (`24,26%`) | `182,28 MB` (`28,96%`) | **`180,77 MB` (`29,55%`)** | **#1 menor entre 7 ferramentas**, **encode `49×` mais rápido** que `xz -6` (1T), `4,6×` menos RSS |
-| `parakeet_mxfp4` (GGUF `MXFP4`) | `356,35 MB` | `341,44 MB` (`4,19%`) | `341,06 MB` (`4,29%`) | `343,00 MB` (`3,75%`) | **`334,27 MB` (`6,20%`)** | **#1 menor (`-6,37 MB`)**, encode mais rápido que `zstd -3` (1T e 4T) |
-| `silesia` (genérico Zero-Regret) | `202,14 MB` | `63,15 MB` (`68,76%`) | `50,39 MB` (`75,07%`) | `47,20 MB` (`76,65%`) | **`63,10 MB` (`68,78%`)** | Paridade Zero-Regret com `zstd -3` (zero inflação) |
+| Corpus Público | Original | `zstd -3` *(baseline)* | `zstd -19` *(enc 4T)* | **`tipiti balanced`** *(padrão)* | **`Δ vs zstd -3`** | **`tipiti max-stream`** *(`L15, 4M`)* | **`tipiti archival`** *(`L19, 16M`)* |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `loghub_openssh` (SSH logs) | `70,02 MB` | `4,88 MB` (`126,3 MB/s`) | `2,86 MB` (`0,4 MB/s`) | **`2,91 MB`** (`48,0 / 160,3 MB/s`) | **`-1,97 MB`** (`-40,4%`) | **`2,42 MB`** (`9,3 / 162,5 MB/s`) | **`2,14 MB`** (`0,9 / 152,4 MB/s`) |
+| `gharchive_ndjson` (`auto/jsn`) | `63,98 MB` | `5,74 MB` (`74,0 MB/s`) | `3,82 MB` (`1,6 MB/s`) | **`4,19 MB`** (`18,4 / 139,1 MB/s`) | **`-1,55 MB`** (`-27,0%`) | **`3,72 MB`** (`4,1 / 142,0 MB/s`) | **`3,37 MB`** (`2,6 / 143,4 MB/s`) |
+| `smollm2_bf16` (`BF16`) | `256,60 MB` | `200,70 MB` (`84,2 MB/s`) | `194,35 MB` (`1,6 MB/s`) | **`180,77 MB`** (`28,8 / 135,6 MB/s`) | **`-19,93 MB`** (`-9,9%`) | — | — |
+| `parakeet_mxfp4` (`MXFP4`) | `356,35 MB` | `341,44 MB` (`64,2 MB/s`) | `341,06 MB` (`2,0 MB/s`) | **`334,27 MB`** (`80,0 / 91,6 MB/s`) | **`-7,17 MB`** (`-2,1%`) | — | — |
+| `silesia` (genérico) | `202,14 MB` | `63,15 MB` (`25,1 MB/s`) | `50,39 MB` (`1,2 MB/s`) | **`63,10 MB`** (`18,0 / 165,3 MB/s`) | `-0,05 MB` (`0,0%`) | — | — |
 
-*Vazão do `TJ2\x01` no Apple M5 (§1.2):* `gharchive_ndjson` (`63,98 MB`) gera exatamente **`4,19 MB` (`15,27×`, `93,45%` de economia)** a `42,6 / 747,6 MB/s` (1T) e **`219,0 / 1.417,3 MB/s`** (8T), `SHA-256 = OK`.
+*Comparativo completo de `gharchive_ndjson` (incluindo `lz4`, `gzip`, `brotli`, `xz` e `--block-size 32M`/`64M`, veja [docs/BENCHMARKS.md](docs/BENCHMARKS.md) §1.4):* `balanced` (`4,19 MB`, `238,1 / 1.282,6 MB/s` M5 8T) já supera `lz4 -1` (`12,99 MB`), `gzip -6` (`9,08 MB`) e `zstd -3` (`5,74 MB`); **`max-stream` (`3,72 MB`, 17 blocos `4M` montáveis)** supera `brotli -6` (`4,07 MB`), `xz -6` (`3,96 MB`) e **`zstd -19` (`3,82 MB`)**; e **`archival --block-size 64M` (`3,00 MB`, `21,32×`, M5 8T)** vence `zstd -19` em **`-21,5%`** com decode de `787,2 MB/s`.
 
 ### Corpora Públicos de Mídia e Modelos Grandes (Apple M5, 10 cores — 100% SHA-256 OK)
 
@@ -147,6 +147,27 @@ Na `v1.6.0`, SIMD explícito via `std::arch` está implementado **apenas** na es
 
 [`crates/tipiti-core`](crates/tipiti-core/Cargo.toml) já é agnóstica a SO/GPU, não possui dependências externas do crates.io (`std` + `libzstd` do sistema), aplica `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]` e expõe `ArchiveReader`, `ArchiveWriter`, `ReaderLimits`, `router::classify`, `vfs` e os codecs de domínio. O próximo passo planejado é estabilizar e documentar a API pública em SemVer (além de avaliar um modo opcional `vendored-zstd`) para que sistemas Rust de storage, observabilidade e IA incorporem contêineres `TPTI v1` e o VFS somente leitura diretamente, sem invocar a CLI, sob os termos de [LICENSE](LICENSE).
 
+## Perfis de Compressão, Tamanhos de Bloco e Config YAML
+
+Escolha o trade-off entre velocidade, densidade e seek aleatório com `--profile` (ou sobrescreva direto com `--level 1..19` e `--block-size 64K..128M`, limitado a `--page-size`):
+
+| Perfil | Padrões | Melhor Para | Trade-Off |
+| --- | --- | --- | --- |
+| `fast` | `level 1`, `block 1M` | Ingestão rápida, seek fino | Gravação mais rápida, arquivo um pouco maior |
+| `balanced` *(padrão)* | `level 3`, `1M` (`4M` NDJSON, `16M` bin) | Uso geral + `tipiti mount` | Equilíbrio entre taxa, velocidade e acesso aleatório |
+| `max-stream` | `level 15`, `block 4M` | Gravar 1×, montar/ler muitas vezes | Encode mais lento; vence `zstd -19` em logs/NDJSON mantendo seek `4M` e decode rápido |
+| `archival` | `level 19`, `block 16M` *(até `64M`)* | Backup / transferência fria | Densidade máxima (`-21,5%` vs `zstd -19` em `64M`), encode lento, seek grosso |
+
+Para pipelines recorrentes com regras por tipo (`logs`, `ndjson`, `tensors`, `video`, `image`, `audio`, `binary`, `generic`), gere e passe um YAML explícito (sem auto-descoberta; também aceita a variável `TIPITI_CONFIG`):
+
+```sh
+./target/release/tipiti config init tipiti.yaml
+./target/release/tipiti config check tipiti.yaml
+./target/release/tipiti create backup.tipiti /data --config tipiti.yaml --objective cold-audit
+# Precedência: flags CLI > regra por tipo no objetivo > base do objetivo > defaults > balanced.
+# Regras lossy em tipos não-mídia são rejeitadas na validação.
+```
+
 ## Compilação e Uso
 
 Requer **Rust `1.88+`** (`edition = "2024"`; instale via [`rustup`](https://rustup.rs) — pacotes de distro como `rustc 1.85.1` do Debian 13 ficam abaixo da MSRV) e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Ubuntu/Debian).
@@ -156,7 +177,9 @@ cargo build --release
 cargo test --workspace
 
 ./target/release/tipiti inspect model.gguf
-./target/release/tipiti create arquivo.tipiti caminho/ [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
+./target/release/tipiti create arquivo.tipiti caminho/ [--profile fast|balanced|max-stream|archival] [--level 1..19] [--block-size 4M] [--config tipiti.yaml --objective cold-audit] [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
+./target/release/tipiti config init [tipiti.yaml] [--force]
+./target/release/tipiti config check tipiti.yaml
 ./target/release/tipiti list arquivo.tipiti
 ./target/release/tipiti verify arquivo.tipiti
 ./target/release/tipiti extract arquivo.tipiti -C saida/

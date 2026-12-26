@@ -59,7 +59,43 @@ Pre-`TJ2` `gharchive_ndjson` Xeon reference recorded in Issue #13:
 | `tipiti` *(pre-`TJ2`)* | 8 | `6.62` | `9.66×` | `89.65%` | `461.4` | `956.8` |
 | `zstd -3` | 8 | `5.74` | `11.15×` | `91.03%` | `1,145.7` | `1,376.9` |
 
-*Pending refresh:* A full post-`TJ2` Linux `x86_64` re-run (plus Linux `tipiti mount` NFSv3 latency/RSS measurement) can be run via [benchmarks/README.md §5](../benchmarks/README.md#5-step-by-step-guide-for-independent-linux-x86_64-machines). Raspberry Pi 4 ARM64 has already been re-measured post-`TJ2` (§1.1).
+*Pending refresh:* A full post-`TJ2` Linux `x86_64` re-run (plus Linux `tipiti mount` NFSv3 latency/RSS measurement) can be run via [benchmarks/README.md §5](../benchmarks/README.md#5-step-by-step-guide-for-independent-linux-x86_64-machines). Raspberry Pi 4 ARM64 has already been re-measured post-`TJ2` (§1.1 and §1.4).
+
+### 1.4 Compression Profiles & Block-Size Trade-Offs (`b851c31`, `SHA-256 = OK`)
+
+Starting in `b851c31`, `tipiti create` exposes `--profile fast|balanced|max-stream|archival`, direct `--level 1..19` / `--block-size 64K..128M` overrides, and explicit zero-crate YAML config (`--config <file>` / `TIPITI_CONFIG`, `tipiti config init|check`). Increasing `zstd` level shrinks output sharply with minimal decode slowdown; larger independent blocks improve ratio at the cost of coarser random-access seek, higher RAM, and fewer parallel chunks.
+
+**`gharchive_ndjson` (`63.98 MB` / `67,090,513 B`) — All Competitors vs Tipiti Profiles:**
+
+| Tool / Profile | Platform (Threads) | Size (MB) | Ratio | Saved (%) | `Δ vs zstd -3` | Blocks | Enc (MB/s) | Dec (MB/s) | RSS Enc / Dec (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lz4 -1` | RPi 4 (4T) | `12.99` | `4.93×` | `79.70%` | `+7.25 MB` | stream | `403.1` | `388.2` | `27.9 / 27.4` |
+| `pigz -6` / `gzip -6` | RPi 4 (4T) | `9.08` | `7.05×` | `85.81%` | `+3.34 MB` | stream | `63.2` | `256.1` | `4.1 / 1.7` |
+| `zstd -3` *(baseline)* | RPi 4 (4T) | `5.74` | `11.15×` | `91.03%` | `0.00 MB` | stream | `74.0` | `277.1` | `66.6 / 5.9` |
+| `tipiti fast` (`L1, 1M`) | Apple M5 (8T) | `5.16` | `12.40×` | `91.93%` | `-0.58 MB` | `65` | `89.5` | `1,359.3` | `153.5 / 32.4` |
+| `tipiti balanced` (`L3, 4M`, default) | RPi 4 (4T) / M5 (8T) | **`4.19`** | **`15.27×`** | **`93.45%`** | **`-1.55 MB`** | `17` | `18.4` / `238.1` | `139.1` / `1,282.6` | `154.9/46.3` · `186.2/102.8` |
+| `brotli -6` | RPi 4 (1T) / M5 (1T) | `4.07` | `15.73×` | `93.64%` | `-1.67 MB` | stream | `8.8` / `240.4` | `216.3` / `1,331.6` | `46.2/19.0` · `81.7/19.6` |
+| `xz -6` | RPi 4 (4T) | `3.96` | `16.17×` | `93.82%` | `-1.78 MB` | stream | `4.1` | `165.7` | `349.2 / 92.9` |
+| `zstd -19` | RPi 4 (4T) | `3.82` | `16.75×` | `94.03%` | `-1.92 MB` | stream | `1.6` | `269.3` | `233.7 / 12.1` |
+| **`tipiti max-stream`** (`L15, 4M`) | RPi 4 (4T) / M5 (8T) | **`3.72`** | **`17.18×`** | **`94.18%`** | **`-2.01 MB`** | **`17`** | `4.1` / `55.3` | `142.0` / `1,321.3` | `404.4/46.2` · `807.0/104.2` |
+| **`tipiti archival`** (`L19, 16M`) | RPi 4 (4T) / M5 (8T) | **`3.37`** | **`19.00×`** | **`94.74%`** | **`-2.37 MB`** | `4` | `2.6` / `18.1` | `143.4` / `1,365.0` | `508.5/171.8` · `570.8/193.6` |
+| **`tipiti archival --block-size 32M`** | RPi 4 (4T) / M5 (8T) | **`3.14`** | **`20.35×`** | **`95.09%`** | **`-2.59 MB`** | `2` | `1.6` / `10.6` | `115.2` / `1,080.5` | `344.4/175.6` · `403.7/186.3` |
+| **`tipiti archival --block-size 64M`** | Apple M5 (8T) | **`3.00`** | **`21.32×`** | **`95.31%`** | **`-2.74 MB`** | `1` | `5.7` | `787.2` | `406.1 / 181.2` |
+
+**`loghub_openssh` (`70.02 MB` / `73,417,506 B`) — Raspberry Pi 4 ARM64 (4T):**
+
+| Tool / Profile | Size (MB) | Ratio | Saved (%) | `Δ vs zstd -3` | Blocks | Enc (MB/s) | Dec (MB/s) | RSS Enc / Dec (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `zstd -3` *(baseline)* | `4.88` | `14.35×` | `93.03%` | `0.00 MB` | stream | `126.3` | `267.0` | `66.2 / 5.9` |
+| `xz -6` | `3.30` | `21.25×` | `95.29%` | `-1.58 MB` | stream | `2.7` | `194.0` | `339.2 / 98.3` |
+| `tipiti balanced` (`L3, 1M`, default) | `2.91` | `24.02×` | `95.84%` | `-1.97 MB` | `71` | `48.0` | `160.3` | `142.9 / 12.9` |
+| `zstd -19` | `2.86` | `24.48×` | `95.92%` | `-2.02 MB` | stream | `0.4` | `346.6` | `319.1 / 11.9` |
+| **`tipiti max-stream`** (`L15, 4M`) | **`2.42`** | **`28.89×`** | **`96.54%`** | **`-2.46 MB`** | **`18`** | **`9.3`** (`23×` vs `zstd -19`) | `162.5` | `408.4 / 34.3` |
+| **`tipiti archival`** (`L19, 16M`) | **`2.14`** | **`32.68×`** | **`96.94%`** | **`-2.74 MB`** | `5` | `0.9` (`2.2×` vs `zstd -19`) | `152.4` | `513.6 / 105.6` |
+
+- Outputs across ARM64 Cortex-A72 and Apple M5 are **byte-for-byte identical** (`max-stream`: `3,905,557 B`, `archival-16M`: `3,531,858 B`, `archival-32M`: `3,297,425 B`).
+- `max-stream` (`L15, 4M`) beats `zstd -19`, `xz -6`, and `brotli -6` on **both** `gharchive_ndjson` and `loghub_openssh` while preserving `4 MiB` seekable blocks for `tipiti mount`.
+- `archival --block-size 64M` packs `gharchive_ndjson` to **`3.00 MB` (`21.32×`)** — **`-21.5%` smaller than `zstd -19`** (`3.82 MB`) and **`-47.7%` smaller than `zstd -3`** (`5.74 MB`).
 
 ---
 
