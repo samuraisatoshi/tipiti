@@ -486,7 +486,7 @@ fn cmd_probe() -> Result<(), String> {
             println!("                GPU {:.2} ms ({:.2} GB/s, parity_ok={})", gm, gb / (gm / 1000.0), r.dedup_parity_ok);
         }
     }
-    println!("Dispatch:       dedup={} | blocks=cpu-{}c | transpose=cpu-1c", if r.use_gpu_for_dedup { "gpu-zerocopy" } else { "cpu" }, r.cpu_cores);
+    println!("Dispatch:       dedup={} | blocks=cpu-{}c | transpose=cpu-1c | tensor_simd={}", if r.use_gpu_for_dedup { "gpu-zerocopy" } else { "cpu" }, r.cpu_cores, tipiti_core::active_tensor_simd());
     Ok(())
 }
 
