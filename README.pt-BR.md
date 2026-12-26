@@ -96,17 +96,17 @@ Os percentuais abaixo mostram a **Economia Real de Espaço** (quanto **maior**, 
 
 ### Suíte Pública Reproduzível (Linux ARM64, Raspberry Pi 4 — `./benchmarks/run.sh`)
 
-65/65 execuções passaram na verificação `SHA-256` exata (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.819 MiB` RAM, baseline pré-`TJ2`; veja [docs/BENCHMARKS.md](docs/BENCHMARKS.md) §1.1):
+Verificado `SHA-256` exato (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.819 MiB` RAM; concorrentes `2026-12-25`, `tipiti` pós-`TJ2` reexecutado `2026-12-26 @ c1267fb`; veja [docs/BENCHMARKS.md](docs/BENCHMARKS.md) §1.1):
 
 | Corpus Público | Original | `zstd -3` | `zstd -19` | `xz -6` (4T) | **`tipiti v1.6.0`** | Notas |
 |---|---:|---:|---:|---:|---:|---|
-| `loghub_openssh` (Zenodo SSH logs) | `70,02 MB` | `4,88 MB` (`93,03%`) | `2,86 MB` (`95,92%`) | `3,30 MB` (`95,29%`) | **`2,91 MB` (`95,84%`)** | `-1,97 MB` vs `zstd -3`, vence `xz -6`, **encode `123×` mais rápido** que `zstd -19` (4T) |
-| `smollm2_bf16` (Safetensors `BF16`) | `256,60 MB` | `200,70 MB` (`21,78%`) | `194,35 MB` (`24,26%`) | `182,28 MB` (`28,96%`) | **`180,77 MB` (`29,55%`)** | **#1 menor entre 7 ferramentas**, **encode `50×` mais rápido** que `xz -6` (1T), `4,7×` menos RSS |
+| `loghub_openssh` (Zenodo SSH logs) | `70,02 MB` | `4,88 MB` (`93,03%`) | `2,86 MB` (`95,92%`) | `3,30 MB` (`95,29%`) | **`2,91 MB` (`95,84%`)** | `-1,97 MB` vs `zstd -3`, vence `xz -6`, **encode `120×` mais rápido** que `zstd -19` (4T) |
+| `gharchive_ndjson` (`auto/jsn`, `TJ2\x01`) | `63,98 MB` | `5,74 MB` (`91,03%`) | `3,82 MB` (`94,03%`) | `3,96 MB` (`93,82%`) | **`4,19 MB` (`93,45%`)** | **`-1,55 MB` (`-27,0%`) vs `zstd -3`**; enc `11,5×` vs `zstd -19` (4T); `18,4 / 139,1 MB/s` (4T) |
+| `smollm2_bf16` (Safetensors `BF16`) | `256,60 MB` | `200,70 MB` (`21,78%`) | `194,35 MB` (`24,26%`) | `182,28 MB` (`28,96%`) | **`180,77 MB` (`29,55%`)** | **#1 menor entre 7 ferramentas**, **encode `49×` mais rápido** que `xz -6` (1T), `4,6×` menos RSS |
 | `parakeet_mxfp4` (GGUF `MXFP4`) | `356,35 MB` | `341,44 MB` (`4,19%`) | `341,06 MB` (`4,29%`) | `343,00 MB` (`3,75%`) | **`334,27 MB` (`6,20%`)** | **#1 menor (`-6,37 MB`)**, encode mais rápido que `zstd -3` (1T e 4T) |
 | `silesia` (genérico Zero-Regret) | `202,14 MB` | `63,15 MB` (`68,76%`) | `50,39 MB` (`75,07%`) | `47,20 MB` (`76,65%`) | **`63,10 MB` (`68,78%`)** | Paridade Zero-Regret com `zstd -3` (zero inflação) |
-| `gharchive_ndjson` *(baseline pré-`TJ2`)* | `63,98 MB` | **`5,74 MB` (`91,03%`)** | `3,82 MB` (`94,03%`) | `3,96 MB` (`93,82%`) | `6,62 MB` (`89,65%`) | Substituído pelo `TJ2\x01` abaixo (`4,19 MB` / **`15,27×`** no Apple M5; reexecução RPi 4 na fila) |
 
-*Upgrade `TJ2\x01` para NDJSON aninhado (Apple M5, `./benchmarks/run.sh --profile standard --threads 1,8`, §1.2):* `gharchive_ndjson` (`63,98 MB`) comprime para **`4,19 MB` (`15,27×`, `93,45%` de economia)** vs `5,74 MB` (`zstd -3`, **`-1,55 MB / -27,0%`**) e `4,07 MB` (`brotli -6`), a `42,6 / 747,6 MB/s` (1T) e **`219,0 / 1.417,3 MB/s`** (8T), `SHA-256 = OK`.
+*Vazão do `TJ2\x01` no Apple M5 (§1.2):* `gharchive_ndjson` (`63,98 MB`) gera exatamente **`4,19 MB` (`15,27×`, `93,45%` de economia)** a `42,6 / 747,6 MB/s` (1T) e **`219,0 / 1.417,3 MB/s`** (8T), `SHA-256 = OK`.
 
 ### Corpora Públicos de Mídia e Modelos Grandes (Apple M5, 10 cores — 100% SHA-256 OK)
 

@@ -9,23 +9,24 @@ Every lossless archive passed **100% byte-exact SHA-256 round-trip parity**. Per
 
 Full reproduction instructions, URLs, checksums, and thread-locking rules live in [benchmarks/README.md](../benchmarks/README.md) and [benchmarks/run.sh](../benchmarks/run.sh). Requires Rust `>= 1.88` (`edition = "2024"`).
 
-### 1.1 Linux ARM64 (Raspberry Pi 4 — `v1.6.0` Pre-`TJ2` Baseline)
+### 1.1 Linux ARM64 (Raspberry Pi 4 — `v1.6.0` Post-`TJ2`, Commit `c1267fb`)
 
-Executed on **Raspberry Pi 4 Model B Rev 1.5** (`Linux aarch64`, 4× Cortex-A72 cores, `7,819 MiB` RAM, Debian GNU/Linux `6.18.60+rpt-rpi-v8`, `rustc 1.100.1`) via `./benchmarks/run.sh --profile rpi4 --threads 1,4 --strict-tools` (`--no-dedup`, `--page-size 64M`). All **65/65 runs passed byte-exact `SHA-256` verification**.
+Executed on **Raspberry Pi 4 Model B Rev 1.5** (`Linux aarch64`, 4× Cortex-A72 cores, `7,819 MiB` RAM, Debian GNU/Linux `6.18.60+rpt-rpi-v8`, `rustc 1.100.1`) with `--profile rpi4 --threads 1,4 --strict-tools` (`--no-dedup`, `--page-size 64M`). Competitor baselines ran on `2026-12-25` (`65/65` `SHA-256 = OK`); all `tipiti` rows were re-measured on `2026-12-26` at `c1267fb` (`TJ2\x01` + cumulative decode budgets, `10/10` `SHA-256 = OK`, `gharchive_ndjson` `17/17` blocks verified as `auto/jsn`, `xxh64 9fe2cec5d2c26b3a`).
 
 | Public Corpus | Original | `lz4 -1` | `gzip -6` | `brotli -6` | `zstd -3` | `zstd -19` | `xz -6` (4T) | **`tipiti v1.6.0`** | Tipiti Enc / Dec (1T · 4T) | Tipiti Max RSS (1T · 4T) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| `loghub_openssh` (Zenodo SSH logs) | `70.02 MB` | `8.02 MB` (`88.55%`) | `4.38 MB` (`93.74%`) | `3.72 MB` (`94.69%`) | `4.88 MB` (`93.03%`) | `2.86 MB` (`95.92%`) | `3.30 MB` (`95.29%`) | **`2.91 MB` (`95.84%`, `24.02×`)** | `22.0 / 101.3` · `49.2 / 170.9 MB/s` | `138.1 / 6.1` · `144.0 / 12.9 MiB` |
-| `smollm2_bf16` (Safetensors `BF16`) | `256.60 MB` | `256.58 MB` (`0.01%`) | `203.45 MB` (`20.71%`) | `200.75 MB` (`21.76%`) | `200.70 MB` (`21.78%`) | `194.35 MB` (`24.26%`) | `182.28 MB` (`28.96%`) | **`180.77 MB` (`29.55%`, `1.42×`)** | `35.2 / 89.4` · `28.9 / 133.9 MB/s` | `70.6 / 5.5` · `122.9 / 13.7 MiB` |
-| `parakeet_mxfp4` (GGUF `MXFP4`) | `356.35 MB` | `356.31 MB` (`0.01%`) | `341.24 MB` (`4.24%`) | `340.64 MB` (`4.41%`) | `341.44 MB` (`4.19%`) | `341.06 MB` (`4.29%`) | `343.00 MB` (`3.75%`) | **`334.27 MB` (`6.20%`, `1.07×`)** | `60.9 / 63.5` · `80.2 / 92.0 MB/s` | `72.3 / 6.0` · `138.5 / 14.4 MiB` |
-| `silesia` (generic Zero-Regret) | `202.14 MB` | `96.25 MB` (`52.39%`) | `65.07 MB` (`67.81%`) | `55.84 MB` (`72.38%`) | `63.15 MB` (`68.76%`) | `50.39 MB` (`75.07%`) | `47.20 MB` (`76.65%`) | **`63.10 MB` (`68.78%`, `3.20×`)** | `16.1 / 127.8` · `18.2 / 165.8 MB/s` | `142.1 / 5.5` · `208.8 / 12.6 MiB` |
-| `gharchive_ndjson` *(pre-`TJ2`)* | `63.98 MB` | `12.99 MB` (`79.70%`) | `9.10 MB` (`85.78%`) | `4.07 MB` (`93.64%`) | **`5.74 MB` (`91.03%`)** | `3.82 MB` (`94.03%`) | `3.96 MB` (`93.82%`) | `6.62 MB` (`89.65%`, `9.66×`) | `57.2 / 190.2` · `56.8 / 216.7 MB/s` | `136.1 / 4.1` · `138.8 / 7.9 MiB` |
+| `loghub_openssh` (Zenodo SSH logs) | `70.02 MB` | `8.02 MB` (`88.55%`) | `4.38 MB` (`93.74%`) | `3.72 MB` (`94.69%`) | `4.88 MB` (`93.03%`) | `2.86 MB` (`95.92%`) | `3.30 MB` (`95.29%`) | **`2.91 MB` (`95.84%`, `24.02×`)** | `22.2 / 90.0` · `48.0 / 160.3 MB/s` | `138.1 / 6.2` · `142.9 / 12.9 MiB` |
+| `gharchive_ndjson` (`auto/jsn`, `TJ2\x01`) | `63.98 MB` | `12.99 MB` (`79.70%`) | `9.10 MB` (`85.78%`) | `4.07 MB` (`93.64%`) | `5.74 MB` (`91.03%`) | `3.82 MB` (`94.03%`) | `3.96 MB` (`93.82%`) | **`4.19 MB` (`93.45%`, `15.27×`)** | `7.5 / 78.1` · `18.4 / 139.1 MB/s` | `140.1 / 13.9` · `154.9 / 46.3 MiB` |
+| `smollm2_bf16` (Safetensors `BF16`) | `256.60 MB` | `256.58 MB` (`0.01%`) | `203.45 MB` (`20.71%`) | `200.75 MB` (`21.76%`) | `200.70 MB` (`21.78%`) | `194.35 MB` (`24.26%`) | `182.28 MB` (`28.96%`) | **`180.77 MB` (`29.55%`, `1.42×`)** | `34.2 / 89.1` · `28.8 / 135.6 MB/s` | `70.9 / 5.6` · `123.5 / 13.7 MiB` |
+| `parakeet_mxfp4` (GGUF `MXFP4`) | `356.35 MB` | `356.31 MB` (`0.01%`) | `341.24 MB` (`4.24%`) | `340.64 MB` (`4.41%`) | `341.44 MB` (`4.19%`) | `341.06 MB` (`4.29%`) | `343.00 MB` (`3.75%`) | **`334.27 MB` (`6.20%`, `1.07×`)** | `61.0 / 64.3` · `80.0 / 91.6 MB/s` | `72.5 / 6.1` · `138.6 / 14.5 MiB` |
+| `silesia` (generic Zero-Regret) | `202.14 MB` | `96.25 MB` (`52.39%`) | `65.07 MB` (`67.81%`) | `55.84 MB` (`72.38%`) | `63.15 MB` (`68.76%`) | `50.39 MB` (`75.07%`) | `47.20 MB` (`76.65%`) | **`63.10 MB` (`68.78%`, `3.20×`)** | `16.1 / 126.4` · `18.0 / 165.3 MB/s` | `142.4 / 5.4` · `209.0 / 12.5 MiB` |
 
 Key ARM64 highlights:
-- `loghub_openssh`: beats `xz -6` (`-0.39 MB`), `brotli -6` (`-0.81 MB`), `gzip -6` (`-1.47 MB`), and `zstd -3` (`-1.97 MB`); **`123×` faster encode** than `zstd -19` at 4T (`0.4 MB/s`) with `2.2×` lower peak RSS (`144.0` vs `319.1 MiB`).
-- `smollm2_bf16`: **#1 smallest across all 7 tools**, **`50×` faster encode** than `xz -6` at 1T (`0.7 MB/s`), and `4.7×` lower peak RSS at 4T (`122.9` vs `572.4 MiB`).
+- `loghub_openssh`: beats `xz -6` (`-0.39 MB`), `brotli -6` (`-0.81 MB`), `gzip -6` (`-1.47 MB`), and `zstd -3` (`-1.97 MB`); **`120×` faster encode** than `zstd -19` at 4T (`0.4 MB/s`) with `2.2×` lower peak RSS (`142.9` vs `319.1 MiB`).
+- `gharchive_ndjson` (`TJ2\x01`): improved from `6.62 MB` (`9.66×`, pre-`TJ2`) to **`4.19 MB` (`15.27×`, `93.45%` saved)** — byte-identical to Apple M5 (`4,394,969 B`), beating `zstd -3` by **`-1.55 MB` (`-27.0%`)**, `gzip -6` by **`-4.91 MB`**, and `lz4 -1` by **`-8.80 MB`**, and landing within `0.12 MB` of `brotli -6` (`4.07 MB`). On Cortex-A72, scalar `TJ2\x01` encodes at `7.5 MB/s` (1T) / `18.4 MB/s` (4T) — **`11.5×` faster than `zstd -19` 4T** (`1.6 MB/s`) and **`4.5×` faster than `xz -6` 4T** (`4.1 MB/s`), but slower than `zstd -3` (`74.0 MB/s`).
+- `smollm2_bf16`: **#1 smallest across all 7 tools**, **`49×` faster encode** than `xz -6` at 1T (`0.7 MB/s`), and `4.6×` lower peak RSS at 4T (`123.5` vs `572.4 MiB`).
 - `parakeet_mxfp4`: **#1 smallest by `-6.37 MB`**, and faster encode than `zstd -3` at both 1T (`44.7 MB/s`) and 4T (`64.2 MB/s`).
-- *Note:* This Raspberry Pi 4 run predates the `TJ2\x01` nested NDJSON codec (`67da03a`, §1.2 below). `export LC_ALL=C` and `export LC_NUMERIC=C` were added to `benchmarks/run.sh` after this run so JSON output always uses decimal dots.
+- *Locale check:* `export LC_ALL=C` and `export LC_NUMERIC=C` produced clean decimal dots (`.`) in both `.md` and `.json` outputs on the `2026-12-26` run.
 
 ### 1.2 Nested NDJSON Upgrade (`TJ2\x01` / `auto/jsn` — Commit `67da03a`, Apple M5)
 
@@ -58,7 +59,7 @@ Pre-`TJ2` `gharchive_ndjson` Xeon reference recorded in Issue #13:
 | `tipiti` *(pre-`TJ2`)* | 8 | `6.62` | `9.66×` | `89.65%` | `461.4` | `956.8` |
 | `zstd -3` | 8 | `5.74` | `11.15×` | `91.03%` | `1,145.7` | `1,376.9` |
 
-*Pending refresh:* A full post-`TJ2` Linux `x86_64` and Raspberry Pi 4 re-run (plus Linux `tipiti mount` NFSv3 latency/RSS measurement) is queued for the next runner pass.
+*Pending refresh:* A full post-`TJ2` Linux `x86_64` re-run (plus Linux `tipiti mount` NFSv3 latency/RSS measurement) can be run via [benchmarks/README.md §5](../benchmarks/README.md#5-step-by-step-guide-for-independent-linux-x86_64-machines). Raspberry Pi 4 ARM64 has already been re-measured post-`TJ2` (§1.1).
 
 ---
 
