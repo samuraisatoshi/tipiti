@@ -162,10 +162,11 @@ For recurring pipelines with per-type rules (`logs`, `ndjson`, `tensors`, `video
 
 ```sh
 ./target/release/tipiti config init tipiti.yaml
-./target/release/tipiti config check tipiti.yaml
-./target/release/tipiti create backup.tipiti /data --config tipiti.yaml --objective cold-audit
+./target/release/tipiti config hash tipiti.yaml
+./target/release/tipiti config check tipiti.yaml [--sha256 <HEX>] [--md5 <HEX>]
+./target/release/tipiti create backup.tipiti /data --config tipiti.yaml --objective cold-audit [--config-sha256 <HEX>] [--config-md5 <HEX>]
 # Precedence: CLI flags > objective type rule > objective base > defaults > balanced.
-# Non-media lossy rules are rejected during validation.
+# Non-media lossy rules are rejected during validation. Prefer SHA-256 over legacy MD5.
 ```
 
 Full strict YAML schema & LLM agent authoring manual: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
@@ -179,9 +180,10 @@ cargo build --release     # builds target/release/tipiti
 cargo test --workspace    # runs full unit and integration suite
 
 ./target/release/tipiti inspect model.gguf
-./target/release/tipiti create archive.tipiti path/to/files [--profile fast|balanced|max-stream|archival] [--level 1..19] [--block-size 4M] [--config tipiti.yaml --objective cold-audit] [--disk-swap] [--raw-geom WxH:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
+./target/release/tipiti create archive.tipiti path/to/files [--profile fast|balanced|max-stream|archival] [--level 1..19] [--block-size 4M] [--config tipiti.yaml --objective cold-audit] [--config-sha256 HEX] [--config-md5 HEX] [--disk-swap] [--raw-geom WxH:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
 ./target/release/tipiti config init [tipiti.yaml] [--force]
-./target/release/tipiti config check tipiti.yaml
+./target/release/tipiti config hash tipiti.yaml
+./target/release/tipiti config check tipiti.yaml [--sha256 HEX] [--md5 HEX]
 ./target/release/tipiti list archive.tipiti
 ./target/release/tipiti verify archive.tipiti
 ./target/release/tipiti extract archive.tipiti -C out/ [entry...]

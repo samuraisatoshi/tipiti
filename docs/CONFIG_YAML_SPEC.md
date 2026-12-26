@@ -16,6 +16,13 @@ Tipiti **never** auto-discovers `./tipiti.yaml` or `~/.config/tipiti/config.yaml
 2. **Validate before use:** run `tipiti config check <path>`. Require exit code `0` and stdout `OK: <path> (<N> objectives)`. If it exits non-zero, repair using §7 and re-run until exit `0`. **Never** pass an unvalidated YAML file to `tipiti create`.
 3. **Execute:** invoke `tipiti create <out.tipiti> <input...> --config <path> [--objective <name>]`. Explicit CLI flags override the YAML file.
 
+### Integrity Verification (`--config-sha256` / `--config-md5`)
+Tipiti supports optional pure-`std` digest verification (single-read, verified in constant time **before** UTF-8 decoding or YAML parsing, 4 MiB file cap):
+- **Print digests:** `tipiti config hash <path>` → outputs `sha256:<64-hex>` and `md5:<32-hex>`.
+- **Validate with pin:** `tipiti config check <path> [--sha256 HEX] [--md5 HEX]` (also accepts `--config-sha256` / `--config-md5` and env vars `TIPITI_CONFIG_SHA256` / `TIPITI_CONFIG_MD5`).
+- **Enforce on `create`:** `tipiti create <out.tipiti> <input...> --config <path> [--config-sha256 HEX] [--config-md5 HEX]` (env vars `TIPITI_CONFIG_SHA256` / `TIPITI_CONFIG_MD5` used when CLI flags are omitted; optional case-insensitive `sha256:` / `md5:` prefix allowed).
+- **Security guidance:** prefer **SHA-256** (`--config-sha256`) for tamper protection. **MD5** (`--config-md5`) is provided only for legacy compatibility (MD5 is not collision-resistant). Passing a checksum flag without `--config` or `TIPITI_CONFIG` is a hard error.
+
 ### Drop-In System Prompt / Tool Contract for LLM Agents
 ```text
 You author tipiti.yaml files for Tipiti (pure-std strict YAML subset).
@@ -371,3 +378,7 @@ tipiti create proxy.tipiti /media/y4m --config vault.yaml --objective proxy-prev
 | `duplicate objective '...'` | Objective name defined twice | Rename or merge into a single objective block. |
 | `objective/profile '...' not found` | `--objective` / `defaults.objective` mismatch | Match an exact key under `objectives:` or a built-in profile (`fast`, `balanced`, `max-stream`, `archival`). |
 | `read config ...: No such file or directory` | Wrong path in `--config` or `TIPITI_CONFIG` | Pass the exact existing file path. |
+| `config SHA-256 mismatch` / `config MD5 mismatch` | File content changed or wrong pinned digest | Re-verify file provenance; regenerate pin with `tipiti config hash <path>` only for trusted updates. |
+| `invalid SHA-256 digest length` / `invalid MD5 digest length` / `invalid hex character` | Malformed digest string | Pass 64 hex chars (SHA-256) or 32 hex chars (MD5), optional `sha256:`/`md5:` prefix. |
+| `--config-sha256/--config-md5 requires --config` | Digest given without config file | Pass `--config <path>` or set `TIPITI_CONFIG=<path>`. |
+| `config ... exceeds 4194304 byte limit` | Config file larger than 4 MiB cap | Point `--config` to a valid `tipiti.yaml` file (`<= 4 MiB`). |

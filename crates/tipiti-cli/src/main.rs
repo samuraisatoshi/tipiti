@@ -2,6 +2,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 mod args;
 mod bin_stream;
+mod config_hash;
 mod config_yaml;
 mod extract_par;
 mod media_stream;

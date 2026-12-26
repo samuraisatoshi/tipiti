@@ -1,11 +1,15 @@
 // Pure-std strict YAML config loader (explicit --config / TIPITI_CONFIG) and `tipiti config`.
+use crate::config_hash::{ConfigChecksum, hex_encode, md5, parse_md5_hex, parse_sha256_hex, sha256};
 use crate::profile::{
     BuiltinProfile, CompressionPolicy, DomainRule, DomainType, validate_block_size, validate_level,
 };
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use tipiti_core::{LossyConfig, LossyPreset, LossyScope, ResourceConfig, format_size, parse_size};
+
+const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
 
 pub const SAMPLE_CONFIG: &str = "\
 # Tipiti configuration (explicit via --config <file> or TIPITI_CONFIG).
@@ -317,9 +321,23 @@ pub fn parse_yaml(content: &str) -> Result<YamlConfig, String> {
     Ok(cfg)
 }
 
-pub fn load_config(path: &Path) -> Result<YamlConfig, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("read config {}: {e}", path.display()))?;
-    parse_yaml(&text)
+pub fn read_config_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let f = fs::File::open(path).map_err(|e| format!("read config {}: {e}", path.display()))?;
+    let mut buf = Vec::new();
+    f.take(MAX_CONFIG_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read config {}: {e}", path.display()))?;
+    if buf.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(format!("config {} exceeds {} byte limit", path.display(), MAX_CONFIG_BYTES));
+    }
+    Ok(buf)
+}
+
+pub fn load_config_verified(path: &Path, checksum: &ConfigChecksum) -> Result<(YamlConfig, [u8; 32], [u8; 16]), String> {
+    let bytes = read_config_bytes(path)?;
+    let (sha, digest_md5) = checksum.verify_bytes(&bytes, path)?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("config {} is not valid UTF-8", path.display()))?;
+    Ok((parse_yaml(&text)?, sha, digest_md5))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -405,11 +423,40 @@ pub fn cmd_config(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("check") => {
-            let path = args.get(1).ok_or("usage: tipiti config check <path>")?;
-            let yaml = load_config(Path::new(path))?;
+            let (mut path, mut exp_sha, mut exp_md5) = (None::<String>, None, None);
+            let mut i = 1usize;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--sha256" | "--config-sha256" => {
+                        i += 1;
+                        let v = args.get(i).ok_or("--sha256 requires a hex digest")?;
+                        exp_sha = Some(parse_sha256_hex(v)?);
+                    }
+                    "--md5" | "--config-md5" => {
+                        i += 1;
+                        let v = args.get(i).ok_or("--md5 requires a hex digest")?;
+                        exp_md5 = Some(parse_md5_hex(v)?);
+                    }
+                    f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for config check")),
+                    p if path.is_none() => path = Some(p.to_string()),
+                    _ => return Err("usage: tipiti config check <path> [--sha256 HEX] [--md5 HEX]".into()),
+                }
+                i += 1;
+            }
+            let path = path.ok_or("usage: tipiti config check <path> [--sha256 HEX] [--md5 HEX]")?;
+            if exp_sha.is_none() && let Ok(v) = std::env::var("TIPITI_CONFIG_SHA256") && !v.trim().is_empty() {
+                exp_sha = Some(parse_sha256_hex(&v)?);
+            }
+            if exp_md5.is_none() && let Ok(v) = std::env::var("TIPITI_CONFIG_MD5") && !v.trim().is_empty() {
+                exp_md5 = Some(parse_md5_hex(&v)?);
+            }
+            let checksum = ConfigChecksum { sha256: exp_sha, md5: exp_md5 };
+            let (yaml, got_sha, got_md5) = load_config_verified(Path::new(&path), &checksum)?;
             let mut names: Vec<&String> = yaml.objectives.keys().collect();
             names.sort();
             println!("OK: {} ({} objectives)", path, names.len());
+            println!("  sha256: {}", hex_encode(&got_sha));
+            println!("  md5:    {}", hex_encode(&got_md5));
             for n in names {
                 let s = &yaml.objectives[n];
                 let base = s.base.map_or("balanced", |b| b.label());
@@ -419,7 +466,14 @@ pub fn cmd_config(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
-        _ => Err("usage: tipiti config <init [path] [--force] | check <path>>".into()),
+        Some("hash") => {
+            let path = args.get(1).ok_or("usage: tipiti config hash <path>")?;
+            let bytes = read_config_bytes(Path::new(path))?;
+            println!("sha256:{}", hex_encode(&sha256(&bytes)));
+            println!("md5:{}", hex_encode(&md5(&bytes)));
+            Ok(())
+        }
+        _ => Err("usage: tipiti config <init [path] [--force] | check <path> [--sha256 HEX] [--md5 HEX] | hash <path>>".into()),
     }
 }
 

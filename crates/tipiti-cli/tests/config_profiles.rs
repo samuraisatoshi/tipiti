@@ -153,3 +153,83 @@ objectives:
     assert!(err.contains("line 4") && err.contains("non-media"), "stderr={err}");
     let _ = fs::remove_dir_all(&d);
 }
+
+#[test]
+fn config_hash_and_checksum_verification() {
+    let d = temp_dir("checksum");
+    let cfg = d.join("tipiti.yaml");
+    let src = d.join("app.log");
+    let raw = make_log(120);
+    fs::write(&src, &raw).unwrap();
+    assert!(Command::new(tipiti_bin()).args(["config", "init"]).arg(&cfg).output().unwrap().status.success());
+
+    let hout = Command::new(tipiti_bin()).args(["config", "hash"]).arg(&cfg).output().unwrap();
+    assert!(hout.status.success(), "{}", String::from_utf8_lossy(&hout.stderr));
+    let htxt = String::from_utf8_lossy(&hout.stdout);
+    let sha_line = htxt.lines().find(|l| l.starts_with("sha256:")).unwrap();
+    let md5_line = htxt.lines().find(|l| l.starts_with("md5:")).unwrap();
+    let sha_hex = sha_line.strip_prefix("sha256:").unwrap();
+    let md5_hex = md5_line.strip_prefix("md5:").unwrap();
+    assert_eq!(sha_hex.len(), 64);
+    assert_eq!(md5_hex.len(), 32);
+
+    // Check with raw, prefixed uppercase, and combined digests.
+    let chk1 = Command::new(tipiti_bin()).args(["config", "check"]).arg(&cfg)
+        .args(["--sha256", sha_hex, "--md5", md5_hex]).output().unwrap();
+    assert!(chk1.status.success(), "{}", String::from_utf8_lossy(&chk1.stderr));
+    let c1out = String::from_utf8_lossy(&chk1.stdout);
+    assert!(c1out.contains(&format!("sha256: {sha_hex}")) && c1out.contains(&format!("md5:    {md5_hex}")));
+
+    let chk2 = Command::new(tipiti_bin()).args(["config", "check"]).arg(&cfg)
+        .arg("--sha256").arg(format!("SHA256:{}", sha_hex.to_ascii_uppercase()))
+        .arg("--md5").arg(format!("MD5:{}", md5_hex.to_ascii_uppercase())).output().unwrap();
+    assert!(chk2.status.success(), "{}", String::from_utf8_lossy(&chk2.stderr));
+
+    // Wrong SHA-256 and MD5 fail with mismatch.
+    let bad_sha = "0".repeat(64);
+    let bad_md5 = "0".repeat(32);
+    let f1 = Command::new(tipiti_bin()).args(["config", "check"]).arg(&cfg).args(["--sha256", &bad_sha]).output().unwrap();
+    assert!(!f1.status.success() && String::from_utf8_lossy(&f1.stderr).contains("SHA-256 mismatch"));
+    let f2 = Command::new(tipiti_bin()).args(["config", "check"]).arg(&cfg).args(["--md5", &bad_md5]).output().unwrap();
+    assert!(!f2.status.success() && String::from_utf8_lossy(&f2.stderr).contains("MD5 mismatch"));
+
+    // create with valid SHA-256 / MD5 succeeds and extracts byte-exact.
+    let arch_ok = d.join("ok.tipiti");
+    let c_ok = Command::new(tipiti_bin()).arg("create").arg(&arch_ok).arg(&src)
+        .arg("--config").arg(&cfg).args(["--objective", "cold-audit"])
+        .args(["--config-sha256", sha_hex, "--config-md5", md5_hex]).output().unwrap();
+    assert!(c_ok.status.success(), "{}", String::from_utf8_lossy(&c_ok.stderr));
+    let ext = d.join("ext");
+    assert!(Command::new(tipiti_bin()).arg("extract").arg(&arch_ok).arg("-C").arg(&ext).output().unwrap().status.success());
+    assert_eq!(fs::read(ext.join("app.log")).unwrap(), raw);
+
+    // Env vars work and CLI flag overrides bad env var.
+    let c_env = Command::new(tipiti_bin())
+        .env("TIPITI_CONFIG", &cfg).env("TIPITI_CONFIG_SHA256", sha_hex).env("TIPITI_CONFIG_MD5", md5_hex)
+        .arg("create").arg(d.join("env.tipiti")).arg(&src).output().unwrap();
+    assert!(c_env.status.success(), "{}", String::from_utf8_lossy(&c_env.stderr));
+    let c_ovr = Command::new(tipiti_bin())
+        .env("TIPITI_CONFIG", &cfg).env("TIPITI_CONFIG_SHA256", &bad_sha)
+        .arg("create").arg(d.join("ovr.tipiti")).arg(&src)
+        .args(["--config-sha256", sha_hex]).output().unwrap();
+    assert!(c_ovr.status.success(), "{}", String::from_utf8_lossy(&c_ovr.stderr));
+
+    // Checksum without --config fails; malformed hex fails.
+    let c_nocfg = Command::new(tipiti_bin()).arg("create").arg(d.join("n.tipiti")).arg(&src)
+        .args(["--config-sha256", sha_hex]).output().unwrap();
+    assert!(!c_nocfg.status.success() && String::from_utf8_lossy(&c_nocfg.stderr).contains("requires --config"));
+    let c_badhex = Command::new(tipiti_bin()).args(["config", "check"]).arg(&cfg).args(["--sha256", "not-hex"]).output().unwrap();
+    assert!(!c_badhex.status.success() && String::from_utf8_lossy(&c_badhex.stderr).contains("invalid SHA-256"));
+
+    // Tampering 1 byte causes create to fail and not write the archive.
+    let mut bytes = fs::read(&cfg).unwrap();
+    bytes.push(b' ');
+    fs::write(&cfg, &bytes).unwrap();
+    let arch_bad = d.join("tampered.tipiti");
+    let c_tamp = Command::new(tipiti_bin()).arg("create").arg(&arch_bad).arg(&src)
+        .arg("--config").arg(&cfg).args(["--config-sha256", sha_hex]).output().unwrap();
+    assert!(!c_tamp.status.success());
+    assert!(String::from_utf8_lossy(&c_tamp.stderr).contains("SHA-256 mismatch"));
+    assert!(!arch_bad.exists(), "tampered config must not create archive");
+    let _ = fs::remove_dir_all(&d);
+}

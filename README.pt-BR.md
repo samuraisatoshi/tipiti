@@ -162,10 +162,11 @@ Para pipelines recorrentes com regras por tipo (`logs`, `ndjson`, `tensors`, `vi
 
 ```sh
 ./target/release/tipiti config init tipiti.yaml
-./target/release/tipiti config check tipiti.yaml
-./target/release/tipiti create backup.tipiti /data --config tipiti.yaml --objective cold-audit
+./target/release/tipiti config hash tipiti.yaml
+./target/release/tipiti config check tipiti.yaml [--sha256 <HEX>] [--md5 <HEX>]
+./target/release/tipiti create backup.tipiti /data --config tipiti.yaml --objective cold-audit [--config-sha256 <HEX>] [--config-md5 <HEX>]
 # Precedência: flags CLI > regra por tipo no objetivo > base do objetivo > defaults > balanced.
-# Regras lossy em tipos não-mídia são rejeitadas na validação.
+# Regras lossy em tipos não-mídia são rejeitadas na validação. Prefira SHA-256 ao MD5 legado.
 ```
 
 Especificação estrita do esquema YAML e manual para LLM agents: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
@@ -179,9 +180,10 @@ cargo build --release
 cargo test --workspace
 
 ./target/release/tipiti inspect model.gguf
-./target/release/tipiti create arquivo.tipiti caminho/ [--profile fast|balanced|max-stream|archival] [--level 1..19] [--block-size 4M] [--config tipiti.yaml --objective cold-audit] [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
+./target/release/tipiti create arquivo.tipiti caminho/ [--profile fast|balanced|max-stream|archival] [--level 1..19] [--block-size 4M] [--config tipiti.yaml --objective cold-audit] [--config-sha256 HEX] [--config-md5 HEX] [--disk-swap] [--raw-geom LxA:rgb16|bayer16|gray16] [--lossy near|high|balanced|streaming] [--quality 1..100] [--lossy-scope all|video|image|audio]
 ./target/release/tipiti config init [tipiti.yaml] [--force]
-./target/release/tipiti config check tipiti.yaml
+./target/release/tipiti config hash tipiti.yaml
+./target/release/tipiti config check tipiti.yaml [--sha256 HEX] [--md5 HEX]
 ./target/release/tipiti list arquivo.tipiti
 ./target/release/tipiti verify arquivo.tipiti
 ./target/release/tipiti extract arquivo.tipiti -C saida/

@@ -1,4 +1,5 @@
 // CLI flag parsing for tipiti inspect, create, extract, and verify commands.
+use crate::config_hash::{ConfigChecksum, parse_md5_hex, parse_sha256_hex};
 use crate::config_yaml;
 use crate::profile::{BuiltinProfile, CompressionPolicy, validate_block_size, validate_level};
 use std::path::PathBuf;
@@ -20,7 +21,7 @@ pub fn usage() -> &'static str {
        extract <archive> [-C dir] [entry...]  Extract archive safely with output limits\n\
        verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
        mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
-       config <init [path] | check <path>>    Generate or validate tipiti.yaml config\n\
+       config <init|check|hash> ...         Generate, validate, or hash tipiti.yaml\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
      Resource, Profile, Lossy & Safety Flags:\n\
@@ -29,6 +30,8 @@ pub fn usage() -> &'static str {
        --level N              Override zstd compression level 1..19\n\
        --block-size SIZE      Override independent block size (64K..128M, clamped to page)\n\
        --config PATH          Explicit YAML config file (or set TIPITI_CONFIG env var)\n\
+       --config-sha256 HEX    Verify YAML config SHA-256 (or TIPITI_CONFIG_SHA256)\n\
+       --config-md5 HEX       Verify YAML config MD5 (or TIPITI_CONFIG_MD5; legacy)\n\
        --page-size SIZE       RAM page batch size (default: auto 16M/64M/256M by RAM)\n\
        --threads N            Limit worker threads for create/extract/verify (default: auto)\n\
        --memory-limit SIZE    Soft RAM budget for dedup index (min 16M)\n\
@@ -201,6 +204,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     let mut positional = Vec::new();
     let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
     let (mut profile_name, mut cli_level, mut cli_block, mut config_path) = (None, None, None, None::<PathBuf>);
+    let (mut cfg_sha256, mut cfg_md5) = (None, None);
     let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu) =
         (false, false, false, false, false, false);
     let mut i = 0usize;
@@ -217,6 +221,8 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
                 cli_block = Some(validate_block_size(b)?);
             }
             "--config" => config_path = Some(PathBuf::from(next_val(args, &mut i, "--config")?)),
+            "--config-sha256" => cfg_sha256 = Some(parse_sha256_hex(next_val(args, &mut i, "--config-sha256")?)?),
+            "--config-md5" => cfg_md5 = Some(parse_md5_hex(next_val(args, &mut i, "--config-md5")?)?),
             "--page-size" => { cfg.page_size = parse_size(next_val(args, &mut i, "--page-size")?)? as usize; cli_page = true; }
             "--threads" => threads = Some(parse_threads(next_val(args, &mut i, "--threads")?)?),
             "--memory-limit" => { cfg.memory_limit = parse_size(next_val(args, &mut i, "--memory-limit")?)?; cli_mem = true; }
@@ -237,12 +243,22 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         }
         i += 1;
     }
+    if cfg_sha256.is_none() && let Ok(v) = std::env::var("TIPITI_CONFIG_SHA256") && !v.trim().is_empty() {
+        cfg_sha256 = Some(parse_sha256_hex(&v)?);
+    }
+    if cfg_md5.is_none() && let Ok(v) = std::env::var("TIPITI_CONFIG_MD5") && !v.trim().is_empty() {
+        cfg_md5 = Some(parse_md5_hex(&v)?);
+    }
+    let checksum = ConfigChecksum { sha256: cfg_sha256, md5: cfg_md5 };
     let env_cfg = config_path.or_else(|| {
         std::env::var_os("TIPITI_CONFIG").filter(|v| !v.is_empty()).map(PathBuf::from)
     });
+    if env_cfg.is_none() && checksum.is_set() {
+        return Err("--config-sha256/--config-md5 requires --config <path> or TIPITI_CONFIG".into());
+    }
     let cli_threads = threads.is_some();
     let mut policy = if let Some(path) = env_cfg {
-        let yaml = config_yaml::load_config(&path)?;
+        let yaml = config_yaml::load_config_verified(&path, &checksum)?.0;
         config_yaml::apply_config(
             &yaml, profile_name.as_deref(), &mut cfg, &mut threads,
             cli_page, cli_threads, cli_mem, cli_hdr, cli_dedup, cli_swap, cli_gpu,
