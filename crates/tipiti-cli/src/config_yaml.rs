@@ -9,6 +9,7 @@ use tipiti_core::{LossyConfig, LossyPreset, LossyScope, ResourceConfig, format_s
 
 pub const SAMPLE_CONFIG: &str = "\
 # Tipiti configuration (explicit via --config <file> or TIPITI_CONFIG).
+# Schema & LLM agent guide: docs/CONFIG_YAML_SPEC.md
 # Precedence: CLI flags > objective type rule > objective base > defaults > balanced.
 defaults:
   objective: balanced       # fast | balanced | max-stream | archival

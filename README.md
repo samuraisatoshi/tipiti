@@ -168,6 +168,8 @@ For recurring pipelines with per-type rules (`logs`, `ndjson`, `tensors`, `video
 # Non-media lossy rules are rejected during validation.
 ```
 
+Full strict YAML schema & LLM agent authoring manual: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
+
 ## Build, Test, and Usage
 
 Requires **Rust `1.88+`** (`edition = "2024"`; install via [`rustup`](https://rustup.rs) — distro packages such as Debian 13 `rustc 1.85.1` are below MSRV) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).

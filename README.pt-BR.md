@@ -168,6 +168,8 @@ Para pipelines recorrentes com regras por tipo (`logs`, `ndjson`, `tensors`, `vi
 # Regras lossy em tipos não-mídia são rejeitadas na validação.
 ```
 
+Especificação estrita do esquema YAML e manual para LLM agents: [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md).
+
 ## Compilação e Uso
 
 Requer **Rust `1.88+`** (`edition = "2024"`; instale via [`rustup`](https://rustup.rs) — pacotes de distro como `rustc 1.85.1` do Debian 13 ficam abaixo da MSRV) e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Ubuntu/Debian).
