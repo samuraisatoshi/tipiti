@@ -43,23 +43,24 @@ Measured on **Apple M5** (10 CPU cores, 32 GiB unified RAM, macOS) via `./benchm
 - Beats `zstd -3` by **`-1.55 MB` (`-27.0%`)** (`9.66×` → **`15.27×`**) and lands within `0.12 MB` of `brotli -6` (`4.07 MB`, `15.73×`).
 - Also verified clean-cache Zenodo download after the `benchmarks/run.sh` User-Agent/MD5 fix (`3bdab47`): `loghub_openssh` fetched with `HTTP 200`, compressed `70.02 MB → 2.91 MB` (`24.02×`, `SHA-256 = OK`).
 
-### 1.3 Linux `x86_64` Validation Status (Debian 13 Xeon 8 vCPUs)
+### 1.3 Linux `x86_64` Scenario-Based Suite (Debian 13 Xeon 8 cores, `dev @ 9e423cb`, `tensor_simd=avx2`)
 
-On an independent clean **Linux `x86_64`** VM (Debian 13 *trixie*, Intel Xeon 8 vCPUs, 15 GiB RAM), `./benchmarks/run.sh --profile standard --threads 1,8 --strict-tools` at `main @ 59b308c` (pre-`TJ2`) completed **`78/78` runs with `SHA-256 = OK`** across all 6 `standard` corpora (`loghub_openssh`, `gharchive_ndjson`, `silesia`, `smollm2_bf16`, `parakeet_mxfp4`, `qwen25_bf16`), winning or tying `zstd -3` on **5/6** corpora.
+Executed on an independent clean **Linux `x86_64`** VM (Debian 13 *trixie*, Intel Xeon 8 cores / 8 threads, `16,002 MiB` RAM, `rustc 1.101.0`, `libzstd 1.5.7`) via `./benchmarks/run.sh --profile standard --threads 1,8 --tipiti-objectives balanced,max-stream,archival --strict-tools` (`102/102` `SHA-256 = OK`, `tipiti_tensor_simd=avx2`; `MB` columns are `MiB`). Full scenario guide, reproduction steps, and collapsible 102-row audit tables: [Wiki — Linux `x86_64` Benchmark (`AVX2` + `TPQE v1`)](https://github.com/samuraisatoshi/tipiti/wiki/Benchmark-Linux-x86_64-AVX2-PQC).
 
-Pre-`TJ2` `gharchive_ndjson` Xeon reference recorded in Issue #13:
-
-| Tool | Threads | Comp (MB) | Ratio | Saved (%) | Enc (MB/s) | Dec (MB/s) |
+| Public Corpus (Raw, 8T Xeon) | `zstd -3` (Enc) | `zstd -19` (Enc / Dec) | `xz -6` (Enc / Dec) | `tipiti balanced` (Enc / Dec) | `tipiti max-stream` (`4M` seek) | **`tipiti archival`** (`16M`) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `tipiti` *(pre-`TJ2`)* | 1 | `6.62` | `9.66×` | `89.65%` | `264.5` | `719.4` |
-| `zstd -3` | 1 | `5.74` | `11.15×` | `91.03%` | `359.2` | `1,390.0` |
-| `brotli -6` | 1 | `4.07` | `15.73×` | `93.64%` | `63.4` | `670.9` |
-| `xz -6` | 1 | `3.84` | `16.68×` | `94.01%` | `5.8` | `298.8` |
-| `zstd -19` | 1 | `3.82` | `16.75×` | `94.03%` | `3.7` | `1,390.6` |
-| `tipiti` *(pre-`TJ2`)* | 8 | `6.62` | `9.66×` | `89.65%` | `461.4` | `956.8` |
-| `zstd -3` | 8 | `5.74` | `11.15×` | `91.03%` | `1,145.7` | `1,376.9` |
+| `loghub_openssh` (`70.02 MB`) | `4.88 MB` (`1137.7`) | `2.86 MB` (`2.8 / 1434.1`) | `3.30 MB` (`12.1 / 572.8`) | **`2.91 MB`** (`216.5 / 684.4`) | **`2.42 MB`** (`66.2 / 697.1`) | **`2.14 MB`** (`6.5 / 391.3`) |
+| `gharchive_ndjson` (`63.98 MB`) | `5.74 MB` (`1044.4`) | `3.82 MB` (`6.2 / 1361.2`) | `3.96 MB` (`14.1 / 552.6`) | **`4.19 MB`** (`250.1 / 714.0`) | **`3.72 MB`** (`33.5 / 707.5`) | **`3.37 MB`** (`10.9 / 430.5`) |
+| `silesia` (`202.14 MB`) | `63.15 MB` (`980.9`) | `50.40 MB` (`8.4 / 696.9`) | **`47.21 MB`** (`12.6 / 457.0`) | `63.12 MB` (`254.9 / 684.2`) | `54.91 MB` (`30.4 / 747.1`) | `50.91 MB` (`9.0 / 639.6`) |
+| `smollm2_bf16` (`256.60 MB`) | `200.70 MB` (`1284.3`) | `194.35 MB` (`12.8 / 265.1`) | `182.28 MB` (`8.8 / 179.8`) | **`180.77 MB`** (`450.0 / 652.8`) | **`177.08 MB`** (`25.0 / 728.6`) | **`171.20 MB`** (`10.8 / 669.7`) |
+| `parakeet_mxfp4` (`356.35 MB`) | `341.44 MB` (`1312.5`) | `341.06 MB` (`15.8 / 779.9`) | `343.00 MB` (`15.4 / 224.7`) | **`334.27 MB`** (`488.5 / 432.9`) | **`333.60 MB`** (`136.4 / 450.4`) | **`333.55 MB`** (`49.5 / 467.5`) |
+| `qwen25_bf16` (`942.32 MB`) | `733.39 MB` (`1649.0`) | `715.06 MB` (`11.2 / 269.3`) | `665.93 MB` (`11.4 / 257.8`) | **`663.07 MB`** (`532.3 / 655.0`) | **`648.85 MB`** (`40.2 / 643.8`) | **`628.02 MB`** (`16.1 / 706.2`) |
 
-*Pending refresh:* A full post-`TJ2` Linux `x86_64` re-run (plus Linux `tipiti mount` NFSv3 latency/RSS measurement) can be run via [benchmarks/README.md §5](../benchmarks/README.md#5-step-by-step-guide-for-independent-linux-x86_64-machines). Raspberry Pi 4 ARM64 has already been re-measured post-`TJ2` (§1.1 and §1.4).
+**Use-Case & Trade-Off Takeaways:**
+- **Cold Archival (`archival` vs `zstd -19` / `xz -6`):** Wins **5/6** public corpora (`loghub_openssh` `32.68×`, `gharchive_ndjson` `19.00×`, all three AI checkpoints). On generic mixed bytes (`silesia`), `xz -6` (`47.21 MB`) and `zstd -19` (`50.40 MB`) beat `tipiti archival` (`50.91 MB`) because Tipiti preserves independent seekable blocks; `archival` encode RSS peaks at `1,197.8 MiB` (`qwen25_bf16` 8T) and `1,017.7 MiB` (`silesia` 8T).
+- **Zero-Extraction Volume (`tipiti mount` NFSv3):** `zstd`, `xz`, `brotli`, `gzip`, and `lz4` are monolithic streams requiring full staging extraction before reading slices. `max-stream` (`L15, 4M` seekable blocks) still beats `zstd -19` and `xz -6` on **5/6** corpora at `450.4–728.6 MB/s` 8T decode, trading `0%–13%` vs `archival` size to eliminate scratch disk and thaw latency.
+- **Hot AI & Log Pipelines (`balanced` vs `zstd -3` / `lz4 -1`):** On `qwen25_bf16`, `balanced` beats `xz -6` (`663.07` vs `665.93 MB`) and `zstd -3` (`-70.32 MB`) at **`532.3 MB/s`** encode (`47×` faster than `xz -6`). For ephemeral buffers where only raw encode speed matters, `lz4 -1` (`1,129–2,136 MB/s`) and `zstd -3` (`981–1,649 MB/s`) remain `2×–5×` faster.
+- **Post-Quantum Encryption (`TPQE v1`):** Unlike external `gpg`/`age` wrappers that break random-access mounting, per-block PQC adds only `+1,987 B` (`+0.045%`) while preserving RAM-only `tipiti mount --identity` (see **§1.5**).
 
 ### 1.4 Compression Profiles & Block-Size Trade-Offs (`b851c31`, `SHA-256 = OK`)
 
@@ -96,6 +97,21 @@ Starting in `b851c31`, `tipiti create` exposes `--profile fast|balanced|max-stre
 - Outputs across ARM64 Cortex-A72 and Apple M5 are **byte-for-byte identical** (`max-stream`: `3,905,557 B`, `archival-16M`: `3,531,858 B`, `archival-32M`: `3,297,425 B`).
 - `max-stream` (`L15, 4M`) beats `zstd -19`, `xz -6`, and `brotli -6` on **both** `gharchive_ndjson` and `loghub_openssh` while preserving `4 MiB` seekable blocks for `tipiti mount`.
 - `archival --block-size 64M` packs `gharchive_ndjson` to **`3.00 MB` (`21.32×`)** — **`-21.5%` smaller than `zstd -19`** (`3.82 MB`) and **`-47.7%` smaller than `zstd -3`** (`5.74 MB`).
+
+### 1.5 Post-Quantum Hybrid Encryption Overhead (`TPQE v1`, Linux `x86_64`)
+
+`zstd`, `xz`, and `lz4` lack native encryption, and wrapping a compressed stream with `gpg` or `age` turns the archive into an opaque blob that breaks random-access mounting. Tipiti encrypts **per block** (`ML-KEM-1024 + X25519 + ChaCha20-Poly1305`), keeping `tipiti mount --identity` functional in RAM without writing plaintext to disk.
+
+Measured on `gharchive_64m.ndjson` (`67,090,513 B`, `--no-dedup`, `--recipient` without passphrase, **median of 3 measured runs after 1 warmup** on the Debian 13 Xeon 8-core VM at `9e423cb`; size overhead `4,394,969 B → 4,396,956 B`, **`+1,987 B` / `+0.045%`** on both 1T and 8T):
+
+| Threads | Operation | Unencrypted (median) | PQC `TPQE v1` (median) | Delta |
+| ---: | --- | ---: | ---: | ---: |
+| 1T | `create` | `0.7713 s` | `0.7719 s` | `+0.0006 s` (**`+0.08%`**) |
+| 1T | `extract` | `0.1994 s` | `0.2068 s` | `+0.0074 s` (**`+3.72%`**) |
+| 8T | `create` | `0.3099 s` | `0.2547 s` | `-0.0552 s` (`-17.81%`, KVM variance)* |
+| 8T | `extract` | `0.0794 s` | `0.0853 s` | `+0.0059 s` (**`+7.49%`**) |
+
+*All functional checks passed (`keygen` `0o600`, `TPQE` header at offset `64`, `list` without identity rejected with `exit=1`, `verify`/`extract` SHA-256 `MATCH`, `mount --serve-only --identity` clean startup and `SIGTERM` `exit=0`). Caveats: the 8T `create` `-17.81%` delta reflects KVM run-to-run spread (`plain: [0.3188, 0.3099, 0.2496] s`), not an encryption speedup; container privileges validated `--serve-only`, not a kernel `mount -t nfs` read.*
 
 ---
 
@@ -202,6 +218,19 @@ Zero-dependency `std::arch` kernels (`tensor_simd.rs` + `tensor_simd_x86.rs`) ve
 | `parakeet_0.6b_mxfp4.gguf` (`373.7 MB`) | `350,511,148 B` | 4T enc / dec | `4,497 / 3,961 ms` | `4,519 / 3,321 ms` | `+0.5% / -16.2%` |
 
 *4T encode on Cortex-A72 is bounded by `libzstd` and SD/NVMe I/O rather than plane shuffle.*
+
+**Linux `x86_64` Xeon 8 cores (`59f9e81` scalar → `9e423cb` `AVX2`, `36/36` byte-exact size parity):**
+
+| Scope (`8T` / Aggregate) | Metric (`59f9e81` → `9e423cb`) | Encode Δ | Decode Δ | Size Parity |
+| --- | --- | ---: | ---: | :---: |
+| `smollm2_bf16` (`8T balanced`) | Enc `386.3 → 450.0` · Dec `589.7 → 652.8 MiB/s` | **`+16.5%`** | **`+10.7%`** | `189,547,024 B` (same) |
+| `parakeet_mxfp4` (`8T balanced`) | Enc `457.0 → 488.5` · Dec `366.7 → 432.9 MiB/s` | **`+6.9%`** | **`+18.1%`** | `350,511,148 B` (same) |
+| `qwen25_bf16` (`8T balanced`) | Enc `444.0 → 532.3` · Dec `555.8 → 655.0 MiB/s` | **`+19.9%`** | **`+17.8%`** | `695,281,445 B` (same) |
+| Aggregate tensors (`8T balanced`) | Total raw bytes / total time | **`+16.2%`** | **`+16.9%`** | `36/36` same |
+| Aggregate tensors (`8T max-stream`) | Total raw bytes / total time | `+7.9%` | **`+45.8%`** | `36/36` same |
+| Aggregate tensors (`8T archival`) | Total raw bytes / total time | `+2.4%` | **`+20.9%`** | `36/36` same |
+
+*Single-run KVM comparison (also includes changes between `59f9e81` and `9e423cb`); on `parakeet_mxfp4` 8T, `max-stream` (`-2.3%`) and `archival` (`-6.9%`) encode fluctuated slightly below baseline. Full breakdown including 1T, RSS, and competitor variance: [Wiki — Linux `x86_64` Benchmark (`AVX2` + `TPQE v1`)](https://github.com/samuraisatoshi/tipiti/wiki/Benchmark-Linux-x86_64-AVX2-PQC).*
 
 ---
 
