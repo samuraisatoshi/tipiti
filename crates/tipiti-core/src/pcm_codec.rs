@@ -1,7 +1,10 @@
-// Lossless WAV/PCM audio codec (16/24-bit): Mid/Side lifting + fixed LPC + byte-plane MDL.
+// Lossless WAV/PCM audio codec (16/24-bit): v1 byte-plane MDL + v2 adaptive LPC/Rice.
+use crate::pcm_lpc;
 use crate::zstd_ffi;
 
 const FORMAT_VER: u8 = 1;
+const FORMAT_VER_V2: u8 = 2;
+const PCM_V2_MIN_LEVEL: i32 = 10;
 const MIN_FRAMES: usize = 16;
 const MAX_CHANNELS: u16 = 8;
 const PCM_SUBFORMAT_GUID: [u8; 16] = [
@@ -77,7 +80,7 @@ fn pick_order(samples: &[i32]) -> usize {
     best_k
 }
 
-fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) -> Option<()> {
+pub(crate) fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) -> Option<()> {
     let raw_len = u32::try_from(data.len()).ok()?;
     let (flag, payload) = if data.is_empty() { (0u8, Vec::new()) } else {
         match zstd_ffi::compress(data, zstd_level) {
@@ -93,7 +96,7 @@ fn push_mdl(out: &mut Vec<u8>, data: &[u8], zstd_level: i32) -> Option<()> {
     Some(())
 }
 
-fn pull_mdl(buf: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
+pub(crate) fn pull_mdl(buf: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
     if *pos + 9 > buf.len() { return Err("truncated pcm MDL header".into()); }
     let (flag, raw_len, comp_len) = (buf[*pos], read_u32(buf, *pos + 1) as usize, read_u32(buf, *pos + 5) as usize);
     *pos += 9;
@@ -137,6 +140,62 @@ fn apply_ms_pair(chans: &mut [Vec<i32>], l_idx: usize, r_idx: usize) -> bool {
     }
 }
 
+pub(crate) fn encode_v1_channel(out: &mut Vec<u8>, s: &[i32], zstd_level: i32) -> Option<()> {
+    let nframes = s.len();
+    let order = pick_order(s).min(nframes);
+    let nres = nframes - order;
+    let mut zz = Vec::with_capacity(nres);
+    let mut need_4 = false;
+    for n in order..nframes {
+        let r = s[n].wrapping_sub(predict(order, s, n));
+        let z = ((r << 1) ^ (r >> 31)) as u32;
+        if z >= (1 << 24) { need_4 = true; }
+        zz.push(z);
+    }
+    let nplanes = if need_4 { 4usize } else { 3usize };
+    out.push(order as u8);
+    out.push(nplanes as u8);
+    for &w in &s[..order] { out.extend_from_slice(&w.to_le_bytes()); }
+    let mut plane = Vec::with_capacity(nres);
+    for bi in 0..nplanes {
+        plane.clear();
+        let sh = bi * 8;
+        for &z in &zz { plane.push((z >> sh) as u8); }
+        push_mdl(out, &plane, zstd_level)?;
+    }
+    Some(())
+}
+
+pub(crate) fn decode_v1_channel(payload: &[u8], pos: &mut usize, nframes: usize) -> Result<Vec<i32>, String> {
+    if *pos + 2 > payload.len() { return Err("truncated pcm channel header".into()); }
+    let (order, nplanes) = (usize::from(payload[*pos]), usize::from(payload[*pos + 1]));
+    *pos += 2;
+    if !(1..=3).contains(&order) || !(3..=4).contains(&nplanes) || order > nframes {
+        return Err("invalid pcm channel order or planes".into());
+    }
+    let mut s = vec![0i32; nframes];
+    for slot in &mut s[..order] {
+        if *pos + 4 > payload.len() { return Err("truncated pcm warmup".into()); }
+        *slot = read_i32(payload, *pos);
+        *pos += 4;
+    }
+    let nres = nframes - order;
+    let mut pls = Vec::with_capacity(nplanes);
+    for _ in 0..nplanes {
+        let pl = pull_mdl(payload, pos)?;
+        if pl.len() != nres { return Err("pcm plane length mismatch".into()); }
+        pls.push(pl);
+    }
+    for i in 0..nres {
+        let mut z = 0u32;
+        for (bi, pl) in pls.iter().enumerate() { z |= u32::from(pl[i]) << (bi * 8); }
+        let r = ((z >> 1) as i32) ^ (-((z & 1) as i32));
+        let n = order + i;
+        s[n] = predict(order, &s, n).wrapping_add(r);
+    }
+    Ok(s)
+}
+
 pub fn encode_pcm_block(
     channels: u16,
     bps: u8,
@@ -152,10 +211,10 @@ pub fn encode_pcm_block(
     let nframes = pcm.len() / frame_bytes;
     if nframes < MIN_FRAMES { return None; }
 
-    let mut chans = vec![Vec::with_capacity(nframes); ch];
+    let mut raw_chans = vec![Vec::with_capacity(nframes); ch];
     for f in 0..nframes {
         let base = f * frame_bytes;
-        for (ci, dst) in chans.iter_mut().enumerate() {
+        for (ci, dst) in raw_chans.iter_mut().enumerate() {
             let p = base + ci * bsz;
             let sample = if bsz == 2 {
                 i32::from(i16::from_le_bytes([pcm[p], pcm[p + 1]]))
@@ -167,6 +226,13 @@ pub fn encode_pcm_block(
         }
     }
 
+    let v2_cand = if zstd_level >= PCM_V2_MIN_LEVEL {
+        pcm_lpc::encode_pcm_v2(&raw_chans, bps, hdr_prefix, tail, zstd_level)
+    } else {
+        None
+    };
+
+    let mut chans = raw_chans;
     let mut ms_mask = 0u8;
     if ch >= 2 && apply_ms_pair(&mut chans, 0, 1) {
         ms_mask |= 1;
@@ -185,34 +251,22 @@ pub fn encode_pcm_block(
     push_mdl(&mut out, tail, zstd_level)?;
 
     for s in &chans {
-        let order = pick_order(s);
-        let nres = nframes - order;
-        let mut zz = Vec::with_capacity(nres);
-        let mut need_4 = false;
-        for n in order..nframes {
-            let r = s[n].wrapping_sub(predict(order, s, n));
-            let z = ((r << 1) ^ (r >> 31)) as u32;
-            if z >= (1 << 24) { need_4 = true; }
-            zz.push(z);
-        }
-        let nplanes = if need_4 { 4usize } else { 3usize };
-        out.push(order as u8);
-        out.push(nplanes as u8);
-        for &w in &s[..order] { out.extend_from_slice(&w.to_le_bytes()); }
-        let mut plane = Vec::with_capacity(nres);
-        for bi in 0..nplanes {
-            plane.clear();
-            let sh = bi * 8;
-            for &z in &zz { plane.push((z >> sh) as u8); }
-            push_mdl(&mut out, &plane, zstd_level)?;
-        }
+        encode_v1_channel(&mut out, s, zstd_level)?;
     }
 
+    let best = match v2_cand {
+        Some(v2) if v2.len() < out.len() => v2,
+        _ => out,
+    };
     let total_raw = hdr_prefix.len() + pcm.len() + tail.len();
-    (out.len() < total_raw).then_some(out)
+    (best.len() < total_raw).then_some(best)
 }
 
 pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u8>, String> {
+    if payload.is_empty() { return Err("invalid pcm block header".into()); }
+    if payload[0] == FORMAT_VER_V2 {
+        return pcm_lpc::decode_pcm_v2(payload, expected_raw_len);
+    }
     if payload.len() < 8 || payload[0] != FORMAT_VER { return Err("invalid pcm block header".into()); }
     let (ch, bps, ms_mask) = (usize::from(payload[1]), usize::from(payload[2]), payload[3]);
     let nframes = read_u32(payload, 4) as usize;
@@ -233,33 +287,7 @@ pub fn decode_pcm_block(payload: &[u8], expected_raw_len: usize) -> Result<Vec<u
 
     let mut chans = Vec::with_capacity(ch);
     for _ in 0..ch {
-        if pos + 2 > payload.len() { return Err("truncated pcm channel header".into()); }
-        let (order, nplanes) = (usize::from(payload[pos]), usize::from(payload[pos + 1]));
-        pos += 2;
-        if !(1..=3).contains(&order) || !(3..=4).contains(&nplanes) || order > nframes {
-            return Err("invalid pcm channel order or planes".into());
-        }
-        let mut s = vec![0i32; nframes];
-        for slot in &mut s[..order] {
-            if pos + 4 > payload.len() { return Err("truncated pcm warmup".into()); }
-            *slot = read_i32(payload, pos);
-            pos += 4;
-        }
-        let nres = nframes - order;
-        let mut pls = Vec::with_capacity(nplanes);
-        for _ in 0..nplanes {
-            let pl = pull_mdl(payload, &mut pos)?;
-            if pl.len() != nres { return Err("pcm plane length mismatch".into()); }
-            pls.push(pl);
-        }
-        for i in 0..nres {
-            let mut z = 0u32;
-            for (bi, pl) in pls.iter().enumerate() { z |= u32::from(pl[i]) << (bi * 8); }
-            let r = ((z >> 1) as i32) ^ (-((z & 1) as i32));
-            let n = order + i;
-            s[n] = predict(order, &s, n).wrapping_add(r);
-        }
-        chans.push(s);
+        chans.push(decode_v1_channel(payload, &mut pos, nframes)?);
     }
     if pos != payload.len() { return Err("trailing bytes in pcm payload".into()); }
 

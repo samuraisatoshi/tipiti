@@ -51,6 +51,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "fuzz_decode_pcm"
+path = "fuzz_targets/fuzz_decode_pcm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fuzz_decode_bin"
 path = "fuzz_targets/fuzz_decode_bin.rs"
 test = false
