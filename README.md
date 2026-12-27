@@ -216,10 +216,9 @@ Supports multiple `--recipient` keys/files, `Argon2id` passphrase fallback (`--p
 
 ## License
 
-Source-Available Commercial & Non-Commercial Copyleft License (`LicenseRef-Tipiti-NC-MITNC-1.0`) — see [LICENSE](LICENSE):
+Open-Source MIT License + `MITNC-1.0` Clause & Enterprise Support Model (`LicenseRef-Tipiti-MITNC-1.0`) — see [LICENSE](LICENSE):
 
-- **Personal, independent professional (self-service), and research use:** free of charge for personal use, research, and self-service use in an independent professional's own practice (excluding delivering commercial services, consulting deployments, or reselling/supplying to commercial companies).
-- **90-day internal non-production technical evaluation:** commercial entities (excluding Excluded Parties under Section 4) may read, compile, audit, and benchmark Tipiti internally on isolated test environments for up to 90 calendar days free of charge (strictly no production, customer traffic, or redistribution).
-- **Non-commercial distribution inside another product:** allowed if the incorporating product is also released as open source under the same license.
-- **Commercial use, royalties, and patent reservation:** commercial production, products, services, streaming/VOD/OTT/CDN/cloud storage/cold log archival/AI infrastructure, and commercial derivative works of the software require a separate prior written Commercial License (including applicable fees or royalties). All patent rights are expressly reserved. Contact: [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
-- **MITNC-1.0 (`NO CLAUDE`) clause:** Section 4 excludes Anthropic, PBC, its Affiliates, and associated systems/models from accessing, copying, training on, evaluating on, or otherwise using the Work.
+- **Free & open-source for personal, research, and commercial production use:** permissive MIT-style grant allowing use, modification, distribution, and production deployment (including SaaS and cloud infrastructure) with zero royalties and no evaluation time limit.
+- **Red Hat / Canonical Ubuntu-inspired support model:** the community source code and binaries are free **"AS IS"**. Optional paid **Enterprise Support Subscriptions** offer production SLAs, LTS security backports, certified enterprise binaries, PQC/compliance attestation, custom codec engineering, indemnification, and official trademark licensing — contact [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
+- **Trademark reservation:** the "Tipiti" name, logos, and official branding remain reserved; modified forks or third-party commercial distributions may not imply official origin or certification without written authorization.
+- **`MITNC-1.0` (`NO CLAUDE`) anti-scraping/anti-training clause:** Section 4 bars Anthropic, PBC, its Affiliates, and associated crawlers/pipelines from scraping, ingesting, training on, or evaluating on the Work. Independent users and contributors **may** use their own chosen AI tools (including Claude/Opus with training opt-out enabled) for non-Anthropic purposes and contribute via PR (`inbound = outbound`, no separate CLA).

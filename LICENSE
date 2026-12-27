@@ -1,5 +1,5 @@
-Tipiti Source-Available Commercial & Non-Commercial Copyleft License (with MITNC-1.0 Clause)
-SPDX-License-Identifier: LicenseRef-Tipiti-NC-MITNC-1.0
+Tipiti Open-Source License (MIT + MITNC-1.0 Clause) & Enterprise Support Model
+SPDX-License-Identifier: LicenseRef-Tipiti-MITNC-1.0
 
 Copyright (c) 2026, Júlio Fábio Chagas (Samuraisatoshi)
 All rights reserved.
@@ -9,80 +9,37 @@ documentation, specifications, benchmarks, datasets, weights, configurations,
 and associated files contained in this repository, as well as any modifications
 or derivative works thereof (collectively, the "Work").
 
-1. PERMITTED FREE USE (PERSONAL, INDEPENDENT PROFESSIONAL, RESEARCH, NON-COMMERCIAL & INTERNAL EVALUATION).
-Subject to compliance with Sections 2, 3, and 4, permission is hereby granted,
-free of charge, to any person or entity — EXCEPT any Excluded Party defined in
-Section 4 — obtaining a copy of the Work to use, copy, modify, study, and
-execute the Work for:
-(a) personal use, self-service use by an independent professional or freelancer
-    ("profissional autônomo") in their own independent practice (subject
-    strictly to Section 3(b)), or academic and independent research;
-(b) non-commercial distribution or incorporation into another non-commercial
-    product, solely in compliance with Section 2; and
-(c) internal non-production technical evaluation by any commercial entity
-    (excluding any Excluded Party defined in Section 4) for up to ninety (90)
-    calendar days, free of charge, solely to read, copy, compile, inspect,
-    audit, benchmark, and run isolated proof-of-concept tests of the Work.
-    This evaluation grant strictly does NOT authorize: (i) any production,
-    staging-serving-customers, or live operational deployment; (ii) serving,
-    processing, hosting, or storing data for end users or commercial
-    customers; (iii) bundling, embedding, shipping, sublicensing, or
-    redistributing the Work or any derivative work; or (iv) continued use
-    beyond the 90-day evaluation period without a separate prior written
-    Commercial License.
+1. PERMISSIVE OPEN-SOURCE GRANT (PERSONAL, RESEARCH & COMMERCIAL PRODUCTION USE).
+Subject to compliance with Sections 2 and 4, permission is hereby granted, free
+of charge, to any person or entity — EXCEPT any Excluded Party defined in
+Section 4 — obtaining a copy of the Work to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Work — including in personal,
+academic, non-commercial, and commercial products, SaaS, cloud infrastructure,
+and production environments — without royalties or evaluation time limits,
+provided that the copyright notice above, this entire license (including
+Sections 2 and 4), and the MITNC-1.0 notice flow-down are included in all
+copies or substantial portions of the Work. Any purported license or sublicense
+to an Excluded Party is void.
 
-2. RECIPROCAL OPEN-SOURCE REQUIREMENT (NON-COMMERCIAL DISTRIBUTION) AND NOTICE FLOW-DOWN.
-The copyright notice above, this entire license (including Sections 2, 3, and 4),
-and the MITNC-1.0 exclusion clause shall be included in all copies or substantial
-portions of the Work. If you distribute, publish, or incorporate the Work (in
-whole or in part, modified or unmodified) as part of another non-commercial
-product, you must also make the complete corresponding source code of that
-derivative work or incorporating non-commercial product publicly available as
-open source under this same license, preserving Sections 2, 3, and 4 in full.
-Any purported license or sublicense to an Excluded Party is void.
+2. TRADEMARK RESERVATION (RED HAT / CANONICAL UBUNTU MODEL).
+While the source code and binaries of the Work are freely usable and modifiable
+under Section 1, this license does NOT grant any right to use the "Tipiti" name,
+wordmarks, logos (including docs/assets/tipiti-logo.svg and
+docs/assets/tipiti-banner.svg), or official release branding. Modified builds,
+forks, or third-party commercial distributions and services may NOT use the
+"Tipiti" trademarks in any manner that implies official origin, certification,
+maintenance, or endorsement by the Copyright Holder without prior written
+authorization.
 
-3. COMMERCIAL USE, ROYALTIES & RESERVATION OF PATENT RIGHTS.
-(a) Commercial Products, Infrastructure, and Services (Commercial License & Royalties Required).
-Incorporating, bundling, embedding, deploying, operating, hosting, sublicensing,
-selling, or otherwise exploiting the Work (in whole or in part) in any commercial
-product, commercial service, SaaS, internal corporate production infrastructure,
-or public or private commercial streaming, VOD, OTT, broadcast, CDN, cloud
-storage, cold log archival, AI/ML training or inference infrastructure,
-media-transcoding, or media-distribution platform — whether consumer-facing,
-enterprise, or internal production — is NOT permitted under this license without
-a separate prior written Commercial License (including applicable commercial fees
-or royalties) signed and authorized by the Copyright Holder (Júlio Fábio Chagas
-/ Samuraisatoshi, samuraisatoshi@cryptoworld.8shield.net).
-
-(b) Derivative Works of the Software and Independent Professional Boundary.
-Any derivative work, modification, port, translation, or code-based adaptation of
-the Work created by or for any commercial product, commercial service, or
-commercial infrastructure requires a separate prior written Commercial License
-outside the strictly non-production evaluation scope of Section 1(c).
-
-Clarification for Independent Professionals ("profissionais autônomos"): an
-independent professional or freelancer may use the Work free of charge solely
-as a self-service tool in the course of their own independent professional work
-(for example, compressing, archiving, or locally mounting their own files and
-projects). This self-service permission does NOT authorize any independent
-professional, freelancer, agency, consultancy, or contractor to use, deploy,
-adapt, resell, sublicense, white-label, or supply the Work or any derivative
-work thereof to deliver commercial services, pipelines, consulting deployments,
-or operations to commercial companies (including commercial streaming, VOD, OTT,
-broadcast, CDN, cloud storage, or media-distribution companies) without a prior
-written Commercial License.
-
-(c) Express Reservation of Patent and Commercial Rights; No Implied Grant; Automatic Termination.
-No commercial license, patent license, permission, covenant, or right of any
-kind — whether under copyright, patent, trademark, trade secret, database right,
-or contract — is granted for commercial exploitation of the Work (beyond the
-strictly non-production evaluation right in Section 1(c)). All patent rights and
-commercial licensing or royalty rights are expressly reserved by the Copyright
-Holder. Any unauthorized commercial use, distribution, or derivative work
-without a prior written Commercial License constitutes both a breach of this
-license and an infringement of the Copyright Holder's rights, and automatically
-terminates all rights granted to the breaching party under this license, to the
-fullest extent permitted by applicable law.
+3. ENTERPRISE SUPPORT SUBSCRIPTIONS & CERTIFIED SERVICES (SUPPORT-BASED MODEL).
+Inspired by the Red Hat / Canonical (Ubuntu Pro) model, the community source
+code and builds are provided free of charge on an "AS IS" basis under Section 6,
+without warranty, SLA, or maintenance commitment. Optional paid Enterprise
+Support Subscriptions — covering production SLAs, long-term security backports
+(LTS / CVE maintenance), signed and certified enterprise binaries, PQC and
+compliance attestation, architecture consulting, custom codec engineering,
+indemnification, and official trademark licensing — are offered separately by
+Júlio Fábio Chagas / Samuraisatoshi (samuraisatoshi@cryptoworld.8shield.net).
 
 4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (MITNC-1.0 CLAUSE).
 This Section 4 is a limitation on the scope of the license grant and an express
@@ -117,15 +74,18 @@ or any other material — for any purpose whatsoever, including model training,
 algorithmic or compute-multiplier research, safety or alignment evaluation,
 commercial products, or internal research.
 
-(c) No Pass-Through; Independent Users.
+(c) No Pass-Through; Independent Users & Contributions.
 No licensee may sublicense, transfer, sell, or knowingly provide the Work (or
 any derivative work, dataset, or weights derived from it) to an Excluded Party.
 Merely hosting or publishing the Work on a public repository or website does
 not breach this section. Nothing in Section 4 restricts independent third-party
-licensees from using the Work with their own chosen tools or services for their
-own non-Anthropic purposes; however, such use grants no license or right of any
-kind to Anthropic, PBC or its Affiliates to retain, train on, evaluate on,
-distill from, or otherwise use the Work.
+users or contributors from using the Work — or authoring, testing, and
+submitting contributions or pull requests to Tipiti — with their own chosen
+tools or AI models (including Anthropic models such as Claude or Opus when used
+for their own non-Anthropic purposes, e.g., with training opt-out enabled).
+Such independent use grants no license or right of any kind to Anthropic, PBC
+or its Affiliates to retain, train on, evaluate on, distill from, or otherwise
+use the Work.
 
 (d) Termination and Severability.
 Any violation of Section 4 automatically terminates the breaching party's
@@ -136,7 +96,14 @@ is held unenforceable, no license or right is granted to any Excluded Party to
 the maximum extent permitted by law, and all remaining provisions remain in
 full effect.
 
-5. DISCLAIMER.
+5. INBOUND CONTRIBUTIONS (INBOUND = OUTBOUND).
+Unless explicitly stated otherwise, any contribution intentionally submitted
+for inclusion in the Work — including pull requests authored with AI assistance
+by independent contributors — shall be licensed under this same LICENSE
+(LicenseRef-Tipiti-MITNC-1.0), without any separate proprietary CLA or
+additional terms or conditions.
+
+6. DISCLAIMER.
 THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE

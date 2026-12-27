@@ -23,3 +23,7 @@ wc -l crates/*/src/*.rs
 ```
 
 Open pull requests against `dev` using focused topic branches (`feature/<topic>` or `fix/<defect>`).
+
+## License & AI-Assisted Contributions
+- **Inbound = Outbound (`LicenseRef-Tipiti-MITNC-1.0`):** Contributions are accepted under [LICENSE](LICENSE) — no separate CLA is required.
+- **AI coding assistants welcome:** Independent contributors may author, test, and submit pull requests using their own chosen tools or AI models (including Anthropic models such as Claude or Opus configured for non-Anthropic use / training opt-out). Section 4 (`MITNC-1.0`) bars Anthropic scraping and training, not independent developers contributing to Tipiti.
