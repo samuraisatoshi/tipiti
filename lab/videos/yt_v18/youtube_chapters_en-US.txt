@@ -1,9 +1,9 @@
 00:00 Squeeze the Excess
-00:46 Content Ontology
-02:25 Trade-offs & YAML
-03:58 Creators & Indies
-05:09 Data & Streaming
-06:20 Audio & Video Origins
-07:36 Cloud & Mixed Media
-08:37 Hyperscale & AI
-10:02 Start Building
+00:43 Content Ontology
+01:57 Trade-offs & YAML
+03:01 Creators & Indies
+03:54 Data & Streaming
+04:37 Audio & Video Origins
+05:22 Cloud & Mixed Media
+06:04 Hyperscale & AI
+06:58 Start Building
