@@ -1,452 +1,613 @@
 1
-00:00:00,000 --> 00:00:06,141
-Every day we move massive amounts of 4K video,
-RAW photography, studio audio, cloud
+00:00:00,000 --> 00:00:05,855
+Every day, modern systems move oceans of 4K
+video, RAW photography, studio audio,
 
 2
-00:00:06,141 --> 00:00:11,986
-logs, and AI models. How do you compress all
-of that tightly without losing the
+00:00:05,855 --> 00:00:11,854
+cloud logs, and AI model weights. The hardest
+question in storage isn't just how to
 
 3
-00:00:11,986 --> 00:00:15,760
-essence—or the ability to open
-any piece instantly?
+00:00:11,854 --> 00:00:17,636
+make data smaller—it's how to compress it
+tightly without losing the essence, or
 
 4
-00:00:16,160 --> 00:00:22,880
-Meet Tipiti—a content-aware, zero-extraction
-archival container written in pure Rust
+00:00:17,636 --> 00:00:18,720
+instant access.
 
 5
-00:00:22,880 --> 00:00:23,920
-over libzstd.
+00:00:19,120 --> 00:00:25,019
+Meet Tipiti—a holistic, content-aware,
+zero-extraction container written in pure
 
 6
-00:00:24,320 --> 00:00:29,863
-In Old Tupi, tepytí is the woven Amazonian
-press that squeezes out excess liquid
+00:00:25,019 --> 00:00:30,623
+Rust over libzstd. One indexed archive built
+for the mixed reality of modern
 
 7
-00:00:29,863 --> 00:00:35,684
-while keeping the solid cassava core intact. That
-single metaphor defines the entire
+00:00:30,623 --> 00:00:31,360
+workloads.
 
 8
-00:00:35,684 --> 00:00:41,296
-project: braid diverse data tightly, discard
-only redundancy, and keep every byte
+00:00:31,760 --> 00:00:37,324
+In Old Tupi, tepytí is the woven Amazonian press
+that squeezes excess liquid out of
 
 9
-00:00:41,296 --> 00:00:41,920
-faithful.
+00:00:37,324 --> 00:00:42,754
+cassava while keeping the solid core completely
+intact. That metaphor defines the
 
 10
-00:00:42,920 --> 00:00:48,021
-Traditional compressors treat every file with
-the exact same assumptions. Video
+00:00:42,754 --> 00:00:48,318
+entire project: braid heterogeneous data
+together, squeeze out only redundancy, and
 
 11
-00:00:48,021 --> 00:00:53,186
-frames, neural weights, structured logs, and
-nested JSON all get dumped into one
+00:00:48,318 --> 00:00:51,200
+preserve every bit of the
+original essence.
 
 12
-00:00:53,186 --> 00:00:58,351
-blind soup of bytes—and they even waste CPU
-trying to re-compress files that are
+00:00:52,200 --> 00:00:58,330
+Tools like zstd, xz, FLAC, FFV1, ProRes, AV1,
+and Opus are brilliant pieces of
 
 13
-00:00:58,351 --> 00:00:59,320
-already packed.
+00:00:58,330 --> 00:01:04,853
+engineering—each crafted for one narrow domain.
+The challenge is that real projects
 
 14
-00:00:59,720 --> 00:01:04,924
-Tipiti looks inside each file first and routes
-it to a specialist codec built for
+00:01:04,853 --> 00:01:11,297
+rarely live in one domain. They mix logs, nested
+JSON, neural weights, RAW frames,
 
 15
-00:01:04,924 --> 00:01:10,129
-that exact shape. Then a Zero-Regret MDL gate
-checks the result: if the transform
+00:01:11,297 --> 00:01:17,427
+audio stems, and binaries side by side—forcing
+teams into fragile silos inside
 
 16
-00:01:10,129 --> 00:01:15,333
-does not actually shrink the block, it falls
-right back to zstd or raw store with
+00:01:17,427 --> 00:01:18,920
+monolithic streams.
 
 17
-00:01:15,333 --> 00:01:16,040
-zero bloat.
+00:01:19,320 --> 00:01:24,514
+Tipiti starts with Data Ontology. Before
+compressing a block, it inspects what the
 
 18
-00:01:16,440 --> 00:01:21,300
-Classic archives lock your data inside an ice
-block: grab a tiny slice from the
+00:01:24,514 --> 00:01:29,645
+payload actually is. Cloud logs split into
+repeating templates and typed columns.
 
 19
-00:01:21,300 --> 00:01:26,160
-middle, and you have to unpack everything to
-scratch disk first. Tipiti indexes
+00:01:29,645 --> 00:01:34,712
+Nested JSON factors schemas without building a
+heavy memory tree. Neural weights
 
 20
-00:01:26,160 --> 00:01:31,020
-independent blocks behind a Central Index, so
-tipiti mount turns the compressed
+00:01:34,712 --> 00:01:39,843
+separate smooth exponents from noisy mantissas,
+while RAW imagery and audio apply
 
 21
-00:01:31,020 --> 00:01:36,003
-archive into a read-only virtual volume and
-decodes only the exact blocks you ask
+00:01:39,843 --> 00:01:44,783
+reversible mathematical predictors—exposing
+hidden structure blind compressors
 
 22
-00:01:36,003 --> 00:01:36,680
-for in RAM.
+00:01:44,783 --> 00:01:45,480
+cannot see.
 
 23
-00:01:37,080 --> 00:01:42,097
-Wrapping a backup in an external encryption
-tool destroys random access. Tipiti
+00:01:45,880 --> 00:01:52,221
+Pair that ontology with bit-level Shannon
+entropy, from 0 to 8 bits per byte. At low
 
 24
-00:01:42,097 --> 00:01:46,987
-encrypts block by block using TPQE v1
-post-quantum hybrid cryptography, hides
+00:01:52,221 --> 00:01:58,335
+and structured entropy, domain transforms
+collapse redundancy before libzstd even
 
 25
-00:01:46,987 --> 00:01:52,004
-filenames inside an encrypted index, and adds
-barely a fraction of a percent in
+00:01:58,335 --> 00:02:04,222
+starts. In the middle band, per-plane MDL
+checks keep a transform only when it
 
 26
-00:01:52,004 --> 00:01:55,560
-size—while letting tipiti mount
-decrypt strictly in RAM.
+00:02:04,222 --> 00:02:10,336
+genuinely shrinks the block. Near 7.75 to 8
+bits per byte—like quantized weights,
 
 27
-00:01:56,560 --> 00:02:02,387
-Compression always lives inside a three-way
-trade-off: speed, memory, and density.
+00:02:10,336 --> 00:02:16,526
+MP4, or HEIC—Tipiti's Zero-Regret gate bypasses
+straight to raw store: zero wasted
 
 28
-00:02:02,387 --> 00:02:08,214
-No single preset wins every axis at once—so
-Tipiti makes those trade-offs explicit
+00:02:16,526 --> 00:02:17,960
+CPU and zero bloat.
 
 29
-00:02:08,214 --> 00:02:09,280
-and measurable.
+00:02:18,960 --> 00:02:24,619
+Understanding your data unlocks two flagship
+scenarios, each with clear business
 
 30
-00:02:09,680 --> 00:02:15,530
-On screen, you can pause to inspect every
-benchmark across our Xeon 8T AVX2 suite.
+00:02:24,619 --> 00:02:30,420
+value. First: Maximum Compression, using the
+archival profile. You spend extra CPU
 
 31
-00:02:15,530 --> 00:02:21,308
-Here is the takeaway: archival wins 5 of 6
-public corpora, while max-stream keeps
+00:02:30,420 --> 00:02:36,150
+and memory once at write time with deeper
+compression and wider blocks. That pays
 
 32
-00:02:21,308 --> 00:02:26,730
-fast random seeking and still beats heavy
-monolithic compressors. On generic
+00:02:36,150 --> 00:02:42,021
+off wherever data is written once and kept for
+years—compliance logs, cold backups,
 
 33
-00:02:26,730 --> 00:02:32,080
-Silesia, Tipiti trades a few megabytes to
-keep independent seekable blocks.
+00:02:42,021 --> 00:02:47,822
+multi-region vaults, and parked AI checkpoints.
+Pay compute once; save storage and
 
 34
-00:02:32,480 --> 00:02:37,648
-Better yet, tipiti.yaml lets you assign the
-exact policy per file type: aggressive
+00:02:47,822 --> 00:02:49,520
+replication every month.
 
 35
-00:02:37,648 --> 00:02:42,564
-compression for cold logs, fast balanced
-passes for neural weights, and strict
+00:02:49,920 --> 00:02:55,337
+Second: Streaming and Dynamic Access, powered
+by max-stream and tipiti mount.
 
 36
-00:02:42,564 --> 00:02:47,668
-lossless guards for everything non-media. It
-never silently loads hidden configs,
+00:02:55,337 --> 00:03:00,966
+Instead of one frozen blob, Tipiti stores
+independent 1 to 4 MiB seekable blocks
 
 37
-00:02:47,668 --> 00:02:52,080
-validates before running, and supports
---config-sha256 tamper pinning.
+00:03:00,966 --> 00:03:06,805
+behind an indexed footer, exposed as a read-only
+loopback NFSv3 volume with bounded
 
 38
-00:02:52,480 --> 00:02:57,409
-Now let us see what this means for five very
-different worlds—the problem each
+00:03:06,805 --> 00:03:12,293
+memory caching. That serves both media and
+data: scrub RAW video, feed dynamic
 
 39
-00:02:57,409 --> 00:03:00,000
-persona faces, and how Tipiti answers it.
+00:03:12,293 --> 00:03:17,569
+transcode farms, and run live queries across
+massive logs—without exploding
 
 40
-00:03:01,000 --> 00:03:06,717
-First: independent photographers, filmmakers,
-and sound designers. On location,
+00:03:17,569 --> 00:03:19,680
+terabytes onto scratch drives.
 
 41
-00:03:06,717 --> 00:03:12,433
-cards fill up fast, portable SSDs are
-expensive, and uploading RAW shoots takes
+00:03:20,080 --> 00:03:24,954
+Wrapping an archive in an external encryption
+tool destroys random access. Tipiti
 
 42
-00:03:12,433 --> 00:03:16,920
-hours—only to unpack everything again
-just to review one clip.
+00:03:24,954 --> 00:03:29,948
+encrypts independently per block using TPQE v1
+post-quantum hybrid cryptography and
 
 43
-00:03:17,320 --> 00:03:23,854
-Across real 16-bit RAW photos, lossless
-broadcast video, and multitrack audio,
+00:03:29,948 --> 00:03:34,762
+conceals filenames inside an encrypted Central
+Index—adding only a fraction of a
 
 44
-00:03:23,854 --> 00:03:30,722
-Tipiti beats generic compressors decisively—even
-edging FFV1 on lossless video and
+00:03:34,762 --> 00:03:39,396
+percent in overhead while letting tipiti
+mount decrypt strictly in RAM, never
 
 45
-00:03:30,722 --> 00:03:36,586
-saving roughly 10% more on audio with PCM
-v2. Pause here for the exact
+00:03:39,396 --> 00:03:40,960
+writing plaintext to disk.
 
 46
-00:03:36,586 --> 00:03:38,680
-SHA-256-verified figures.
+00:03:41,360 --> 00:03:46,912
+To wire both scenarios into production,
+tipiti.yaml declares per-type objectives in
 
 47
-00:03:39,080 --> 00:03:43,970
-With tipiti mount, creators scrub footage and
-audition tracks straight from the
+00:03:46,912 --> 00:03:52,063
+one explicit, auditable file. Send cold logs
+to archival density, keep neural
 
 48
-00:03:43,970 --> 00:03:49,170
-archive without needing a second scratch drive.
-Best of all, personal, research, and
+00:03:52,063 --> 00:03:57,481
+tensors fast and balanced, and enforce lossless
+guards on every non-media domain.
 
 49
-00:03:49,170 --> 00:03:52,760
-commercial use are free under
-LicenseRef-Tipiti-MITNC-1.0.
+00:03:57,481 --> 00:04:02,966
+Tipiti never silently loads hidden configs,
+validates before running, and supports
 
 50
-00:03:53,760 --> 00:03:59,006
-Second: data analytics, streaming pipelines,
-and cold storage teams. Standard
+00:04:02,966 --> 00:04:05,040
+--config-sha256 tamper pinning.
 
 51
-00:03:59,006 --> 00:04:04,730
-compressed archives behave like ice blocks—every
-ad-hoc query or backfill forces you
+00:04:06,040 --> 00:04:12,041
+Now let's see how this lands across five real
+personas—starting with photographers,
 
 52
-00:04:04,730 --> 00:04:08,000
-to thaw gigabytes before
-reading a single event.
+00:04:12,041 --> 00:04:17,970
+videomakers, and independent creators. Cameras
+write RAW to memory cards; the real
 
 53
-00:04:08,400 --> 00:04:14,039
-Tipiti's structured TJ2 NDJSON codec understands
-nested JSON shapes without losing a
+00:04:17,970 --> 00:04:23,899
+battle starts after offloading to your computer,
+NAS, or cloud drive, where 16-bit
 
 54
-00:04:14,039 --> 00:04:19,208
-byte. It dramatically out-compresses standard
-zstd while staying seekable—and
+00:04:23,899 --> 00:04:29,900
+stills, lossless video, and studio audio devour
+working disk. Tipiti compresses the
 
 55
-00:04:19,208 --> 00:04:23,840
-shrinks cold SSH logs down to a tiny
-fraction of their original size.
+00:04:29,900 --> 00:04:35,974
+offloaded shoot, verifies block integrity with
+CRC32C and XXH64, and lets you safely
 
 56
-00:04:24,240 --> 00:04:29,201
-Multiple analytics workers can mount and query
-the same resting archive concurrently
+00:04:35,974 --> 00:04:38,360
+delete the massive raw originals.
 
 57
-00:04:29,201 --> 00:04:34,044
-under strict RAM caps, keeping light ad-hoc
-reads nearly instantaneous even beside
+00:04:38,760 --> 00:04:44,173
+When a client asks for one take or frame, you
+don't unpack the whole shoot. Mount
 
 58
-00:04:34,044 --> 00:04:35,520
-heavy sequential streams.
+00:04:44,173 --> 00:04:49,787
+the .tipiti archive read-only to preview, scrub,
+and audition directly—or use opt-in
 
 59
-00:04:36,520 --> 00:04:42,777
-Third: audio and video streaming platforms like
-Spotify, Apple Music, Netflix, and
+00:04:49,787 --> 00:04:55,133
+lossy presets strictly for review proxies while
+keeping alpha channels lossless.
 
 60
-00:04:42,777 --> 00:04:48,882
-YouTube. Keep Opus, AAC, and AV1 for the final
-hop to user devices. Where Tipiti
+00:04:55,133 --> 00:05:00,680
+Under LicenseRef-Tipiti-MITNC-1.0, personal,
+research, and commercial use are free.
 
 61
-00:04:48,882 --> 00:04:54,986
-shines is upstream—right before delivery, where
-master archives live and dynamic
+00:05:01,680 --> 00:05:07,170
+Second: data analytics, streaming pipelines,
+and cold storage teams. Monolithic
 
 62
-00:04:54,986 --> 00:04:56,360
-transcode happens.
+00:05:07,170 --> 00:05:12,868
+compressed logs behave like frozen slabs—every
+ad-hoc query, backfill, or incident
 
 63
-00:04:56,760 --> 00:05:02,015
-On studio masters, auto/pcm v2 closes the gap
-with FLAC while keeping seekable
+00:05:12,868 --> 00:05:18,219
+audit forces you to thaw gigabytes to scratch
+disk before reading one record.
 
 64
-00:05:02,015 --> 00:05:07,000
-blocks—and handles 32-bit IEEE float masters
-that FLAC cannot even encode.
+00:05:18,219 --> 00:05:23,639
+Tipiti's structured log and TJ2 nested NDJSON
+codecs shrink data sharply while
 
 65
-00:05:07,400 --> 00:05:12,002
-When a platform needs a new bitrate or codec,
-transcode workers stream straight from
+00:05:23,639 --> 00:05:27,600
+keeping every block individually
+indexed and addressable.
 
 66
-00:05:12,002 --> 00:05:16,275
-RAM via tipiti mount—with zero NVMe scratch
-disk and zero plaintext written to
+00:05:28,000 --> 00:05:32,844
+Multiple analytics workers can mount the same
+resting archive concurrently under
 
 67
-00:05:16,275 --> 00:05:20,877
-storage, keeping unreleased masters encrypted
-with TPQE v1 until the moment they are
+00:05:32,844 --> 00:05:37,869
+strict RAM caps. Heavy sequential scans and
+light ad-hoc lookups share a warm cache
 
 68
-00:05:20,877 --> 00:05:21,480
-transcoded.
+00:05:37,869 --> 00:05:42,774
+without stepping on each other—turning cold
+storage into an immediately queryable
 
 69
-00:05:22,480 --> 00:05:27,806
-Fourth: cloud services juggling gigabytes to
-terabytes of daily logs right beside
+00:05:42,774 --> 00:05:43,440
+data layer.
 
 70
-00:05:27,806 --> 00:05:33,199
-mixed media—lossless masters, lighter review
-proxies, RAW photos, and user uploads
+00:05:44,440 --> 00:05:50,510
+Third: audio and video streaming platforms—think
+Spotify, Apple Music, Netflix, and
 
 71
-00:05:33,199 --> 00:05:35,040
-that are already compressed.
+00:05:50,510 --> 00:05:56,361
+YouTube. Tipiti isn't here to replace Opus,
+AAC, or AV1 on the final hop to user
 
 72
-00:05:35,440 --> 00:05:40,518
-One pure-Rust binary handles the whole mix: it
-tears through cold logs orders of
+00:05:56,361 --> 00:06:02,285
+devices. Its home is upstream: compressing
+master catalogs tightly in one unified
 
 73
-00:05:40,518 --> 00:05:45,722
-magnitude faster than heavy zstd levels, applies
-lossless or opt-in lossy encoding
+00:06:02,285 --> 00:06:08,282
+container—including 24-bit surround and 32-bit
+IEEE float masters that FLAC cannot
 
 74
-00:05:45,722 --> 00:05:50,800
-only to uncompressed media, and leaves MP4 or
-HEIC uploads completely untouched.
+00:06:08,282 --> 00:06:09,160
+even encode.
 
 75
-00:05:51,200 --> 00:05:56,403
-Cloud drives can preview photos and scrub video
-straight from the resting container,
+00:06:09,560 --> 00:06:14,354
+Whenever a platform launches a new bitrate
+ladder or delivery codec, transcode
 
 76
-00:05:56,403 --> 00:06:01,481
-and security teams can audit encrypted logs
-directly in RAM—without ever expanding
+00:06:14,354 --> 00:06:19,332
+workers stream masters directly from memory
+over tipiti mount. Zero staging disk,
 
 77
-00:06:01,481 --> 00:06:02,720
-terabytes onto disk.
+00:06:19,332 --> 00:06:23,879
+zero plaintext written to ephemeral volumes,
+and unreleased masters remain
 
 78
-00:06:03,720 --> 00:06:10,873
-Fifth: hyperscale operators across GCP, AWS,
-Azure, Oracle Cloud, and frontier AI
+00:06:23,879 --> 00:06:28,120
+post-quantum encrypted right up to the
+moment they enter the encoder.
 
 79
-00:06:10,873 --> 00:06:17,849
-labs. At petabyte scale, real cost is storage
-plus replication traffic, staging
+00:06:29,120 --> 00:06:34,051
+Fourth: cloud services operating at
+gigabyte-to-terabyte daily scale—juggling
 
 80
-00:06:17,849 --> 00:06:19,880
-drives, and ingest CPU.
+00:06:34,051 --> 00:06:39,366
+application logs beside user-uploaded media. One
+pure-Rust binary routes the entire
 
 81
-00:06:20,280 --> 00:06:26,036
-For AI checkpoints, our zero-dependency SIMD
-kernels deliver double-digit speedups
+00:06:39,366 --> 00:06:44,233
+mix automatically: crushing cold logs far
+faster than heavy generic presets,
 
 82
-00:06:26,036 --> 00:06:31,722
-while keeping outputs byte-identical. On our
-Xeon test, balanced mode beats xz on
+00:06:44,233 --> 00:06:49,420
+applying lossless or opt-in lossy encoding
+strictly to uncompressed video and RAW
 
 83
-00:06:31,722 --> 00:06:37,478
-size at dozens of times the speed—cutting
-storage, transfer, and staging costs all
+00:06:49,420 --> 00:06:54,735
+assets, and passing already-compressed HEIC
+photos and MP4 uploads straight through
 
 84
-00:06:37,478 --> 00:06:38,040
-at once.
+00:06:54,735 --> 00:06:55,760
+with zero bloat.
 
 85
-00:06:38,440 --> 00:06:43,997
-Built with zero external core dependencies,
-continuous cargo-fuzz testing, and
+00:06:56,160 --> 00:07:02,043
+Cloud apps and thin HTTP bridges read straight
+from Tipiti's loopback NFSv3 mount to
 
 86
-00:06:43,997 --> 00:06:49,982
-formal verification. Like Red Hat and Canonical
-Ubuntu, Tipiti is open source—backed
+00:07:02,043 --> 00:07:07,436
+serve previews and scrub video without
+expanding archives on disk. Meanwhile,
 
 87
-00:06:49,982 --> 00:06:55,681
-by optional Enterprise Support Subscriptions
-for SLAs, LTS security patches, and
+00:07:07,436 --> 00:07:12,969
+security teams run encrypted SIEM audits
+strictly in RAM—leaving zero sensitive
 
 88
-00:06:55,681 --> 00:06:57,320
-compliance attestation.
+00:07:12,969 --> 00:07:14,160
+plaintext behind.
 
 89
-00:06:58,320 --> 00:07:03,584
+00:07:15,160 --> 00:07:21,277
+Fifth: hyperscale infrastructure across Google
+Cloud, AWS, Azure, Oracle Cloud, and
+
+90
+00:07:21,277 --> 00:07:27,173
+frontier AI labs. At petabyte scale,
+compression ratio alone is only part of the
+
+91
+00:07:27,173 --> 00:07:32,995
+bill—real efficiency shrinks resting storage,
+cross-region replication, staging
+
+92
+00:07:32,995 --> 00:07:39,112
+NVMe, and ingest compute together. Tipiti's
+vectorized AVX2 and NEON tensor kernels
+
+93
+00:07:39,112 --> 00:07:45,008
+accelerate checkpoint pipelines while staying
+byte-for-byte deterministic across
+
+94
+00:07:45,008 --> 00:07:46,040
+architectures.
+
+95
+00:07:46,440 --> 00:07:51,818
+Because core infrastructure cannot gamble on
+dependency sprawl, tipiti-core ships
+
+96
+00:07:51,818 --> 00:07:56,996
+with zero external Rust crates, compile-time
+panic bans, continuous cargo-fuzz
+
+97
+00:07:56,996 --> 00:08:02,308
+testing, and formal verification via tlc-rs.
+Following the Red Hat and Canonical
+
+98
+00:08:02,308 --> 00:08:07,353
+Ubuntu model, Tipiti stays open source—backed
+by optional Enterprise Support
+
+99
+00:08:07,353 --> 00:08:12,200
+Subscriptions for SLAs, LTS security
+patches, and compliance attestation.
+
+100
+00:08:13,200 --> 00:08:17,985
+Now let's get hands-on—from the simplest
+command to live dual-window workflows.
+
+101
+00:08:17,985 --> 00:08:22,951
+Install Tipiti in one line with Homebrew,
+inspect your CPU, RAM, and SIMD dispatch
+
+102
+00:08:22,951 --> 00:08:28,038
+with tipiti probe, pack a folder with tipiti
+create, and verify every block's CRC32C
+
+103
+00:08:28,038 --> 00:08:30,400
+and XXH64 checksums with tipiti verify.
+
+104
+00:08:30,800 --> 00:08:36,597
+Next, control the trade-off explicitly. Swap
+between max-stream and archival flags,
+
+105
+00:08:36,597 --> 00:08:42,255
+or generate a policy file with tipiti config
+init, validate it with tipiti config
+
+106
+00:08:42,255 --> 00:08:47,633
+check and a SHA-256 pin, and pass it directly
+to tipiti create with the exact
+
+107
+00:08:47,633 --> 00:08:48,960
+objective you need.
+
+108
+00:08:49,360 --> 00:08:54,507
+Here's a real example from our own UKAR MCP
+workspace toolchain. UKAR exports a
+
+109
+00:08:54,507 --> 00:08:59,979
+workspace database natively as a .tipiti file. On
+the receiving machine, there isn't
+
+110
+00:08:59,979 --> 00:09:05,387
+enough free disk for both the unpacked dump and
+the live database at the same time.
+
+111
+00:09:05,387 --> 00:09:10,729
+In the left terminal, we mount
+workspace-db.tipiti with tipiti mount. In the right
+
+112
+00:09:10,729 --> 00:09:16,202
+window, the database importer streams
+workspace.sql straight off the read-only NFSv3
+
+113
+00:09:16,202 --> 00:09:21,349
+mount—waking only the active blocks through a
+bounded RAM cache, with zero disk
+
+114
+00:09:21,349 --> 00:09:22,000
+explosion.
+
+115
+00:09:22,400 --> 00:09:27,614
+Add post-quantum encryption in two lines:
+generate a key with tipiti keygen, create
+
+116
+00:09:27,614 --> 00:09:32,891
+with --recipient, and unlock with tipiti mount
+--identity so keys and plaintext stay
+
+117
+00:09:32,891 --> 00:09:37,979
+strictly in RAM. And transparently, on our
+roadmap next: letting the local tipiti
+
+118
+00:09:37,979 --> 00:09:42,690
+binary connect directly to Google Cloud
+Storage or Amazon S3 via HTTP Range
+
+119
+00:09:42,690 --> 00:09:47,653
+requests—reading individual blocks or
+streaming decompression straight from the
+
+120
+00:09:47,653 --> 00:09:49,600
+bucket with zero full download.
+
+121
+00:09:50,600 --> 00:09:55,839
 From an ancient Amazonian press to modern
 petabyte infrastructure, Tipiti keeps one
 
-90
-00:07:03,584 --> 00:07:08,657
-promise: squeeze only the excess, preserve the
-essence, and access what you need
+122
+00:09:55,839 --> 00:10:00,951
+quiet promise: squeeze only the excess,
+preserve the essence, and access what you
 
-91
-00:07:08,657 --> 00:07:10,560
-without exploding the archive.
+123
+00:10:00,951 --> 00:10:03,160
+need without exploding the archive.
 
-92
-00:07:10,960 --> 00:07:17,850
-Install Tipiti v1.8.0 in one command via
-Homebrew—or grab prebuilt binaries on
+124
+00:10:03,560 --> 00:10:09,690
+Try Tipiti v1.8.0 in one command with
+Homebrew—prebuilt for Apple Silicon macOS,
 
-93
-00:07:17,850 --> 00:07:24,828
-GitHub Releases, including Raspberry Pi 4+—no
-clone required. Run tipiti probe,
+125
+00:10:09,690 --> 00:10:15,744
+Linux x86_64, and Raspberry Pi 4 and up, with
+no repository clone required. Run
 
-94
-00:07:24,828 --> 00:07:32,160
-mount an archive live, and explore our visual
-manual and docs. Thanks for watching.
+126
+00:10:15,744 --> 00:10:22,027
+tipiti probe, mount an archive live, and inspect
+the verified benchmarks yourself.
+
+127
+00:10:22,027 --> 00:10:23,560
+Thanks for watching.

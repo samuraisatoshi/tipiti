@@ -1,9 +1,10 @@
 00:00 Squeeze the Excess
-00:43 Content Ontology
-01:57 Trade-offs & YAML
-03:01 Creators & Indies
-03:54 Data & Streaming
-04:37 Audio & Video Origins
-05:22 Cloud & Mixed Media
-06:04 Hyperscale & AI
-06:58 Start Building
+00:52 Ontology & Entropy
+02:19 Max Comp vs Stream
+04:06 Creators Workflow
+05:02 Data & Cold Query
+05:44 Streaming Origins
+06:29 Cloud & Mixed Media
+07:15 Hyperscale & AI
+08:13 Hands-On Tutorial
+09:51 Start Building
