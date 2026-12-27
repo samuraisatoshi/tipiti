@@ -1,0 +1,535 @@
+1
+00:00:00,000 --> 00:00:06,140
+Every day we move petabytes of 4K video, 16-bit
+RAW photography, 32-bit float audio,
+
+2
+00:00:06,140 --> 00:00:11,914
+cloud logs, and AI models. How do you compress
+all of that aggressively without
+
+3
+00:00:11,914 --> 00:00:16,080
+losing the essence—or the ability
+to access it instantly?
+
+4
+00:00:16,530 --> 00:00:22,063
+Meet Tipiti—a content-aware, zero-extraction
+archival container built in pure Rust
+
+5
+00:00:22,063 --> 00:00:27,258
+over libzstd, engineered for both lossless
+preservation and high-speed random
+
+6
+00:00:27,258 --> 00:00:27,730
+access.
+
+7
+00:00:28,180 --> 00:00:33,319
+In Old Tupi, tepytí is the woven cylindrical
+Amazonian press used to squeeze out
+
+8
+00:00:33,319 --> 00:00:38,587
+excess liquid while keeping the solid cassava
+core intact. Its colorful Pará weave
+
+9
+00:00:38,587 --> 00:00:43,855
+inspires our design: braid diverse data tightly,
+discard only redundancy, and keep
+
+10
+00:00:43,855 --> 00:00:45,140
+every byte faithful.
+
+11
+00:00:46,240 --> 00:00:51,909
+Traditional compressors apply the same
+assumptions to every file. They treat 4K
+
+12
+00:00:51,909 --> 00:00:57,721
+video frames, BF16 neural weights, nested
+NDJSON events, and structured logs as a
+
+13
+00:00:57,721 --> 00:01:03,677
+blind soup of bytes—and even waste CPU trying to
+re-compress MP4 or HEIC files that
+
+14
+00:01:03,677 --> 00:01:05,040
+are already packed.
+
+15
+00:01:05,490 --> 00:01:12,941
+Tipiti inspects each file through a content
+ontology router: logs, TJ2 NDJSON, AI
+
+16
+00:01:12,941 --> 00:01:20,392
+tensors with NEON and AVX2 SIMD, lossless
+video, 16-bit RAW, PCM v1 and v2 audio,
+
+17
+00:01:20,392 --> 00:01:27,843
+and binaries. Zero-Regret MDL verifies every
+transform—if a specialist codec does
+
+18
+00:01:27,843 --> 00:01:35,018
+not shrink the block, Tipiti falls back
+cleanly to zstd or raw store with zero
+
+19
+00:01:35,018 --> 00:01:35,570
+bloat.
+
+20
+00:01:36,020 --> 00:01:41,764
+With tar.zst or tar.xz, reading two megabytes
+inside a fifty-gigabyte archive forces
+
+21
+00:01:41,764 --> 00:01:47,302
+you to explode the whole file onto scratch
+disk. Tipiti stores independent blocks
+
+22
+00:01:47,302 --> 00:01:52,909
+behind a Central Index, so tipiti mount exposes
+a read-only NFSv3 virtual disk and
+
+23
+00:01:52,909 --> 00:01:56,260
+decodes only the exact blocks
+you request in RAM.
+
+24
+00:01:56,710 --> 00:02:04,085
+External wrappers like gpg or age turn
+archives into opaque blobs that destroy
+
+25
+00:02:04,085 --> 00:02:12,026
+random access. Tipiti encrypts per block with
+TPQE v1—ML-KEM-1024, X25519, Argon2id,
+
+26
+00:02:12,026 --> 00:02:19,590
+and ChaCha20-Poly1305—adding just +0.045%
+overhead on 64 MB while keeping tipiti
+
+27
+00:02:19,590 --> 00:02:23,750
+mount --identity decrypting
+strictly in RAM.
+
+28
+00:02:24,850 --> 00:02:29,860
+Compression always lives inside a three-way
+trade-off: CPU time, memory and seek
+
+29
+00:02:29,860 --> 00:02:33,868
+granularity, and final density. No
+single preset wins every axis
+
+30
+00:02:33,868 --> 00:02:38,940
+simultaneously—which is why Tipiti makes those
+trade-offs explicit and measurable
+
+31
+00:02:38,940 --> 00:02:41,570
+instead of hiding them behind magic flags.
+
+32
+00:02:42,020 --> 00:02:50,069
+On our Linux x86_64 Xeon 8-thread AVX2 suite,
+archival (level 19, 16M blocks) wins 5
+
+33
+00:02:50,069 --> 00:02:57,543
+of 6 public corpora—only trailing xz -6 on
+generic Silesia (50.91 vs 47.21 MB)
+
+34
+00:02:57,543 --> 00:03:05,401
+because Tipiti preserves independent blocks.
+max-stream (level 15, 4M) still beats
+
+35
+00:03:05,401 --> 00:03:13,258
+zstd -19 and xz -6 on 5 of 6 at 450–729 MB/s
+decode, while balanced delivers rapid
+
+36
+00:03:13,258 --> 00:03:16,420
+ingest up to 532 MB/s on tensors.
+
+37
+00:03:16,870 --> 00:03:22,972
+With tipiti.yaml, you assign exact objectives
+per content type: logs and NDJSON at
+
+38
+00:03:22,972 --> 00:03:28,628
+max-stream or archival, AI tensors at level
+3–6 with 4M–8M blocks, and media
+
+39
+00:03:28,628 --> 00:03:34,656
+lossless by default with opt-in lossy strictly
+guarded. The pure-std parser never
+
+40
+00:03:34,656 --> 00:03:40,907
+auto-discovers hidden configs, validates via
+tipiti config check, and pins integrity
+
+41
+00:03:40,907 --> 00:03:42,470
+with --config-sha256.
+
+42
+00:03:42,920 --> 00:03:48,390
+Now that you understand the ontology router,
+zero-explosion mount, and explicit YAML
+
+43
+00:03:48,390 --> 00:03:53,860
+trade-offs, let us walk through five real
+personas—the exact problem each one faces,
+
+44
+00:03:53,860 --> 00:03:56,920
+and the measured answer Tipiti
+v1.8.0 delivers.
+
+45
+00:03:58,020 --> 00:04:03,936
+Persona 1: Independent photographers,
+filmmakers, and sound designers. On location,
+
+46
+00:04:03,936 --> 00:04:09,923
+memory cards fill fast, rugged SSDs are
+expensive, and uploading uncompressed 16-bit
+
+47
+00:04:09,923 --> 00:04:15,909
+RAW, mezzanine video, and multitrack audio takes
+hours—only to force full extraction
+
+48
+00:04:15,909 --> 00:04:17,620
+just to review one clip.
+
+49
+00:04:18,070 --> 00:04:26,893
+On 15 real rgb16bit photos, Tipiti saves 29.75%
+bit-exact—167.5 MB smaller than zstd
+
+50
+00:04:26,893 --> 00:04:34,770
+-3. On three Xiph.org lossless video clips,
+it beats FFV1 L3 by 5.58 MB and
+
+51
+00:04:34,770 --> 00:04:43,592
+cold-streams at 243.1 MB/s. Its opt-in near
+preset beats ProRes 422 HQ while keeping
+
+52
+00:04:43,592 --> 00:04:52,310
+alpha diff zero, and PCM v2 trims another 10.09%
+off v1 across 56 CC0 audio tracks.
+
+53
+00:04:52,760 --> 00:04:57,670
+With tipiti mount, creators inspect photos,
+scrub video, and audition 24-bit or
+
+54
+00:04:57,670 --> 00:05:02,580
+32-bit float stems directly from the
+compressed archive with zero extra scratch
+
+55
+00:05:02,580 --> 00:05:07,801
+drive. And under LicenseRef-Tipiti-MITNC-1.0,
+personal, research, and commercial use
+
+56
+00:05:07,801 --> 00:05:08,360
+are free.
+
+57
+00:05:09,460 --> 00:05:15,063
+Persona 2: Data analytics, streaming pipelines,
+and cold storage teams. Standard
+
+58
+00:05:15,063 --> 00:05:20,946
+.gz, .zst, and .xz archives behave like ice
+blocks: every ad-hoc query, backfill, or
+
+59
+00:05:20,946 --> 00:05:26,479
+schema audit requires thawing gigabytes onto
+temporary storage before reading a
+
+60
+00:05:26,479 --> 00:05:27,460
+single record.
+
+61
+00:05:27,910 --> 00:05:36,678
+Tipiti's zero-DOM TJ2 codec understands nested
+JSON shapes without losing a single
+
+62
+00:05:36,678 --> 00:05:44,590
+byte. On gharchive_ndjson, balanced reaches
+15.27x—27.0% smaller than zstd
+
+63
+00:05:44,590 --> 00:05:53,465
+-3—max-stream climbs to 17.18x while staying 4M
+seekable, and archival hits 19.00x,
+
+64
+00:05:53,465 --> 00:06:00,950
+or 21.32x with 64M blocks. On
+loghub_openssh, archival reaches 32.68x.
+
+65
+00:06:01,400 --> 00:06:06,817
+When analytics workers mount the archive
+simultaneously, six concurrent readers
+
+66
+00:06:06,817 --> 00:06:12,509
+sustain 1,120 MB/s aggregate throughput on Apple
+M5 with bounded RAM caps—and light
+
+67
+00:06:12,509 --> 00:06:18,200
+reads maintain a median latency of 0.05
+milliseconds even beside a heavy sequential
+
+68
+00:06:18,200 --> 00:06:18,680
+stream.
+
+69
+00:06:19,780 --> 00:06:26,212
+Persona 3: Audio and video streaming origins like
+Spotify, Apple Music, Netflix, and
+
+70
+00:06:26,212 --> 00:06:32,643
+YouTube. Let us be technically honest: for
+last-mile delivery to user hardware, keep
+
+71
+00:06:32,643 --> 00:06:39,075
+Opus, AAC, AV1, and HEVC. Tipiti focuses on the
+layer right before delivery—upstream
+
+72
+00:06:39,075 --> 00:06:42,980
+master storage and dynamic
+on-demand decompression.
+
+73
+00:06:43,430 --> 00:06:50,785
+Labels deliver 24-bit PCM, 5.1 surround stems,
+and 32-bit IEEE float masters—a
+
+74
+00:06:50,785 --> 00:06:58,234
+format FLAC cannot even encode. In v1.8.0,
+auto/pcm v2 beats v1 on 56 of 56 CC0
+
+75
+00:06:58,234 --> 00:07:05,778
+subset tracks (-10.09% smaller, edging FLAC -8
+on 52 of 56), compresses real 5.1
+
+76
+00:07:05,778 --> 00:07:13,510
+surround by 52.20%, and archives 32-bit float
+bit-exact with SHA-256 verification.
+
+77
+00:07:13,960 --> 00:07:19,496
+Whenever a platform generates a new bitrate,
+loudness target, or codec, transcode
+
+78
+00:07:19,496 --> 00:07:25,238
+workers read directly from tipiti
+mount—dynamically decompressing only the requested
+
+79
+00:07:25,238 --> 00:07:30,706
+track or time slice in RAM with zero NVMe
+staging disk. With TPQE v1, unreleased
+
+80
+00:07:30,706 --> 00:07:35,080
+masters stay encrypted per block and
+decrypt strictly in memory.
+
+81
+00:07:36,180 --> 00:07:41,945
+Persona 4: Cloud services and consumer pro
+storage platforms handling gigabytes to
+
+82
+00:07:41,945 --> 00:07:47,499
+terabytes of daily logs alongside mixed media
+libraries—lossless masters, lossy
+
+83
+00:07:47,499 --> 00:07:53,334
+previews, 16-bit RAW photographs, and
+already-compressed JPEG, HEIC, or MP4 uploads
+
+84
+00:07:53,334 --> 00:07:54,740
+living side by side.
+
+85
+00:07:55,190 --> 00:08:01,425
+A single Rust binary handles the entire mix:
+cold loghub_openssh logs compress 123x
+
+86
+00:08:01,425 --> 00:08:07,434
+faster than zstd -19 on Raspberry Pi 4 while
+beating xz -6 in size; uncompressed
+
+87
+00:08:07,434 --> 00:08:13,669
+media gets lossless or opt-in lossy encoding;
+and pre-compressed MP4 or HEIC bypass
+
+88
+00:08:13,669 --> 00:08:17,350
+re-compression via store/raw
+with zero inflation.
+
+89
+00:08:17,800 --> 00:08:23,253
+Over HTTP 206 range requests or loopback NFSv3,
+cloud drives preview photos and play
+
+90
+00:08:23,253 --> 00:08:28,510
+video segments straight from the resting
+archive—zero full-bundle extraction. And
+
+91
+00:08:28,510 --> 00:08:33,833
+compliance teams run SIEM log inspections
+directly through tipiti mount --identity
+
+92
+00:08:33,833 --> 00:08:36,040
+without leaving plaintext on disk.
+
+93
+00:08:37,140 --> 00:08:44,425
+Persona 5: Hyperscale infrastructure operators
+across GCP, AWS, Azure, Oracle Cloud,
+
+94
+00:08:44,425 --> 00:08:51,449
+and frontier AI labs. At petabyte scale, real
+cost is the sum of resting storage,
+
+95
+00:08:51,449 --> 00:08:57,780
+cross-region replication traffic, ephemeral
+NVMe staging, and ingest CPU.
+
+96
+00:08:58,230 --> 00:09:08,234
+On qwen25_bf16 (942 MB, Xeon 8T AVX2), balanced
+beats xz -6 in size (663 vs 666 MB)
+
+97
+00:09:08,234 --> 00:09:18,237
+at 532.3 MB/s encode—47x faster—while archival
+drops to 628 MB. Runtime AVX2 tensor
+
+98
+00:09:18,237 --> 00:09:27,397
+SIMD adds +16.2% encode and +16.9% to +45.8%
+decode throughput with 36 of 36
+
+99
+00:09:27,397 --> 00:09:34,870
+byte-exact sizes, and Apple M5 NEON
+kernels hit 9.1x to 13.3x.
+
+100
+00:09:35,320 --> 00:09:41,339
+tipiti-core ships with zero external crates.io
+dependencies, denies unwrap, expect,
+
+101
+00:09:41,339 --> 00:09:47,213
+and panic in production, passes 8 of 8
+cargo-fuzz targets in CI, and verifies key
+
+102
+00:09:47,213 --> 00:09:52,943
+invariants with tlc-rs. Like Red Hat and
+Canonical Ubuntu, the software is open
+
+103
+00:09:52,943 --> 00:09:58,962
+source with optional paid Enterprise Support
+Subscriptions for SLAs, LTS backports,
+
+104
+00:09:58,962 --> 00:10:00,920
+and compliance attestation.
+
+105
+00:10:02,020 --> 00:10:07,013
+From the woven Amazonian press to modern
+petabyte infrastructure, Tipiti keeps one
+
+106
+00:10:07,013 --> 00:10:12,005
+promise: understand the content, squeeze out
+only the excess, preserve the essence
+
+107
+00:10:12,005 --> 00:10:15,780
+bit-exact, and access any slice
+without exploding the archive.
+
+108
+00:10:16,230 --> 00:10:22,142
+Clone github.com/samuraisatoshi/tipiti,
+download the v1.8.0 release, run tipiti
+
+109
+00:10:22,142 --> 00:10:28,055
+probe and benchmarks/run.sh on your own
+hardware. Read our Visual Communication
+
+110
+00:10:28,055 --> 00:10:32,470
+Manual and full benchmarks in docs.
+Thank you for watching!

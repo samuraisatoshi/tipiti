@@ -181,7 +181,20 @@ Os binários standalone também trazem toda a documentação para agentes embuti
 ./target/release/tipiti help yaml --expect-manifest <64-HEX>   # fixa o manifesto externo
 ```
 
-## Compilação e Uso
+## Instalação (Homebrew e Binários Prontos)
+
+Instale em outros computadores sem clonar o repositório nem compilar Rust localmente:
+
+```sh
+# macOS (binário pronto em Apple Silicon; Intel compila da fonte) e Linux (x86_64 e ARM64 / Raspberry Pi >= 4 prontos)
+brew install samuraisatoshi/tap/tipiti
+tipiti --version
+tipiti probe
+```
+
+Binários prontos (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`) e `SHA256SUMS` também estão disponíveis em [GitHub Releases](https://github.com/samuraisatoshi/tipiti/releases/latest).
+
+## Compilação a partir da Fonte e Uso
 
 Requer **Rust `1.88+`** (`edition = "2024"`; instale via [`rustup`](https://rustup.rs) — pacotes de distro como `rustc 1.85.1` do Debian 13 ficam abaixo da MSRV) e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Ubuntu/Debian).
 

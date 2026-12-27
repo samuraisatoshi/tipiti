@@ -3,6 +3,12 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and attach binaries to (e.g. v1.8.0)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,10 +23,14 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
           - os: macos-latest
             target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install libzstd (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libzstd-dev
@@ -34,7 +44,8 @@ jobs:
       - run: cargo build --locked --release -p tipiti-cli --target ${{ matrix.target }}
       - name: Package
         run: |
-          name="tipiti-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          TAG="${{ inputs.tag || github.ref_name }}"
+          name="tipiti-${TAG}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/tipiti" "$name/tipiti"
           cp LICENSE "$name/LICENSE"
@@ -53,6 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
@@ -65,8 +78,9 @@ jobs:
           cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
-          body_path: docs/releases/${{ github.ref_name }}.md
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          body_path: docs/releases/${{ inputs.tag || github.ref_name }}.md
           files: |
             dist/tipiti-*.tar.gz
             dist/SHA256SUMS
-          name: Tipiti ${{ github.ref_name }}
+          name: Tipiti ${{ inputs.tag || github.ref_name }}

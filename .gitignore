@@ -4,7 +4,11 @@ target/
 *.o
 .DS_Store
 .parabok/
-lab/
+lab/*
+!lab/videos/
+lab/videos/**/_tmp/
+lab/videos/yt_v18/wav/
+lab/videos/audio/
 vault/
 docs/wiki/
 benchmarks/cache/

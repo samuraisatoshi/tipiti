@@ -1,0 +1,83 @@
+{
+  "lang": "pt-BR",
+  "tts_engine": "ollama-phonon",
+  "model": "phonon:40m-pt",
+  "voice": "default",
+  "total_duration": 187.2,
+  "mean_volume_db": -16.7,
+  "max_volume_db": -1.1,
+  "scenes": [
+    {
+      "id": "01_hook",
+      "title": "A Trama do Tipiti",
+      "start": 0.0,
+      "end": 19.93,
+      "speech_duration": 19.28,
+      "mean_volume_db": -16.1,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "02_how",
+      "title": "Como Funciona",
+      "start": 19.93,
+      "end": 40.82,
+      "speech_duration": 20.24,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "03_indie",
+      "title": "Profissionais Autônomos",
+      "start": 40.82,
+      "end": 66.75,
+      "speech_duration": 25.28,
+      "mean_volume_db": -16.5,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "04_cloud_logs",
+      "title": "AWS, GCP e Azure: Logs Frios",
+      "start": 66.75,
+      "end": 90.52,
+      "speech_duration": 23.12,
+      "mean_volume_db": -16.8,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "05_media_stream",
+      "title": "Netflix, YouTube e Spotify",
+      "start": 90.52,
+      "end": 114.29,
+      "speech_duration": 23.12,
+      "mean_volume_db": -16.0,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "06_cloud_drives",
+      "title": "iCloud, OneDrive e Cloud Drives",
+      "start": 114.29,
+      "end": 136.22,
+      "speech_duration": 21.28,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "07_ai_xai",
+      "title": "xAI e Labs de IA",
+      "start": 136.22,
+      "end": 162.55,
+      "speech_duration": 25.68,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "08_closing",
+      "title": "Confiança e Próximo Passo",
+      "start": 162.55,
+      "end": 187.2,
+      "speech_duration": 24.0,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    }
+  ]
+}

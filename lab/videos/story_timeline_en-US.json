@@ -1,0 +1,83 @@
+{
+  "lang": "en-US",
+  "tts_engine": "ollama-phonon",
+  "model": "phonon",
+  "voice": "Zoey",
+  "total_duration": 183.36,
+  "mean_volume_db": -16.9,
+  "max_volume_db": -1.0,
+  "scenes": [
+    {
+      "id": "01_hook",
+      "title": "The Woven Tipiti Press",
+      "start": 0.0,
+      "end": 19.69,
+      "speech_duration": 19.04,
+      "mean_volume_db": -17.0,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "02_how",
+      "title": "How It Works",
+      "start": 19.69,
+      "end": 38.74,
+      "speech_duration": 18.4,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "03_indie",
+      "title": "Independent Creators",
+      "start": 38.74,
+      "end": 62.67,
+      "speech_duration": 23.28,
+      "mean_volume_db": -16.8,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "04_cloud_logs",
+      "title": "AWS, GCP & Azure Cold Logs",
+      "start": 62.67,
+      "end": 86.44,
+      "speech_duration": 23.12,
+      "mean_volume_db": -16.5,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "05_media_stream",
+      "title": "Netflix, YouTube & Spotify",
+      "start": 86.44,
+      "end": 114.05,
+      "speech_duration": 26.96,
+      "mean_volume_db": -17.0,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "06_cloud_drives",
+      "title": "iCloud, OneDrive & Cloud Drives",
+      "start": 114.05,
+      "end": 135.9,
+      "speech_duration": 21.2,
+      "mean_volume_db": -17.0,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "07_ai_xai",
+      "title": "xAI & Foundation Model Labs",
+      "start": 135.9,
+      "end": 159.11,
+      "speech_duration": 22.56,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    },
+    {
+      "id": "08_closing",
+      "title": "Verified & Ready",
+      "start": 159.11,
+      "end": 183.36,
+      "speech_duration": 23.6,
+      "mean_volume_db": -16.7,
+      "max_volume_db": -1.5
+    }
+  ]
+}

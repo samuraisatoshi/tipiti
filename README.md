@@ -181,7 +181,20 @@ Standalone binaries also embed all agent documentation (`agent`, `yaml`, `profil
 ./target/release/tipiti help yaml --expect-manifest <64-HEX>   # pin against binary swap
 ```
 
-## Build, Test, and Usage
+## Install (Homebrew & Prebuilt Binaries)
+
+Install without cloning the repository or compiling Rust locally:
+
+```sh
+# macOS (Apple Silicon prebuilt; Intel builds from source) & Linux (x86_64 & ARM64 / Raspberry Pi >= 4 prebuilt)
+brew install samuraisatoshi/tap/tipiti
+tipiti --version
+tipiti probe
+```
+
+Prebuilt release tarballs (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`) and `SHA256SUMS` are also published on [GitHub Releases](https://github.com/samuraisatoshi/tipiti/releases/latest).
+
+## Build from Source, Test, and Usage
 
 Requires **Rust `1.88+`** (`edition = "2024"`; install via [`rustup`](https://rustup.rs) — distro packages such as Debian 13 `rustc 1.85.1` are below MSRV) and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Ubuntu/Debian).
 

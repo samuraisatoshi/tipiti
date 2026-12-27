@@ -1,0 +1,113 @@
+TIPITI v1.8.0 — CLEAN VOICEOVER SCRIPT (en-US, SUMMARY-FIRST EDITION)
+Use this text directly for NotebookLM Audio/Video Overview or neural TTS.
+Numbers are intentionally summarized so viewers pause the video for exact tables.
+
+========================================================================
+CHAPTER 1 — SQUEEZE THE EXCESS
+========================================================================
+Every day we move massive amounts of four K video, raw photography, studio audio, cloud logs, and artificial intelligence models. How do you compress all of that tightly without losing the essence, or the ability to open any piece instantly?
+
+Meet tip-ee-tee: a content-aware, zero-extraction archival container written in pure Rust over lib zee-standard.
+
+In Old Tupi, teh-pee-tee is the woven Amazonian press that squeezes out excess liquid while keeping the solid cassava core intact. That single metaphor defines the entire project: braid diverse data tightly, discard only redundancy, and keep every byte faithful.
+
+========================================================================
+CHAPTER 2 — CONTENT ONTOLOGY & ZERO-EXPLOSION ACCESS
+========================================================================
+Traditional compressors treat every file with the exact same assumptions. Video frames, neural weights, structured logs, and nested jay-son all get dumped into one blind soup of bytes, and they even waste processor cycles trying to re-compress files that are already packed.
+
+tip-ee-tee looks inside each file first and routes it to a specialist codec built for that exact shape. Then a zero-regret gate checks the result: if the transform does not actually shrink the block, it falls right back to standard compression or raw pass-through with zero bloat.
+
+Classic archives lock your data inside an ice block: grab a tiny slice from the middle, and you have to unpack everything to scratch disk first. tip-ee-tee indexes independent blocks behind a central index, so tip-ee-tee mount turns the compressed archive into a read-only virtual volume and decodes only the exact blocks you ask for in memory.
+
+Wrapping a backup in an external encryption tool destroys random access. tip-ee-tee encrypts block by block using post-quantum hybrid cryptography, hides filenames inside an encrypted index, and adds barely a fraction of a percent in size, while letting tip-ee-tee mount decrypt strictly in memory.
+
+========================================================================
+CHAPTER 3 — TRADE-OFFS & YAML POLICY
+========================================================================
+Compression always lives inside a three-way trade-off: speed, memory, and density. No single preset wins every axis at once, so tip-ee-tee makes those trade-offs explicit and measurable.
+
+On screen, you can pause to inspect every benchmark across our eight-core Xeon suite. Here is the takeaway: our archival profile wins five of six public corpora, while max-stream keeps fast random seeking and still beats heavy monolithic compressors. The one honest miss is generic mixed data, where tip-ee-tee trades a few megabytes to keep independent seekable blocks.
+
+Better yet, tip-ee-tee dot yammel lets you assign the exact policy per file type: aggressive compression for cold logs, fast balanced passes for neural weights, and strict lossless guards for everything non-media. It never silently loads hidden configs, validates before running, and supports tamper pinning.
+
+Now let us see what this means for five very different worlds: the problem each persona faces, and how tip-ee-tee answers it.
+
+========================================================================
+CHAPTER 4 — PERSONA 1: PHOTOGRAPHERS, FILMMAKERS & CREATORS
+========================================================================
+First: independent photographers, filmmakers, and sound designers. On location, cards fill up fast, portable solid-state drives are expensive, and uploading raw shoots takes hours, only to unpack everything again just to review one clip.
+
+Across real sixteen-bit raw photos, lossless broadcast video, and multitrack audio, tip-ee-tee beats generic compressors decisively, even edging F F V one on lossless video and saving roughly ten percent more on audio with our adaptive codec. You can pause here for the exact figures, and every lossless mode is bit-exact.
+
+With tip-ee-tee mount, creators scrub footage and audition tracks straight from the archive without needing a second scratch drive. Best of all, personal, research, and commercial use are free under our open-source license.
+
+========================================================================
+CHAPTER 5 — PERSONA 2: DATA ANALYTICS, STREAMING & COLD STORAGE
+========================================================================
+Second: data analytics, streaming pipelines, and cold storage teams. Standard compressed archives behave like ice blocks: every ad-hoc query or backfill forces you to thaw gigabytes before reading a single event.
+
+tip-ee-tee's structured newline-delimited jay-son codec understands nested shapes without losing a byte. It dramatically out-compresses standard zee-standard while staying seekable, and shrinks cold logs down to a tiny fraction of their original size.
+
+Multiple analytics workers can mount and query the same resting archive concurrently under strict memory caps, keeping light ad-hoc reads nearly instantaneous even beside heavy sequential streams.
+
+========================================================================
+CHAPTER 6 — PERSONA 3: AUDIO & VIDEO STREAMING ORIGINS
+========================================================================
+Third: audio and video streaming platforms like Spotify, Apple Music, Netflix, and YouTube. Keep Opus, A A C, and A V one for the final hop to user devices. Where tip-ee-tee shines is upstream, right before delivery, where master archives live and dynamic transcode happens.
+
+On studio masters, our adaptive audio codec closes the gap with flack while keeping seekable blocks, and handles thirty-two-bit float masters that flack cannot even encode.
+
+When a platform needs a new bitrate or codec, transcode workers stream straight from memory via tip-ee-tee mount, with zero scratch disk and zero plaintext written to storage, keeping unreleased masters encrypted until the moment they are transcoded.
+
+========================================================================
+CHAPTER 7 — PERSONA 4: CLOUD SERVICES, LOGS & MIXED MEDIA
+========================================================================
+Fourth: cloud services juggling gigabytes to terabytes of daily logs right beside mixed media: lossless masters, lighter review proxies, raw photos, and user uploads that are already compressed.
+
+One pure-Rust binary handles the whole mix: it tears through cold logs orders of magnitude faster than heavy zee-standard levels, applies lossless or opt-in lossy encoding only to uncompressed media, and leaves already-compressed uploads completely untouched.
+
+Cloud drives can preview photos and scrub video straight from the resting container, and security teams can audit encrypted logs directly in memory, without ever expanding terabytes onto disk.
+
+========================================================================
+CHAPTER 8 — PERSONA 5: HYPERSCALE CLOUD & AI LABS
+========================================================================
+Fifth: hyperscale operators across Google Cloud, A W S, Azure, Oracle Cloud, and frontier artificial intelligence labs. At petabyte scale, real cost is storage plus replication traffic, staging drives, and ingest compute.
+
+For artificial intelligence checkpoints, our zero-dependency sim-dee kernels deliver double-digit speedups while keeping outputs byte-identical. On our Xeon test, balanced mode beats ex-zee on size at dozens of times the speed, cutting storage, transfer, and staging costs all at once.
+
+Built with zero external core dependencies, continuous fuzzing, and formal verification. Like Red Hat and Canonical Ubuntu, tip-ee-tee is open source, backed by optional enterprise support subscriptions for service-level agreements, long-term security patches, and compliance attestation.
+
+========================================================================
+CHAPTER 9 — CLOSING
+========================================================================
+From an ancient Amazonian press to modern petabyte infrastructure, tip-ee-tee keeps one promise: squeeze only the excess, preserve the essence, and access what you need without exploding the archive.
+
+Install tip-ee-tee version one point eight in one command via Homebrew, or grab prebuilt binaries on GitHub Releases, with no clone required. Run tip-ee-tee probe, mount an archive live, and explore our visual manual and docs. Thanks for watching.
+
+========================================================================
+PRONUNCIATION & ACRONYM GUIDE (FOR TTS / NOTEBOOKLM)
+========================================================================
+Tipiti         -> tip-ee-tee
+tepytí         -> teh-pee-tee
+Pará           -> Pah-rah
+YAML           -> yammel
+zstd           -> zee-standard
+xz             -> ex-zee
+lz4            -> el-zee-four
+gzip           -> jee-zip
+FLAC           -> flack
+FFV1           -> F F V one
+ProRes 422 HQ  -> Pro-Res four two two H Q
+SIMD           -> sim-dee
+AVX2           -> A V X two
+NEON           -> neon
+BF16           -> B-float sixteen
+MXFP4          -> M X F P four
+NDJSON         -> newline-delimited jay-son
+NFSv3          -> N F S version three
+SHA-256        -> shaw two fifty-six
+TPQE v1        -> T P Q E version one
+ML-KEM-1024    -> M L Kem ten twenty-four
+AAC / AV1      -> A A C / A V one
+AWS / GCP      -> A W S / Google Cloud
