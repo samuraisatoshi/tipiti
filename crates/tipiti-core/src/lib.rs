@@ -24,6 +24,8 @@ mod ndjson_tokens;
 pub mod nfs3;
 mod nfs3_pool;
 pub mod pcm_codec;
+mod pcm_lpc;
+mod pcm_rice;
 pub mod range_coder;
 pub mod raw16_codec;
 pub mod resources;

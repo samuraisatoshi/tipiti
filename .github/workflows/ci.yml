@@ -1,124 +1,122 @@
-name: ci
-on:
-  pull_request:
-    branches: ['**']
-  push:
-    branches: [main, dev]
-  workflow_dispatch:
-    inputs:
-      run_x86_bench:
-        description: "Run optional ubuntu-latest x86_64 benchmark smoke suite"
-        required: false
-        type: boolean
-        default: false
-
-permissions:
-  contents: read
-
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    group: ${{ github.workflow }}-${{ github.ref }}
 jobs:
-  ubuntu:
-    name: ubuntu-latest clippy + test
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install libzstd (Ubuntu)
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Enforce 540-line cap
-        run: |
-          for f in crates/*/src/*.rs; do
-            n=$(wc -l < "$f")
-            if [ "$n" -gt 540 ]; then
-              echo "::error file=$f::$f has $n lines (max 540)"
-              exit 1
-            fi
-          done
-      - name: Check benchmark script syntax
-        run: bash -n benchmarks/run.sh
-      - run: cargo test --workspace --locked
-      - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  macos:
-    name: macos-latest clippy + test
-    if: github.event_name != 'push'
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install libzstd (macOS)
-        run: brew install zstd
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Enforce 540-line cap
-        run: |
-          for f in crates/*/src/*.rs; do
-            n=$(wc -l < "$f")
-            if [ "$n" -gt 540 ]; then
-              echo "::error file=$f::$f has $n lines (max 540)"
-              exit 1
-            fi
-          done
-      - name: Check benchmark script syntax
-        run: bash -n benchmarks/run.sh
-      - run: cargo test --workspace --locked
-      - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-  fuzz-smoke:
-    name: ubuntu-latest cargo-fuzz smoke-test
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install libzstd (Ubuntu)
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
-      - uses: dtolnay/rust-toolchain@nightly
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: fuzz
-      - name: Install cargo-fuzz
-        run: command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz --locked
-      - name: Run cargo-fuzz smoke-test (10s per target)
-        run: |
-          for target in \
-            fuzz_format_open \
-            fuzz_router \
-            fuzz_decode_logs_ndjson \
-            fuzz_decode_tensors \
-            fuzz_decode_media \
-            fuzz_decode_bin \
-            fuzz_crypto_envelope; do
-            echo "::group::fuzz $target"
-            cargo fuzz run "$target" -- -max_total_time=10 -rss_limit_mb=2048
-            echo "::endgroup::"
-          done
-
-  x86-bench-smoke:
-    name: ubuntu-latest x86_64 quick benchmark (manual)
-    if: github.event_name == 'workflow_dispatch' && inputs.run_x86_bench == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install benchmark tools (Ubuntu)
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev lz4 zstd gzip brotli xz-utils time curl
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run x86_64 benchmark smoke suite
-        run: ./benchmarks/run.sh --profile standard --corpora gharchive_ndjson,loghub_openssh --threads 1,4 --tipiti-objectives balanced,max-stream --strict-tools
-      - uses: actions/upload-artifact@v4
-        with:
-          name: x86_64-bench-smoke
-          path: benchmarks/out/*
+    fuzz-smoke:
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+        name: ubuntu-latest cargo-fuzz smoke-test
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Install libzstd (Ubuntu)
+              run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+            - uses: dtolnay/rust-toolchain@nightly
+            - uses: Swatinem/rust-cache@v2
+              with:
+                workspaces: fuzz
+            - name: Install cargo-fuzz
+              run: command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz --locked
+            - name: Run cargo-fuzz smoke-test (10s per target)
+              run: |
+                for target in \
+                  fuzz_format_open \
+                  fuzz_router \
+                  fuzz_decode_logs_ndjson \
+                  fuzz_decode_tensors \
+                  fuzz_decode_media \
+                  fuzz_decode_pcm \
+                  fuzz_decode_bin \
+                  fuzz_crypto_envelope; do
+                  echo "::group::fuzz $target"
+                  cargo fuzz run "$target" -- -max_total_time=10 -rss_limit_mb=2048
+                  echo "::endgroup::"
+                done
+        timeout-minutes: 20
+    macos:
+        if: github.event_name != 'push'
+        name: macos-latest clippy + test
+        runs-on: macos-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Install libzstd (macOS)
+              run: brew install zstd
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                components: clippy
+            - uses: Swatinem/rust-cache@v2
+            - name: Enforce 540-line cap
+              run: |
+                for f in crates/*/src/*.rs; do
+                  n=$(wc -l < "$f")
+                  if [ "$n" -gt 540 ]; then
+                    echo "::error file=$f::$f has $n lines (max 540)"
+                    exit 1
+                  fi
+                done
+            - name: Check benchmark script syntax
+              run: bash -n benchmarks/run.sh
+            - run: cargo test --workspace --locked
+            - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+            - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        timeout-minutes: 25
+    ubuntu:
+        name: ubuntu-latest clippy + test
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Install libzstd (Ubuntu)
+              run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                components: clippy
+            - uses: Swatinem/rust-cache@v2
+            - name: Enforce 540-line cap
+              run: |
+                for f in crates/*/src/*.rs; do
+                  n=$(wc -l < "$f")
+                  if [ "$n" -gt 540 ]; then
+                    echo "::error file=$f::$f has $n lines (max 540)"
+                    exit 1
+                  fi
+                done
+            - name: Check benchmark script syntax
+              run: bash -n benchmarks/run.sh
+            - run: cargo test --workspace --locked
+            - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+            - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        timeout-minutes: 25
+    x86-bench-smoke:
+        if: github.event_name == 'workflow_dispatch' && inputs.run_x86_bench == true
+        name: ubuntu-latest x86_64 quick benchmark (manual)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - name: Install benchmark tools (Ubuntu)
+              run: sudo apt-get update && sudo apt-get install -y libzstd-dev lz4 zstd gzip brotli xz-utils time curl
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
+            - name: Run x86_64 benchmark smoke suite
+              run: ./benchmarks/run.sh --profile standard --corpora gharchive_ndjson,loghub_openssh --threads 1,4 --tipiti-objectives balanced,max-stream --strict-tools
+            - uses: actions/upload-artifact@v4
+              with:
+                name: x86_64-bench-smoke
+                path: benchmarks/out/*
+        timeout-minutes: 25
+name: ci
+"on":
+    pull_request:
+        branches:
+            - '**'
+    push:
+        branches:
+            - main
+            - dev
+    workflow_dispatch:
+        inputs:
+            run_x86_bench:
+                default: false
+                description: Run optional ubuntu-latest x86_64 benchmark smoke suite
+                required: false
+                type: boolean
+permissions:
+    contents: read

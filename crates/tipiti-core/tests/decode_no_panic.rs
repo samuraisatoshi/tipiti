@@ -249,4 +249,23 @@ fn test_multistream_cumulative_budget_regressions() {
     str_bomb.extend_from_slice(&4u32.to_le_bytes());
     str_bomb.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]);
     assert!(run(9, 2, 64, &str_bomb).is_err());
+
+    // 6. pcm_codec v2 OOM, unary flood, invalid group mode, and trailing bytes
+    let mut pcm2_oom = vec![2u8, 8, 3, 0, 0xFF, 0xFF, 0xFF, 0x0F];
+    pcm2_oom.extend_from_slice(&[0u8; 20]);
+    assert!(run(11, 2, 64, &pcm2_oom).is_err());
+    let mut pcm2_bad = vec![2u8, 1, 2, 0, 16, 0, 0, 0];
+    for _ in 0..2 {
+        pcm2_bad.push(0);
+        pcm2_bad.extend_from_slice(&0u32.to_le_bytes());
+        pcm2_bad.extend_from_slice(&0u32.to_le_bytes());
+    }
+    pcm2_bad.push(1);
+    pcm2_bad.extend_from_slice(&16u32.to_le_bytes());
+    pcm2_bad.extend_from_slice(&[0u8; 16]);
+    assert!(run(11, 2, 32, &pcm2_bad).is_err());
+    let mut pcm2_mode = pcm2_bad[..26].to_vec();
+    pcm2_mode.push(9);
+    pcm2_mode.extend_from_slice(&0u32.to_le_bytes());
+    assert!(run(11, 2, 32, &pcm2_mode).is_err());
 }

@@ -83,7 +83,7 @@ All other `algo_id` values (`4..=255`) are reserved; readers must return an erro
 | `8` | `TRANSFORM_LOG_TEMPLATE_COL` | `2` | `FORMAT_VER = 1` — Plain-text cloud logs: template extraction (`0x01` sentinel, `N`/`P`/`I` typed slots), `i128` DoD ZigZag varints, 4-plane IPv4 octets |
 | `9` | `TRANSFORM_STRUCT_AUTO` | `2` | `FORMAT_VER = 1` — Fixed-stride binary structs (`4..=96 B` stride via 32 KiB entropy probe): per-field modular deltas (`u64`/`u32`/`u16`), `byte_planes`, or `store` |
 | `10` | `TRANSFORM_TEXT_TEMPLATE_V2` | `2` | `FORMAT_VER = 1` — Generalized structured text logs: 16 global typed streams (UUIDv4, hex IDs, quoted enums, IPv4, DoD ZigZag integers) |
-| `11` | `TRANSFORM_PCM_AUDIO` | `2` | `FORMAT_VER = 1` — WAV/PCM 16/24-bit 1–8 ch (PCM `1` & `WAVE_FORMAT_EXTENSIBLE` `0xFFFE`): reversible `Mid/Side` lifting (`FL/FR`, `BL/BR`), fixed LPC (`k=1..3`), ZigZag byte-plane MDL |
+| `11` | `TRANSFORM_PCM_AUDIO` | `2` | `FORMAT_VER = 1` (fast `fast`/`balanced`: reversible `Mid/Side`, fixed LPC `k=1..3`, byte-plane MDL) and `FORMAT_VER = 2` (`max-stream`/`archival`, `level >= 10`: `32`-sample mini-frame + `4096`-sample frames, `L/R`/`L/S`/`S/R`/`M/S` per frame, fixed `0..=4` or integer LPC `1..=12`, partitioned Rice, per-group MDL vs v1; inspired by IETF CELLAR RFC 9639) |
 | `12` | `TRANSFORM_VIDEO_AVI` | `2` | Magic `VID1` — Byte-exact RIFF/AVI (`I420` + optional PCM) GOP-segmented demux/remux; encodes with `v1.6` V6 (`TAG_V6_INTRA=7`, `TAG_V6_INTER=8`) and retains legacy H5 decode compatibility |
 | `13` | `TRANSFORM_BIN_HOMOLOGY` | `2` | Flags `FLAG_BCJ_ZSTD=0x01`, `FLAG_HAS_SLICES=0x02` — Slice-aware ARM64 BCJ (`Mach-O`, `Fat Mach-O`, `ELF aarch64`) + 4-stream columnar byte homology (`tokens \| snp_gaps \| snp_muts \| literals`) |
 | `14` | `TRANSFORM_VIDEO_MEDIA` | `2`, `3` | Magic `VID2`, 26-byte header + 9-byte MDL chunks (`[flag, raw_len:u32, comp_len:u32]`) — Unified AVI/Y4M/MOV/MKV GOP codec (`v1.6` SIMD/slice-parallel V6 lossless, legacy H5 decode, opt-in HEVC-T8 DCT lossy) |
@@ -256,3 +256,9 @@ The canonical Rust reference implementation lives in `crates/tipiti-core/src/` (
 - [`checksum.rs`](../crates/tipiti-core/src/checksum.rs) — pure-Rust `crc32c`, `xxh64`, and streaming `Xxh64Hasher`
 - [`router.rs`](../crates/tipiti-core/src/router.rs) — content classification, Shannon entropy probe, `is_ustar_archive`, `validate_entry_path`
 - [`dedup.rs`](../crates/tipiti-core/src/dedup.rs) — 128-bit `DedupKey`, in-memory and `--disk-swap` deduplication index
+- [`pcm_codec.rs`](../crates/tipiti-core/src/pcm_codec.rs), [`pcm_lpc.rs`](../crates/tipiti-core/src/pcm_lpc.rs), [`pcm_rice.rs`](../crates/tipiti-core/src/pcm_rice.rs) — `TRANSFORM_PCM_AUDIO` v1 byte-plane MDL and v2 adaptive LPC + partitioned Rice codec
+
+### 10.1 External Standards & Testbench Attribution
+
+- **IETF CELLAR working group — [RFC 9639 (Free Lossless Audio Codec / FLAC)](https://www.rfc-editor.org/rfc/rfc9639):** Design reference for `TRANSFORM_PCM_AUDIO` `FORMAT_VER = 2` (adaptive per-frame quantized LPC, 4-mode stereo decorrelation, and partitioned Golomb-Rice residual coding; Tipiti implements its own container-independent pure-Rust codec with zero external crates).
+- **IETF CELLAR FLAC Decoder Testbench — [`ietf-wg-cellar/flac-test-files`](https://github.com/ietf-wg-cellar/flac-test-files) (Martijn van Beurden, `CC0-1.0` Public Domain):** Used for multichannel `16/24-bit` round-trip validation and conformance benchmarking of `auto/pcm` v1/v2.

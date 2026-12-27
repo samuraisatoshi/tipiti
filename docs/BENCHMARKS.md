@@ -244,6 +244,19 @@ Measured on Apple M5 (`auto/pcm`, 100% SHA-256 parity):
 | `audio_250mb_stereo_24bit.wav` *(synthetic 2-ch 24-bit)* | `262.1 MB` | `5.69%` | **`23.85%`** | **`21.65%`** (`205.3 MB`) | `211 / 1,701 MB/s` | `20.0 MiB` |
 | `audio_1gb_51_24bit.wav` *(synthetic 6-ch 24-bit, `--max-output 2G`)* | `1.05 GB` | `35.16%` | `36.82%` | **`48.64%`** (`539.2 MB`) | `165 / 2,130 MB/s` | `17.4 MiB` |
 
+### 5.1 `auto/pcm` v2 Adaptive LPC + Partitioned Rice (`ietf-wg-cellar/flac-test-files/subset`, `CC0-1.0`)
+
+Measured with real `./target/release/tipiti` (`--no-dedup --threads 1`, Apple M5) across **56 unique `16/24-bit` WAV tracks** (`255.34 MiB` raw WAV, `1..8` channels, **100% SHA-256 bit-exact parity**) decoded from the **IETF CELLAR FLAC Decoder Testbench** ([`ietf-wg-cellar/flac-test-files`](https://github.com/ietf-wg-cellar/flac-test-files), Martijn van Beurden, `CC0-1.0` Public Domain; design inspired by [RFC 9639](https://www.rfc-editor.org/rfc/rfc9639)). Skipped the 8 excluded `8/12/20-bit`, wasted-bits, and predictor-overflow stress files (`14, 22, 23, 37, 61–64`).
+
+| Profile / Codec (`1T`, 56 tracks) | Compressed Size | Space Saved | `Δ vs balanced` | Enc / Dec (`MiB/s`) | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `tipiti balanced` (`FORMAT_VER = 1`) | `128.41 MiB` (`134,646,139 B`) | `49.71%` | baseline | **`165.6 / 292.5`** | Fast default (fixed `k=1..3`, byte-plane MDL) |
+| **`tipiti max-stream`** (`FORMAT_VER = 2`) | **`115.45 MiB`** (`121,063,136 B`) | **`54.78%`** | **`-10.09%`** | `4.9 / 144.1` | Beats `balanced` on **56/56** tracks (median **`-12.63%`**) & `FLAC -8` on **52/56** |
+| **`tipiti archival`** (`FORMAT_VER = 2`) | **`115.33 MiB`** (`120,927,273 B`) | **`54.83%`** | **`-10.19%`** | `3.1 / 143.9` | Adds `16M` block window + `zstd -19` fallback |
+| `FLAC -8` (`flac` CLI ref) | `114.29 MiB` (`119,846,331 B`) | `55.24%` | `-10.99%` | `87.7 / 255.1` | Monolithic stream ref (no unified archive mount) |
+
+*Provenance & trade-offs:* The `subset/` testbench consists of short conformance clips (several sharing similar musical excerpts), so treat these ratios as **conformance/codec-delta evidence** rather than a full music-catalog benchmark. `balanced` (v1) stays the default for **`34×` faster encode** and **`2×` faster decode**, while `max-stream`/`archival` (v2) trade encode CPU (running both v2 LPC and v1 `zstd -15`/`-19` per channel group for Zero-Regret MDL) for near-`FLAC -8` density with independent seekable `tipiti mount` blocks.
+
 ---
 
 ## 6. High-Throughput Multi-Client Streaming Mount (`tipiti mount v1.4.0`–`v1.6.0`)
