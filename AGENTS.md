@@ -16,6 +16,7 @@ Follow UKAR governance before editing any file in this workspace:
 - Keep every source file at 540 lines or fewer, and comments to 2 lines maximum.
 
 ## Brand Assets & Architecture Specs
+- `docs/BRAND_GUIDELINES.md` (official Visual Communication Manual, palette, morph & video standards)
 - `docs/assets/tipiti-banner.svg` and `docs/assets/tipiti-logo.svg`
 - `vault/00-Architecture/tarl-architecture.md`
 - `docs/FORMAT_SPEC.md` (canonical `TPTI\x00\x01` binary format specification)
