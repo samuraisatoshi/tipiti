@@ -1,4 +1,4 @@
-# Tipiti v1.6.0 — Reproducible Benchmarks & Evidence
+# Tipiti v1.8.0 — Reproducible Benchmarks & Evidence
 
 Public, reproducible corpus results appear first (**§1–§5**). Local/specialized suites and historical regression fixtures appear later (**§6–§10**) with explicit provenance labels.
 Every lossless archive passed **100% byte-exact SHA-256 round-trip parity**. Percentages show **Space Saved** (higher is better) unless labeled `% Original`.

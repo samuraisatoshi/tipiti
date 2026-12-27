@@ -125,13 +125,14 @@ Verificado `SHA-256` exato (`--no-dedup`, `--page-size 64M`, 4× Cortex-A72, `7.
 
 ### Status Atual de SIMD e Trade-Offs de Throughput
 
-Na `v1.7.0`, SIMD explícito via `std::arch` está implementado **apenas** na estimação de movimento e interpolação half-pel de vídeo lossless em [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON e baseline `x86_64` SSE2; ainda sem dispatch em runtime para `AVX2`/`AVX-512`). Todas as demais pré-transformações por domínio (logs/NDJSON, tensores de IA, RAW 16-bit, áudio PCM, homologia binária, structs e DCT/MDCT) rodam em **Rust escalar** antes do `libzstd` (que usa suas próprias rotinas em C/assembly na etapa final; no Apple Silicon há ainda Metal 4 opcional para fingerprinting de deduplicação).
+Na `v1.8.0`, SIMD explícito sem dependências externas via `std::arch` está implementado **tanto** na estimação de movimento e interpolação half-pel de vídeo lossless em [`crates/tipiti-core/src/video_simd.rs`](crates/tipiti-core/src/video_simd.rs) (`ARM64` NEON e baseline `x86_64` SSE2) **quanto** nas pré-transformações de tensores de IA (`BF16`/`F32`/`MXFP4` + shuffle stride-2/stride-4) em [`crates/tipiti-core/src/tensor_simd.rs`](crates/tipiti-core/src/tensor_simd.rs) e [`crates/tipiti-core/src/tensor_simd_x86.rs`](crates/tipiti-core/src/tensor_simd_x86.rs) (`ARM64` NEON, `x86_64` SSE2 e dispatch em runtime para **`AVX2`**). Todas as demais pré-transformações por domínio (logs/NDJSON, RAW 16-bit, áudio PCM, homologia binária, structs e DCT/MDCT) rodam em **Rust escalar** antes do `libzstd` (que usa suas próprias rotinas em C/assembly na etapa final; no Apple Silicon há ainda Metal 4 opcional para fingerprinting de deduplicação).
 
-| Domínio | Motor de Pré-Transformação (`v1.7.0`) | Throughput Enc / Dec | Onde a Economia Compensa |
+| Domínio | Motor de Pré-Transformação (`v1.8.0`) | Throughput Enc / Dec | Onde a Economia Compensa |
 | --- | --- | --- | --- |
 | **Logs Frios (`auto/log`, `auto/tpl`)** | Rust escalar + `libzstd` | `49,2 / 170,9 MB/s` *(RPi 4 4T, `loghub_openssh`)* | Alto ROI para arquivamento frio (`123×` mais rápido no enc que `zstd -19`, vence `xz -6`) |
-| **Checkpoints de IA (`auto/tns`)** | Rust escalar + `libzstd` | `28,9–80,2 / 92,0–133,9 MB/s` *(RPi 4 4T, `BF16`/`MXFP4`)* | Alto ROI (`50×` mais rápido no enc que `xz -6` em `BF16`; mais rápido que `zstd -3` em `MXFP4`) |
+| **Checkpoints de IA (`auto/tns`)** | `std::arch` NEON/SSE2/`AVX2` em runtime (`tensor_simd*.rs`) + `libzstd` | `450–532 / 433–655 MB/s` *(Xeon 8T `AVX2`, `+16,2%` enc / `+16,9%`–`+45,8%` dec)* | Alto ROI (`47×` mais rápido no enc que `xz -6` em `qwen25_bf16`; kernels M5 `9,1×–13,3×`; RPi 4 até `-21,8%` dec) |
 | **Vídeo Lossless (`auto/vid`)** | `std::arch` NEON/SSE2 (`video_simd.rs`) + slices paralelos | `186–244 / 288–515 MB/s` *(M5 10c, Xiph.org)* | Vence `FFV1 L3` em tamanho e velocidade de decode (`243,1 MB/s` NFSv3 frio) |
+| **Áudio PCM (`auto/pcm` v1/v2)** | Rust escalar (`v1` padrão; `v2` LPC adaptativo + Rice em `max-stream`/`archival`) | `165,6 / 292,5` (v1) · `4,9 / 144,1 MiB/s` (v2) *(M5 1T, subset 56 faixas)* | `v2` economiza `-10,09%` vs `v1` (vence `v1` `56/56`, `< FLAC -8` `52/56`) mantendo blocos buscáveis |
 | **RAW 16-bit (`auto/r16`)** | Rust escalar + `libzstd` | `~56–63 / 216–696 MB/s` *(M5 10c, `rgb16bit`)* | Forte economia (`29,75%` vs `11,94%` `zstd -3`); encode limitado por lifting/MED escalar |
 | **Binários (`auto/bin`)** | Rust escalar + `libzstd` | `11,7 / 192,2 MB/s` *(M5 10c, suíte local 24 binários)* | Indicado para arquivo frio de releases/artefatos (`-10,1%` vs `zstd -3`), não caches quentes de build |
 | **NDJSON Aninhado (`auto/jsn`, `TJ2\x01`)** | Rust escalar + `libzstd` | `219,0 / 1.417,3 MB/s` *(M5 8T, `gharchive_ndjson`)* | **`-27,0%` menor** que `zstd -3` (`15,27×` vs `11,15×`), próximo de `brotli -6` |
@@ -139,9 +140,9 @@ Na `v1.7.0`, SIMD explícito via `std::arch` está implementado **apenas** na es
 
 ### Roadmap de Otimização SIMD (`x86_64` AVX2/AVX-512 & `ARM64` NEON)
 
-- **Tensores & Structs (`tensor_codec.rs`, `struct_codec.rs`):** vetorizar shuffle/unshuffle de planos de bytes e divisão `BF16`/`FP16`/`MXFP4` com `ARM64` NEON (`vld2q`/`vld4q`) e dispatch em runtime para `x86_64` `AVX2` (`_mm256_shuffle_epi8`) / `AVX-512`.
+- **Structs & Tensores `AVX-512` (`struct_codec.rs`, `tensor_simd_x86.rs`):** SIMD NEON/SSE2/`AVX2` em runtime para `BF16`/`F32`/`MXFP4` + shuffle stride-2/4 entregue na `v1.8.0` (`CD-111`/`CD-113`); estender com dispatch `AVX-512` e vetorizar o shuffle de planos de bytes em `struct_codec.rs`.
 - **Logs & NDJSON Aninhado (`log_template.rs`, `ndjson_codec.rs`):** varredura SIMD de delimitadores/tokens (`NEON`/`AVX2`) para acelerar a ingestão escalar de `TJ2\x01` e templates de log em grandes frotas.
-- **Mídia, Binários & Vídeo AVX2 (`raw16_codec.rs`, `pcm_codec.rs`, `bin_homology.rs`, `video_simd.rs`):** evoluir `video_simd.rs` além do baseline SSE2 com dispatch em runtime `AVX2`/`AVX-512`; vetorizar lifting `YCoCg-R`/MED 16-bit, planos ZigZag de PCM e varredura das janelas de homologia.
+- **Mídia, Binários & Vídeo AVX2 (`raw16_codec.rs`, `pcm_codec.rs`, `pcm_lpc.rs`, `bin_homology.rs`, `video_simd.rs`):** evoluir `video_simd.rs` além do baseline SSE2 com dispatch em runtime `AVX2`/`AVX-512`; vetorizar lifting `YCoCg-R`/MED 16-bit, planos ZigZag/LPC de PCM e varredura das janelas de homologia.
 
 ### Publicação de `tipiti-core` como Crate de Biblioteca Rust
 
