@@ -10,6 +10,7 @@ mod help_docs;
 mod media_stream;
 mod mount_cmd;
 mod profile;
+mod subcmd_help;
 mod tensor_stream;
 
 use args::{algo_label, transform_label, usage};
@@ -248,6 +249,7 @@ fn run_create_streaming(
     let mut dedup_hits = 0u64;
     let mut lossless_protected = 0u64;
     let mut io_buf = vec![0u8; opts.cfg.page_size.min(4 * 1024 * 1024)];
+    let mut hinted_raw = false;
 
     let lossy_on = opts.policy.any_lossy_enabled();
     for (rel, full_path) in inputs {
@@ -272,6 +274,10 @@ fn run_create_streaming(
                 &opts.archive, opts.cfg.disk_headroom, &mut dedup_saved, &mut dedup_hits,
             )?;
             writer.finish_entry(pending, file_bytes, chash, ft, fa); total_raw += file_bytes; continue;
+        }
+        if opts.raw_geom.is_none() && !hinted_raw && rel.to_ascii_lowercase().ends_with(".raw") {
+            eprintln!("tipiti: note: '{}' is a headerless .raw file; pass --raw-geom WxH:MODE (e.g. 4096x2160:rgb16le) for dedicated RAW16 compression", rel);
+            hinted_raw = true;
         }
         if lossy_on { lossless_protected += 1; }
         let mut file = File::open(&full_path).map_err(|e| format!("open {}: {e}", full_path.display()))?;
@@ -397,31 +403,29 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
         return Err("no matching entries found in archive".into());
     }
 
-    fs::create_dir_all(&opts.dest).map_err(|e| format!("create_dir_all {}: {e}", opts.dest.display()))?;
+    let mut tx = extract_par::AtomicExtractTx::new(&opts.dest)?;
     let mut remaining_budget = opts.max_output;
-    for entry in targets {
-        validate_entry_path(&entry.path)?;
-        tipiti_hw::check_disk_headroom(&opts.dest, entry.raw_size.min(remaining_budget), opts.disk_headroom)?;
-        let out_path = opts.dest.join(&entry.path);
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("create_dir_all: {e}"))?;
-        }
-        let file = File::create(&out_path).map_err(|e| format!("create {}: {e}", out_path.display()))?;
-        let mut bw = BufWriter::new(file);
-        let res = extract_par::extract_entry_parallel(
-            &reader, &entry, &mut bw, &mut remaining_budget, cores, base_cfg.page_size,
-        ).and_then(|w| bw.flush().map_err(|e| format!("flush: {e}")).map(|_| w));
-        drop(bw);
+    for (idx, entry) in targets.iter().enumerate() {
+        let res = (|| -> Result<u64, String> {
+            tipiti_hw::check_disk_headroom(&opts.dest, entry.raw_size.min(remaining_budget), opts.disk_headroom)?;
+            let (file, _) = tx.stage_entry(&opts.dest, &entry.path, idx, entry.mode)?;
+            let mut bw = BufWriter::new(file);
+            let w = extract_par::extract_entry_parallel(
+                &reader, entry, &mut bw, &mut remaining_budget, cores, base_cfg.page_size,
+            )?;
+            bw.flush().map_err(|e| format!("flush: {e}"))?;
+            Ok(w)
+        })();
         match res {
-            Ok(written) => {
-                let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(entry.mode & 0o777));
-                println!("extracted {} ({} B)", entry.path, written);
-            }
+            Ok(written) => tx.record_written(written),
             Err(e) => {
-                let _ = fs::remove_file(&out_path);
+                tx.rollback();
                 return Err(e);
             }
         }
+    }
+    for (rel, written) in tx.commit()? {
+        println!("extracted {} ({} B)", rel, written);
     }
     Ok(())
 }
@@ -441,6 +445,7 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
         .filter(|r| seen.insert((r.offset, r.comp_len)))
         .cloned()
         .collect();
+    reader.verify_physical_blocks(&unique_recs)?;
 
     let mut batch = Vec::new();
     let mut batch_bytes = 0usize;
@@ -502,11 +507,25 @@ fn main() -> ExitCode {
             if raw.len() == 1 { print!("{}", usage()); Ok(()) } else { help_docs::cmd_help(&raw[1..]) }
         }
         "help" => help_docs::cmd_help(&raw[1..]),
-        "create" => cmd_create(&raw[1..]), "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
-        "list" => cmd_list(&raw[1..]), "extract" => cmd_extract(&raw[1..]),
-        "verify" => cmd_verify(&raw[1..]), "mount" => mount_cmd::cmd_mount(&raw[1..]),
-        "config" => config_yaml::cmd_config(&raw[1..]), "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
-        "probe" => cmd_probe(),
+        cmd @ ("create" | "inspect" | "list" | "extract" | "verify" | "mount" | "config" | "keygen" | "probe") => {
+            if subcmd_help::has_help_flag(&raw[1..]) {
+                if let Some(txt) = subcmd_help::subcommand_help(cmd) { print!("{txt}"); }
+                Ok(())
+            } else {
+                match cmd {
+                    "create" => cmd_create(&raw[1..]),
+                    "inspect" => tensor_stream::cmd_inspect(&raw[1..]),
+                    "list" => cmd_list(&raw[1..]),
+                    "extract" => cmd_extract(&raw[1..]),
+                    "verify" => cmd_verify(&raw[1..]),
+                    "mount" => mount_cmd::cmd_mount(&raw[1..]),
+                    "config" => config_yaml::cmd_config(&raw[1..]),
+                    "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
+                    "probe" => cmd_probe(),
+                    other => Err(format!("unknown command '{other}'")),
+                }
+            }
+        }
         other => Err(format!("unknown command '{other}'\nRun 'tipiti --help' for usage.")),
     };
     match res {

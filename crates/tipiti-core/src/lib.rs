@@ -13,6 +13,7 @@ pub mod dct_t8;
 pub mod dedup;
 pub mod format;
 pub mod format_crypto;
+mod format_verify;
 pub mod image_dct;
 pub mod image_demux;
 pub mod image_media;

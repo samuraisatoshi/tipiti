@@ -213,6 +213,7 @@ cargo test --workspace    # runs full unit and integration suite
 ./target/release/tipiti mount archive.tipiti /tmp/my-mnt [--buffer-size auto|64M] [--cache-size 1G] [--workers 8] [--max-clients 64] [--serve-only]
 ./target/release/tipiti probe
 ```
+> **RAW tip:** Headered RAW formats (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) are auto-detected. Headerless `.raw` files need `--raw-geom WxH:MODE` (e.g. `4096x2160:rgb16le`) to enable the dedicated `auto/r16` codec.
 
 ## Post-Quantum Hybrid Encryption (`ML-KEM-1024` + `X25519` + `ChaCha20-Poly1305`)
 

@@ -12,6 +12,42 @@ use tipiti_core::{
     classify, format_size, parse_avi_header_prefix, parse_pnm16_header, shannon_entropy,
 };
 
+fn inspect_tipiti_archive(path: &Path, size: u64, head: &[u8]) -> Result<(), String> {
+    if size < (tipiti_core::HEADER_SIZE + tipiti_core::FOOTER_SIZE) as u64 || head.len() < tipiti_core::HEADER_SIZE {
+        return Err("archive too small for Tipiti v1".into());
+    }
+    let stored_crc = u32::from_le_bytes([head[20], head[21], head[22], head[23]]);
+    if tipiti_core::crc32c(&head[0..20]) != stored_crc {
+        return Err("Tipiti v1 header CRC32C mismatch".into());
+    }
+    let is_legacy = &head[0..6] == tipiti_core::format::LEGACY_HEADER_MAGIC;
+    let flags = u16::from_le_bytes([head[6], head[7]]);
+    if (flags & tipiti_core::FLAG_ENCRYPTED) != 0 {
+        if head[10..12] != [0, 0] || head[28..tipiti_core::HEADER_SIZE].iter().any(|&b| b != 0) {
+            return Err("non-zero reserved bytes in Tipiti header".into());
+        }
+        let clen = u32::from_le_bytes([head[24], head[25], head[26], head[27]]);
+        println!("File:       {}", path.display());
+        println!("Container:  Tipiti v1 encrypted archive (TPQE v1 — ML-KEM-1024 + X25519 / Argon2id)");
+        println!("Size:       {} ({} B)", format_size(size), size);
+        println!("Header:     CRC32C OK (crypto header: {} B)", clen);
+        println!("Metadata:   encrypted (filenames and sizes protected; zero leakage)");
+        println!("Next:       use 'tipiti list <archive> --identity <key>' or 'tipiti verify <archive> --identity <key>'");
+        return Ok(());
+    }
+    let reader = tipiti_core::ArchiveReader::open(path)?;
+    let total_raw: u64 = reader.entries.iter().map(|e| e.raw_size).sum();
+    let label = if is_legacy { "Legacy TARL v1 archive" } else { "Tipiti v1 archive (TPTI v1)" };
+    println!("File:       {}", path.display());
+    println!("Container:  {label}");
+    println!("Size:       {} ({} B)", format_size(size), size);
+    println!("Entries:    {}", reader.entries.len());
+    println!("Blocks:     {}", reader.blocks.len());
+    println!("Total Raw:  {} ({} B)", format_size(total_raw), total_raw);
+    println!("Next:       use 'tipiti list', 'tipiti verify', or 'tipiti mount' on this archive");
+    Ok(())
+}
+
 pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
     let (path, raw_geom, lossy) = crate::args::parse_inspect(args)?;
     if let Some((w, h, mode)) = raw_geom {
@@ -39,6 +75,11 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
     let size = f.metadata().map_err(|e| format!("stat {}: {e}", path.display()))?.len();
     let mut head = vec![0u8; size.min(4096) as usize];
     f.read_exact(&mut head).map_err(|e| format!("read {}: {e}", path.display()))?;
+    if head.len() >= 6
+        && (&head[0..6] == tipiti_core::HEADER_MAGIC || &head[0..6] == tipiti_core::format::LEGACY_HEADER_MAGIC)
+    {
+        return inspect_tipiti_archive(&path, size, &head);
+    }
     let name_str = path.to_string_lossy();
     let mut kind = classify(&name_str, &head);
     let img_meta = if kind == ContentKind::RawImage
@@ -119,6 +160,13 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
         }
     };
     println!("Strategy:   {}", strat);
+    if name_str.to_ascii_lowercase().ends_with(".raw")
+        && img_meta.is_none()
+        && aud_meta.is_none()
+        && !matches!(kind, ContentKind::Raw16Image | ContentKind::RawVideoAvi | ContentKind::RawVideoMedia)
+    {
+        println!("Hint:       headerless .raw file; pass --raw-geom WxH:MODE (e.g. 4096x2160:rgb16le) to enable dedicated RAW16 codec (auto/r16)");
+    }
     if lossy.is_enabled() {
         let status = match kind {
             ContentKind::RawVideoAvi | ContentKind::RawVideoMedia => lossy.video_quality().map_or_else(

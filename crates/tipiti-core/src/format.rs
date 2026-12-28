@@ -327,14 +327,12 @@ impl ArchiveReader {
             return Err("Tipiti v1 header CRC32C mismatch".into());
         }
         let flags = rd_u16(&hdr, 6)?;
-        if (flags & !FLAG_ENCRYPTED) != 0 {
-            return Err(format!("unsupported Tipiti header flags 0x{flags:04x}"));
-        }
-        let (data_start, cipher) = if (flags & FLAG_ENCRYPTED) != 0 {
+        if (flags & !FLAG_ENCRYPTED) != 0 { return Err(format!("unsupported Tipiti header flags 0x{flags:04x}")); }
+        let is_enc = (flags & FLAG_ENCRYPTED) != 0;
+        crate::format_verify::validate_header_reserved(&hdr, is_enc)?;
+        let (data_start, cipher) = if is_enc {
             let clen = rd_u32(&hdr, 24)? as usize;
-            if clen == 0 || clen > MAX_CRYPTO_HEADER_BYTES {
-                return Err("invalid crypto header length".into());
-            }
+            if clen == 0 || clen > MAX_CRYPTO_HEADER_BYTES { return Err("invalid crypto header length".into()); }
             let min_total = (HEADER_SIZE as u64).saturating_add(clen as u64).saturating_add(FOOTER_SIZE as u64);
             if min_total > total { return Err("truncated crypto header".into()); }
             let mut chdr = vec![0u8; clen];
@@ -347,24 +345,15 @@ impl ArchiveReader {
         file.read_exact(&mut ftr).map_err(|e| format!("read footer: {e}"))?;
         let is_new = &hdr[0..6] == HEADER_MAGIC && &ftr[28..32] == FOOTER_MAGIC;
         let is_leg = &hdr[0..6] == LEGACY_HEADER_MAGIC && &ftr[28..32] == LEGACY_FOOTER_MAGIC;
-        if !is_new && !is_leg {
-            return Err("invalid Tipiti v1 footer magic".into());
-        }
+        if !is_new && !is_leg { return Err("invalid Tipiti v1 footer magic".into()); }
         let version = rd_u16(&ftr, 24)?;
-        if version != FORMAT_VERSION {
-            return Err(format!("unsupported Tipiti format version {version}"));
-        }
-        let index_offset = rd_u64(&ftr, 0)?;
-        let index_size = rd_u64(&ftr, 8)?;
-        let entry_count = rd_u32(&ftr, 16)? as usize;
-        let expected_icrc = rd_u32(&ftr, 20)?;
-        let index_end = index_offset
-            .checked_add(index_size)
-            .and_then(|v| v.checked_add(FOOTER_SIZE as u64))
+        if version != FORMAT_VERSION { return Err(format!("unsupported Tipiti format version {version}")); }
+        crate::format_verify::validate_footer_reserved(&ftr)?;
+        let (index_offset, index_size) = (rd_u64(&ftr, 0)?, rd_u64(&ftr, 8)?);
+        let (entry_count, expected_icrc) = (rd_u32(&ftr, 16)? as usize, rd_u32(&ftr, 20)?);
+        let index_end = index_offset.checked_add(index_size).and_then(|v| v.checked_add(FOOTER_SIZE as u64))
             .ok_or("archive footer offset overflow")?;
-        if index_offset < data_start || index_end != total {
-            return Err("corrupt archive footer offsets".into());
-        }
+        if index_offset < data_start || index_end != total { return Err("corrupt archive footer offsets".into()); }
         if index_size > limits.max_index_bytes {
             return Err(format!("archive index size {index_size} exceeds limit {}", limits.max_index_bytes));
         }
@@ -372,80 +361,60 @@ impl ArchiveReader {
         file.seek(SeekFrom::Start(index_offset)).map_err(|e| format!("seek index: {e}"))?;
         let mut idx = vec![0u8; idx_len];
         file.read_exact(&mut idx).map_err(|e| format!("read index: {e}"))?;
-        if crc32c(&idx) != expected_icrc {
-            return Err("Tipiti v1 index CRC32C mismatch".into());
-        }
+        if crc32c(&idx) != expected_icrc { return Err("Tipiti v1 index CRC32C mismatch".into()); }
         if let Some(ref c) = cipher {
-            let iaad = build_index_aad(index_offset, entry_count as u32);
-            idx = c.decrypt_index(&iaad, &idx)?;
+            idx = c.decrypt_index(&build_index_aad(index_offset, entry_count as u32), &idx)?;
         }
 
         let mut p = 0usize;
-        if idx.len() < 4 {
-            return Err("truncated block count".into());
-        }
+        if idx.len() < 4 { return Err("truncated block count".into()); }
         let bcount = rd_u32(&idx, p)? as usize;
         p += 4;
         if bcount > limits.max_blocks {
             return Err(format!("archive block count {bcount} exceeds limit {}", limits.max_blocks));
         }
-        let blocks_bytes = bcount.checked_mul(BLOCK_REC_SIZE).ok_or("block table size overflow")?;
-        let blocks_end = p.checked_add(blocks_bytes).ok_or("block table offset overflow")?;
-        if blocks_end > idx.len() {
-            return Err("truncated block table".into());
-        }
+        let blocks_end = bcount.checked_mul(BLOCK_REC_SIZE).and_then(|n| p.checked_add(n))
+            .ok_or("block table size overflow")?;
+        if blocks_end > idx.len() { return Err("truncated block table".into()); }
         let mut blocks = Vec::with_capacity(bcount);
         for _ in 0..bcount {
             let rec = BlockRecord {
-                offset: rd_u64(&idx, p)?,
-                raw_len: rd_u32(&idx, p + 8)?,
-                comp_len: rd_u32(&idx, p + 12)?,
-                xxh64: rd_u64(&idx, p + 16)?,
+                offset: rd_u64(&idx, p)?, raw_len: rd_u32(&idx, p + 8)?,
+                comp_len: rd_u32(&idx, p + 12)?, xxh64: rd_u64(&idx, p + 16)?,
                 transform_id: *idx.get(p + 24).ok_or("truncated block record")?,
                 algo_id: *idx.get(p + 25).ok_or("truncated block record")?,
             };
+            crate::format_verify::validate_index_reserved(&idx[p + 26..p + 28], "block record")?;
             validate_block_record(&rec, total, data_start, index_offset, &limits)?;
             blocks.push(rec);
             p += BLOCK_REC_SIZE;
         }
-
         if entry_count > limits.max_entries {
             return Err(format!("archive entry count {entry_count} exceeds limit {}", limits.max_entries));
         }
-        let entries_bytes = entry_count.checked_mul(ENTRY_REC_SIZE).ok_or("entry table size overflow")?;
-        let pool_len_off = p.checked_add(entries_bytes).ok_or("entry table offset overflow")?;
-        if pool_len_off.checked_add(4).is_none_or(|v| v > idx.len()) {
-            return Err("truncated entry table".into());
-        }
+        let pool_len_off = entry_count.checked_mul(ENTRY_REC_SIZE).and_then(|n| p.checked_add(n))
+            .ok_or("entry table size overflow")?;
+        if pool_len_off.checked_add(4).is_none_or(|v| v > idx.len()) { return Err("truncated entry table".into()); }
         let pool_len = rd_u32(&idx, pool_len_off)? as usize;
         let pool_start = pool_len_off + 4;
         let pool_end = pool_start.checked_add(pool_len).ok_or("path pool size overflow")?;
-        if pool_end > idx.len() {
-            return Err("truncated path pool".into());
-        }
+        if pool_end > idx.len() { return Err("truncated path pool".into()); }
         let pool = &idx[pool_start..pool_end];
-
         let mut entries = Vec::with_capacity(entry_count);
         for _ in 0..entry_count {
-            let po = rd_u32(&idx, p)? as usize;
-            let pl = rd_u32(&idx, p + 4)? as usize;
-            let mode = rd_u32(&idx, p + 8)?;
-            let mtime_ns = rd_i64(&idx, p + 12)?;
-            let raw_size = rd_u64(&idx, p + 20)?;
-            let content_xxh64 = rd_u64(&idx, p + 28)?;
-            let first_block_idx = rd_u32(&idx, p + 36)?;
-            let block_count = rd_u32(&idx, p + 40)?;
+            let (po, pl) = (rd_u32(&idx, p)? as usize, rd_u32(&idx, p + 4)? as usize);
+            let (mode, mtime_ns) = (rd_u32(&idx, p + 8)?, rd_i64(&idx, p + 12)?);
+            let (raw_size, content_xxh64) = (rd_u64(&idx, p + 20)?, rd_u64(&idx, p + 28)?);
+            let (first_block_idx, block_count) = (rd_u32(&idx, p + 36)?, rd_u32(&idx, p + 40)?);
             let transform_id = *idx.get(p + 44).ok_or("truncated entry record")?;
             let algo_id = *idx.get(p + 45).ok_or("truncated entry record")?;
+            crate::format_verify::validate_index_reserved(&idx[p + 46..p + 48], "entry record")?;
             p += ENTRY_REC_SIZE;
-            let path_end = po.checked_add(pl).ok_or("path offset overflow")?;
-            let path_bytes = pool.get(po..path_end).ok_or("path offset out of bounds")?;
-            let end_blk = (first_block_idx as usize)
-                .checked_add(block_count as usize)
+            let path_bytes = pool.get(po..po.checked_add(pl).ok_or("path offset overflow")?)
+                .ok_or("path offset out of bounds")?;
+            let end_blk = (first_block_idx as usize).checked_add(block_count as usize)
                 .ok_or("entry block range overflow")?;
-            if end_blk > blocks.len() {
-                return Err("entry block range out of bounds".into());
-            }
+            if end_blk > blocks.len() { return Err("entry block range out of bounds".into()); }
             let path = std::str::from_utf8(path_bytes).map_err(|e| e.to_string())?.to_string();
             router::validate_entry_path(&path)?;
             entries.push(ArchiveEntry {
@@ -454,6 +423,13 @@ impl ArchiveReader {
             });
         }
         Ok(Self { file, file_len: total, data_start, index_offset, limits, cipher, blocks, entries })
+    }
+
+    /// Validates all 20-byte physical block headers and contiguous layout before payload decode.
+    pub fn verify_physical_blocks(&self, unique_recs: &[BlockRecord]) -> Result<(), String> {
+        crate::format_verify::verify_physical_blocks(
+            &self.file, self.data_start, self.index_offset, self.is_encrypted(), unique_recs,
+        )
     }
 
     fn validate_block_bounds(&self, rec: &BlockRecord) -> Result<usize, String> {

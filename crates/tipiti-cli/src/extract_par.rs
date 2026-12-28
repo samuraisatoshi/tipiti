@@ -1,7 +1,88 @@
-// Bounded-RAM parallel entry extraction with strict in-order output and XXH64 verification.
+// Bounded-RAM parallel entry extraction with XXH64 verification and atomic temp-file rollback.
+use std::fs::{self, File};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Component, Path, PathBuf};
 use tipiti_core::format::{ALGO_MULTIPLANE, BlockRecord, decode_block};
-use tipiti_core::{ArchiveEntry, ArchiveReader, Xxh64Hasher};
+use tipiti_core::{ArchiveEntry, ArchiveReader, Xxh64Hasher, validate_entry_path};
+
+pub struct AtomicExtractTx {
+    created_dirs: Vec<PathBuf>,
+    staged: Vec<(PathBuf, PathBuf, u32, String, u64)>,
+}
+
+impl AtomicExtractTx {
+    pub fn new(dest: &Path) -> Result<Self, String> {
+        let mut tx = Self { created_dirs: Vec::new(), staged: Vec::new() };
+        tx.ensure_dir_tracked(dest)?;
+        Ok(tx)
+    }
+
+    fn ensure_dir_tracked(&mut self, dir: &Path) -> Result<(), String> {
+        let mut cur = PathBuf::new();
+        for comp in dir.components() {
+            cur.push(comp.as_os_str());
+            if matches!(comp, Component::RootDir | Component::Prefix(_) | Component::CurDir) {
+                continue;
+            }
+            if !cur.exists() {
+                fs::create_dir(&cur).map_err(|e| format!("create_dir {}: {e}", cur.display()))?;
+                self.created_dirs.push(cur.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Creates a unique temp file beside `final_path`, tracking it for commit or rollback.
+    pub fn stage_entry(&mut self, dest: &Path, rel: &str, idx: usize, mode: u32) -> Result<(File, PathBuf), String> {
+        validate_entry_path(rel)?;
+        let final_path = dest.join(rel);
+        if let Some(parent) = final_path.parent() {
+            self.ensure_dir_tracked(parent)?;
+        }
+        let parent = final_path.parent().unwrap_or(dest);
+        let tmp_name = format!(".tipiti-part-{}-{}", std::process::id(), idx);
+        let tmp_path = parent.join(tmp_name);
+        let file = File::create(&tmp_path).map_err(|e| format!("create temp {}: {e}", tmp_path.display()))?;
+        self.staged.push((tmp_path.clone(), final_path, mode, rel.to_string(), 0));
+        Ok((file, tmp_path))
+    }
+
+    pub fn record_written(&mut self, written: u64) {
+        if let Some(last) = self.staged.last_mut() {
+            last.4 = written;
+        }
+    }
+
+    pub fn commit(self) -> Result<Vec<(String, u64)>, String> {
+        let mut summary = Vec::with_capacity(self.staged.len());
+        let mut iter = self.staged.into_iter();
+        while let Some((tmp, final_path, mode, rel, written)) = iter.next() {
+            if let Err(e) = fs::rename(&tmp, &final_path) {
+                let _ = fs::remove_file(&tmp);
+                for (rem_tmp, _, _, _, _) in iter {
+                    let _ = fs::remove_file(&rem_tmp);
+                }
+                for dir in self.created_dirs.into_iter().rev() {
+                    let _ = fs::remove_dir(dir);
+                }
+                return Err(format!("commit {}: {e}", final_path.display()));
+            }
+            let _ = fs::set_permissions(&final_path, fs::Permissions::from_mode(mode & 0o777));
+            summary.push((rel, written));
+        }
+        Ok(summary)
+    }
+
+    pub fn rollback(self) {
+        for (tmp, _, _, _, _) in self.staged {
+            let _ = fs::remove_file(tmp);
+        }
+        for dir in self.created_dirs.into_iter().rev() {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+}
 
 /// Extracts one archive entry decoding batches in parallel while keeping RAM bounded by `page_size`.
 pub fn extract_entry_parallel<W: Write>(

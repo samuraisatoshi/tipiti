@@ -29,4 +29,5 @@ Always ensure `page_size: auto` or `page_size >= block_size` when configuring `3
 - **Nested NDJSON (`ndjson`, `TJ2`):** `balanced` (`L3`, `4M`) for fast ingest; `max-stream` (`L15`, `4M`) for seekable density; `archival` (`L19`, `32M..64M`) for cold non-seek archives.
 - **AI Tensors (`tensors`):** `L3`, `4M` (hot) or `L6`, `8M` (cold). Do not use `L19`.
 - **Binaries (`binary`):** `L9..15`, `16M`.
+- **16-bit RAW imagery:** Headered formats (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) auto-detect; headerless `.raw` files require `--raw-geom WxH:MODE` (`rgb16`/`bayer16`/`gray16`, `le`/`be`) to enable `auto/r16`.
 - **Low-RAM Edge / SBC (4-8 GiB RAM):** `page_size: 64M`, `threads: 2..4`, `dedup: false`, `block_size <= 16M` (`32M` only with `threads: 2`).

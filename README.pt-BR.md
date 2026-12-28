@@ -213,6 +213,7 @@ cargo test --workspace
 ./target/release/tipiti mount arquivo.tipiti /tmp/meu-disco [--buffer-size auto|64M] [--cache-size 1G] [--workers 8] [--max-clients 64] [--serve-only]
 ./target/release/tipiti probe
 ```
+> **Dica para RAW:** Formatos com cabeçalho (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) são detectados automaticamente. Arquivos `.raw` sem cabeçalho precisam de `--raw-geom LxA:MODO` (ex.: `4096x2160:rgb16le`) para ativar o codec dedicado `auto/r16`.
 
 ## Criptografia Híbrida Pós-Quântica (`ML-KEM-1024` + `X25519` + `ChaCha20-Poly1305`)
 
