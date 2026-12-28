@@ -68,12 +68,12 @@ fn mount_nfs(port: u16, mnt: &Path, nfs_ra: usize) -> Result<(), String> {
     #[cfg(windows)]
     {
         let _ = (port, mnt, nfs_ra);
-        return Err("direct mount is unsupported on Windows (SMB is not used); use --serve-only for loopback TCP NFSv3 (Windows Client for NFS or WSL2)".into());
+        Err("direct mount is unsupported on Windows (SMB is not used); use --serve-only for loopback TCP NFSv3 (Windows Client for NFS or WSL2)".into())
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = (port, mnt, nfs_ra);
-        return Err("direct mount unsupported on this OS; use --serve-only".into());
+        Err("direct mount unsupported on this OS; use --serve-only".into())
     }
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
