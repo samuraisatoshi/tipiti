@@ -8,13 +8,13 @@ NestedInstallerFiles:
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-x86_64-pc-windows-msvc.zip
-    InstallerSha256: PENDING_RELEASE_SHA256
+    InstallerSha256: EC8AC767589CDFD24FE6552F27F629F052A524E1D338186914418A28624A1A4D
     NestedInstallerFiles:
       - RelativeFilePath: tipiti-v1.8.2-x86_64-pc-windows-msvc\tipiti.exe
         PortableCommandAlias: tipiti
   - Architecture: arm64
     InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-aarch64-pc-windows-msvc.zip
-    InstallerSha256: PENDING_RELEASE_SHA256
+    InstallerSha256: B5B940E7EB574A29AEB7D7DB97E1FD6C5FBA38ED08D4571933DE65ACA2D84B7B
     NestedInstallerFiles:
       - RelativeFilePath: tipiti-v1.8.2-aarch64-pc-windows-msvc\tipiti.exe
         PortableCommandAlias: tipiti

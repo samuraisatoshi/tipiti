@@ -6,12 +6,12 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-x86_64-pc-windows-msvc.zip",
-      "hash": "PENDING_RELEASE_SHA256",
+      "hash": "ec8ac767589cdfd24fe6552f27f629f052a524e1d338186914418a28624a1a4d",
       "extract_dir": "tipiti-v1.8.2-x86_64-pc-windows-msvc"
     },
     "arm64": {
       "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-aarch64-pc-windows-msvc.zip",
-      "hash": "PENDING_RELEASE_SHA256",
+      "hash": "b5b940e7eb574a29aeb7d7db97e1fd6c5fba38ed08d4571933de65aca2d84b7b",
       "extract_dir": "tipiti-v1.8.2-aarch64-pc-windows-msvc"
     }
   },
