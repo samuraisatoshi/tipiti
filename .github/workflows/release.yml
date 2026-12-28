@@ -47,13 +47,15 @@ jobs:
           cmake -S "$env:RUNNER_TEMP\zstd\build\cmake" -B "$env:RUNNER_TEMP\zstd-build" -A "${{ matrix.msvc_arch }}" `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+            "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
             -DZSTD_USE_STATIC_RUNTIME=ON `
             -DZSTD_BUILD_STATIC=ON `
             -DZSTD_BUILD_SHARED=OFF `
             -DZSTD_BUILD_PROGRAMS=OFF `
             -DZSTD_BUILD_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
           cmake --build "$env:RUNNER_TEMP\zstd-build" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
           $lib = Get-ChildItem -Path "$env:RUNNER_TEMP\zstd-build" -Recurse -File | Where-Object { $_.Name -in @("zstd_static.lib", "zstd.lib") } | Select-Object -First 1
           if (-not $lib) { throw "static zstd library not found" }
           "ZSTD_LIB_DIR=$($lib.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
