@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:02,899
+Stop unpacking backups just to import a database.
+
+2
+00:00:03,119 --> 00:00:08,947
+Restoring a big dump normally demands double disk space—the unpacked file plus the live database.
+
+3
+00:00:09,167 --> 00:00:20,324
+Run tipiti mount instead. It mounts the whole archive as one read-only NFSv3 folder—stream NDJSON or dumps straight in with 0 B unpacked.
+
+4
+00:00:20,544 --> 00:00:25,668
+Cold OpenSSH logs crush 32.7× smaller in archival mode.
+
+5
+00:00:25,888 --> 00:00:32,363
+On a Raspberry Pi 4, balanced mode encodes 120× faster than zstd -19.
+
+6
+00:00:32,583 --> 00:00:36,661
+See the full Tipiti architecture and benchmarks in the Related Video below.

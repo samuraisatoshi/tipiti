@@ -1,0 +1,618 @@
+{
+  "piece_id": "ep04",
+  "mode": "long",
+  "title": "Mount S3 & GCS Archives Without Downloading Them (v1.9)",
+  "voice": "Spencer",
+  "total_duration": 116.541,
+  "beats": [
+    {
+      "id": "ep04_01_hook",
+      "beat_title": "Zero-Download Cloud Reads",
+      "caption_text": "Read one file from an S3 archive\u2014without downloading the whole container.",
+      "start": 0.0,
+      "speech_end": 4.362,
+      "end": 4.612,
+      "chunks": [
+        {
+          "text": "Read one file from an S3 archive\u2014without downloading",
+          "words": [
+            "Read",
+            "one",
+            "file",
+            "from",
+            "an",
+            "S3",
+            "archive\u2014without",
+            "downloading"
+          ],
+          "start": 0.0,
+          "end": 3.116
+        },
+        {
+          "text": "the whole container.",
+          "words": [
+            "the",
+            "whole",
+            "container."
+          ],
+          "start": 3.116,
+          "end": 4.362
+        }
+      ]
+    },
+    {
+      "id": "ep04_02_pain",
+      "beat_title": "The Cost of Full Downloads",
+      "caption_text": "Normal .tar.gz archives force you to download every gigabyte from object storage first. That burns egress fees, local disk, and time.",
+      "start": 4.612,
+      "speech_end": 13.764,
+      "end": 14.014,
+      "chunks": [
+        {
+          "text": "Normal .tar.gz archives force you to download every",
+          "words": [
+            "Normal",
+            ".tar.gz",
+            "archives",
+            "force",
+            "you",
+            "to",
+            "download",
+            "every"
+          ],
+          "start": 4.612,
+          "end": 8.176
+        },
+        {
+          "text": "gigabyte from object storage first. That burns egress",
+          "words": [
+            "gigabyte",
+            "from",
+            "object",
+            "storage",
+            "first.",
+            "That",
+            "burns",
+            "egress"
+          ],
+          "start": 8.176,
+          "end": 11.902
+        },
+        {
+          "text": "fees, local disk, and time.",
+          "words": [
+            "fees,",
+            "local",
+            "disk,",
+            "and",
+            "time."
+          ],
+          "start": 11.902,
+          "end": 13.764
+        }
+      ]
+    },
+    {
+      "id": "ep04_03_how_range_works",
+      "beat_title": "HTTP Range Index Bootstrap",
+      "caption_text": "Tipiti v1.9.0 uses HTTP Range reads. tipiti list fetches only the header and footer index in 1\u20132 round-trips. Your gigabytes stay in the bucket.",
+      "start": 14.014,
+      "speech_end": 24.977,
+      "end": 25.227,
+      "chunks": [
+        {
+          "text": "Tipiti v1.9.0 uses HTTP Range reads. tipiti list",
+          "words": [
+            "Tipiti",
+            "v1.9.0",
+            "uses",
+            "HTTP",
+            "Range",
+            "reads.",
+            "tipiti",
+            "list"
+          ],
+          "start": 14.014,
+          "end": 17.729
+        },
+        {
+          "text": "fetches only the header and footer index in",
+          "words": [
+            "fetches",
+            "only",
+            "the",
+            "header",
+            "and",
+            "footer",
+            "index",
+            "in"
+          ],
+          "start": 17.729,
+          "end": 20.99
+        },
+        {
+          "text": "1\u20132 round-trips. Your gigabytes stay in the bucket.",
+          "words": [
+            "1\u20132",
+            "round-trips.",
+            "Your",
+            "gigabytes",
+            "stay",
+            "in",
+            "the",
+            "bucket."
+          ],
+          "start": 20.99,
+          "end": 24.977
+        }
+      ]
+    },
+    {
+      "id": "ep04_04_backends",
+      "beat_title": "Supported Cloud Backends",
+      "caption_text": "Pass s3://, gs://, or https:// URIs directly. One binary talks to AWS S3, Google Cloud Storage, Cloudflare R2, MinIO, and OCI.",
+      "start": 25.227,
+      "speech_end": 37.072,
+      "end": 37.322,
+      "chunks": [
+        {
+          "text": "Pass s3://, gs://, or https:// URIs directly. One",
+          "words": [
+            "Pass",
+            "s3://,",
+            "gs://,",
+            "or",
+            "https://",
+            "URIs",
+            "directly.",
+            "One"
+          ],
+          "start": 25.227,
+          "end": 29.92
+        },
+        {
+          "text": "binary talks to AWS S3, Google Cloud Storage,",
+          "words": [
+            "binary",
+            "talks",
+            "to",
+            "AWS",
+            "S3,",
+            "Google",
+            "Cloud",
+            "Storage,"
+          ],
+          "start": 29.92,
+          "end": 34.167
+        },
+        {
+          "text": "Cloudflare R2, MinIO, and OCI.",
+          "words": [
+            "Cloudflare",
+            "R2,",
+            "MinIO,",
+            "and",
+            "OCI."
+          ],
+          "start": 34.167,
+          "end": 37.072
+        }
+      ]
+    },
+    {
+      "id": "ep04_05_subcommands",
+      "beat_title": "Four Remote Commands",
+      "caption_text": "All four read workflows run remotely: list, verify, extract, and mount. Pull one file or verify checksums without mirroring the archive locally.",
+      "start": 37.322,
+      "speech_end": 47.312,
+      "end": 47.562,
+      "chunks": [
+        {
+          "text": "All four read workflows run remotely: list, verify,",
+          "words": [
+            "All",
+            "four",
+            "read",
+            "workflows",
+            "run",
+            "remotely:",
+            "list,",
+            "verify,"
+          ],
+          "start": 37.322,
+          "end": 40.896
+        },
+        {
+          "text": "extract, and mount. Pull one file or verify",
+          "words": [
+            "extract,",
+            "and",
+            "mount.",
+            "Pull",
+            "one",
+            "file",
+            "or",
+            "verify"
+          ],
+          "start": 40.896,
+          "end": 43.82
+        },
+        {
+          "text": "checksums without mirroring the archive locally.",
+          "words": [
+            "checksums",
+            "without",
+            "mirroring",
+            "the",
+            "archive",
+            "locally."
+          ],
+          "start": 43.82,
+          "end": 47.312
+        }
+      ]
+    },
+    {
+      "id": "ep04_06_live_mount",
+      "beat_title": "One Bucket Archive \u2192 One Folder",
+      "caption_text": "tipiti mount exposes the remote archive tree as one read-only NFSv3 folder. Every read pulls only the compressed blocks it needs, leaving 0 B unpacked on disk.",
+      "start": 47.562,
+      "speech_end": 59.512,
+      "end": 59.762,
+      "chunks": [
+        {
+          "text": "tipiti mount exposes the remote archive tree as",
+          "words": [
+            "tipiti",
+            "mount",
+            "exposes",
+            "the",
+            "remote",
+            "archive",
+            "tree",
+            "as"
+          ],
+          "start": 47.562,
+          "end": 51.103
+        },
+        {
+          "text": "one read-only NFSv3 folder. Every read pulls only",
+          "words": [
+            "one",
+            "read-only",
+            "NFSv3",
+            "folder.",
+            "Every",
+            "read",
+            "pulls",
+            "only"
+          ],
+          "start": 51.103,
+          "end": 54.82
+        },
+        {
+          "text": "the compressed blocks it needs, leaving 0 B",
+          "words": [
+            "the",
+            "compressed",
+            "blocks",
+            "it",
+            "needs,",
+            "leaving",
+            "0",
+            "B"
+          ],
+          "start": 54.82,
+          "end": 58.184
+        },
+        {
+          "text": "unpacked on disk.",
+          "words": [
+            "unpacked",
+            "on",
+            "disk."
+          ],
+          "start": 58.184,
+          "end": 59.512
+        }
+      ]
+    },
+    {
+      "id": "ep04_07_etag_safety",
+      "beat_title": "ETag Fail-Closed Pinning",
+      "caption_text": "What if the object changes mid-read? Tipiti pins the ETag on every request. If the bucket returns 412 or an ETag drifts on 206, Tipiti fails closed immediately.",
+      "start": 59.762,
+      "speech_end": 71.506,
+      "end": 71.756,
+      "chunks": [
+        {
+          "text": "What if the object changes mid-read? Tipiti pins",
+          "words": [
+            "What",
+            "if",
+            "the",
+            "object",
+            "changes",
+            "mid-read?",
+            "Tipiti",
+            "pins"
+          ],
+          "start": 59.762,
+          "end": 63.382
+        },
+        {
+          "text": "the ETag on every request. If the bucket",
+          "words": [
+            "the",
+            "ETag",
+            "on",
+            "every",
+            "request.",
+            "If",
+            "the",
+            "bucket"
+          ],
+          "start": 63.382,
+          "end": 66.296
+        },
+        {
+          "text": "returns 412 or an ETag drifts on 206,",
+          "words": [
+            "returns",
+            "412",
+            "or",
+            "an",
+            "ETag",
+            "drifts",
+            "on",
+            "206,"
+          ],
+          "start": 66.296,
+          "end": 68.945
+        },
+        {
+          "text": "Tipiti fails closed immediately.",
+          "words": [
+            "Tipiti",
+            "fails",
+            "closed",
+            "immediately."
+          ],
+          "start": 68.945,
+          "end": 71.506
+        }
+      ]
+    },
+    {
+      "id": "ep04_08_remote_tpqe",
+      "beat_title": "Remote TPQE v1 Encryption",
+      "caption_text": "Encrypted archives work the same way over the wire. Tipiti decrypts TPQE v1 blocks locally in RAM\u2014your cloud bucket never sees plaintext or keys.",
+      "start": 71.756,
+      "speech_end": 82.076,
+      "end": 82.326,
+      "chunks": [
+        {
+          "text": "Encrypted archives work the same way over the",
+          "words": [
+            "Encrypted",
+            "archives",
+            "work",
+            "the",
+            "same",
+            "way",
+            "over",
+            "the"
+          ],
+          "start": 71.756,
+          "end": 74.97
+        },
+        {
+          "text": "wire. Tipiti decrypts TPQE v1 blocks locally in",
+          "words": [
+            "wire.",
+            "Tipiti",
+            "decrypts",
+            "TPQE",
+            "v1",
+            "blocks",
+            "locally",
+            "in"
+          ],
+          "start": 74.97,
+          "end": 78.354
+        },
+        {
+          "text": "RAM\u2014your cloud bucket never sees plaintext or keys.",
+          "words": [
+            "RAM\u2014your",
+            "cloud",
+            "bucket",
+            "never",
+            "sees",
+            "plaintext",
+            "or",
+            "keys."
+          ],
+          "start": 78.354,
+          "end": 82.076
+        }
+      ]
+    },
+    {
+      "id": "ep04_09_honest_disclaimer",
+      "beat_title": "Honest v1.9.0 Status",
+      "caption_text": "Honest engineering status: we validated v1.9.0 offline with 136 tests against local mock servers. It still needs live testing on real AWS S3 and GCS buckets.",
+      "start": 82.326,
+      "speech_end": 94.586,
+      "end": 94.836,
+      "chunks": [
+        {
+          "text": "Honest engineering status: we validated v1.9.0 offline with",
+          "words": [
+            "Honest",
+            "engineering",
+            "status:",
+            "we",
+            "validated",
+            "v1.9.0",
+            "offline",
+            "with"
+          ],
+          "start": 82.326,
+          "end": 87.156
+        },
+        {
+          "text": "136 tests against local mock servers. It still",
+          "words": [
+            "136",
+            "tests",
+            "against",
+            "local",
+            "mock",
+            "servers.",
+            "It",
+            "still"
+          ],
+          "start": 87.156,
+          "end": 90.778
+        },
+        {
+          "text": "needs live testing on real AWS S3 and",
+          "words": [
+            "needs",
+            "live",
+            "testing",
+            "on",
+            "real",
+            "AWS",
+            "S3",
+            "and"
+          ],
+          "start": 90.778,
+          "end": 93.565
+        },
+        {
+          "text": "GCS buckets.",
+          "words": [
+            "GCS",
+            "buckets."
+          ],
+          "start": 93.565,
+          "end": 94.586
+        }
+      ]
+    },
+    {
+      "id": "ep04_10_community_cta",
+      "beat_title": "Help Us Harden v1.9.0",
+      "caption_text": "Run tipiti list or mount against your real AWS S3 or GCS buckets. If anything breaks, open a GitHub Issue with your command and sanitized logs.",
+      "start": 94.836,
+      "speech_end": 104.443,
+      "end": 104.693,
+      "chunks": [
+        {
+          "text": "Run tipiti list or mount against your real",
+          "words": [
+            "Run",
+            "tipiti",
+            "list",
+            "or",
+            "mount",
+            "against",
+            "your",
+            "real"
+          ],
+          "start": 94.836,
+          "end": 97.662
+        },
+        {
+          "text": "AWS S3 or GCS buckets. If anything breaks,",
+          "words": [
+            "AWS",
+            "S3",
+            "or",
+            "GCS",
+            "buckets.",
+            "If",
+            "anything",
+            "breaks,"
+          ],
+          "start": 97.662,
+          "end": 100.487
+        },
+        {
+          "text": "open a GitHub Issue with your command and",
+          "words": [
+            "open",
+            "a",
+            "GitHub",
+            "Issue",
+            "with",
+            "your",
+            "command",
+            "and"
+          ],
+          "start": 100.487,
+          "end": 103.313
+        },
+        {
+          "text": "sanitized logs.",
+          "words": [
+            "sanitized",
+            "logs."
+          ],
+          "start": 103.313,
+          "end": 104.443
+        }
+      ]
+    },
+    {
+      "id": "ep04_11_closing",
+      "beat_title": "Get Tipiti v1.9.0",
+      "caption_text": "Install Tipiti v1.9.0 via Homebrew or GitHub Releases\u2014Mac, Linux, and Windows ready. Links are in the description.",
+      "start": 104.693,
+      "speech_end": 114.141,
+      "end": 116.541,
+      "chunks": [
+        {
+          "text": "Install Tipiti v1.9.0 via Homebrew or GitHub Releases\u2014Mac,",
+          "words": [
+            "Install",
+            "Tipiti",
+            "v1.9.0",
+            "via",
+            "Homebrew",
+            "or",
+            "GitHub",
+            "Releases\u2014Mac,"
+          ],
+          "start": 104.693,
+          "end": 109.61
+        },
+        {
+          "text": "Linux, and Windows ready. Links are in the",
+          "words": [
+            "Linux,",
+            "and",
+            "Windows",
+            "ready.",
+            "Links",
+            "are",
+            "in",
+            "the"
+          ],
+          "start": 109.61,
+          "end": 112.984
+        },
+        {
+          "text": "description.",
+          "words": [
+            "description."
+          ],
+          "start": 112.984,
+          "end": 114.141
+        }
+      ]
+    }
+  ]
+}

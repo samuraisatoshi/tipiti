@@ -1,0 +1,345 @@
+{
+  "piece_id": "s03",
+  "mode": "short",
+  "title": "Never Unpack a Backup Just to Import a Database",
+  "voice": "Spencer",
+  "total_duration": 37.861,
+  "beats": [
+    {
+      "id": "s03_01_hook",
+      "beat_title": "Zero-Unpack DB Import",
+      "caption_text": "Stop unpacking backups just to import a database.",
+      "start": 0.0,
+      "speech_end": 2.899,
+      "end": 3.119,
+      "chunks": [
+        {
+          "text": "Stop unpacking backups",
+          "words": [
+            "Stop",
+            "unpacking",
+            "backups"
+          ],
+          "start": 0.0,
+          "end": 1.348
+        },
+        {
+          "text": "just to import",
+          "words": [
+            "just",
+            "to",
+            "import"
+          ],
+          "start": 1.348,
+          "end": 2.157
+        },
+        {
+          "text": "a database.",
+          "words": [
+            "a",
+            "database."
+          ],
+          "start": 2.157,
+          "end": 2.899
+        }
+      ]
+    },
+    {
+      "id": "s03_02_pain",
+      "beat_title": "Double Disk Problem",
+      "caption_text": "Restoring a big dump normally demands double disk space\u2014the unpacked file plus the live database.",
+      "start": 3.119,
+      "speech_end": 8.947,
+      "end": 9.167,
+      "chunks": [
+        {
+          "text": "Restoring a big",
+          "words": [
+            "Restoring",
+            "a",
+            "big"
+          ],
+          "start": 3.119,
+          "end": 4.09
+        },
+        {
+          "text": "dump normally demands",
+          "words": [
+            "dump",
+            "normally",
+            "demands"
+          ],
+          "start": 4.09,
+          "end": 5.408
+        },
+        {
+          "text": "double disk space\u2014the",
+          "words": [
+            "double",
+            "disk",
+            "space\u2014the"
+          ],
+          "start": 5.408,
+          "end": 6.727
+        },
+        {
+          "text": "unpacked file plus",
+          "words": [
+            "unpacked",
+            "file",
+            "plus"
+          ],
+          "start": 6.727,
+          "end": 7.837
+        },
+        {
+          "text": "the live database.",
+          "words": [
+            "the",
+            "live",
+            "database."
+          ],
+          "start": 7.837,
+          "end": 8.947
+        }
+      ]
+    },
+    {
+      "id": "s03_03_mount_import",
+      "beat_title": "One Virtual Folder",
+      "caption_text": "Run tipiti mount instead. It mounts the whole archive as one read-only NFSv3 folder\u2014stream NDJSON or dumps straight in with 0 B unpacked.",
+      "start": 9.167,
+      "speech_end": 20.324,
+      "end": 20.544,
+      "chunks": [
+        {
+          "text": "Run tipiti mount",
+          "words": [
+            "Run",
+            "tipiti",
+            "mount"
+          ],
+          "start": 9.167,
+          "end": 10.502
+        },
+        {
+          "text": "instead. It mounts",
+          "words": [
+            "instead.",
+            "It",
+            "mounts"
+          ],
+          "start": 10.502,
+          "end": 12.027
+        },
+        {
+          "text": "the whole archive",
+          "words": [
+            "the",
+            "whole",
+            "archive"
+          ],
+          "start": 12.027,
+          "end": 13.458
+        },
+        {
+          "text": "as one read-only",
+          "words": [
+            "as",
+            "one",
+            "read-only"
+          ],
+          "start": 13.458,
+          "end": 14.793
+        },
+        {
+          "text": "NFSv3 folder\u2014stream NDJSON",
+          "words": [
+            "NFSv3",
+            "folder\u2014stream",
+            "NDJSON"
+          ],
+          "start": 14.793,
+          "end": 17.081
+        },
+        {
+          "text": "or dumps straight",
+          "words": [
+            "or",
+            "dumps",
+            "straight"
+          ],
+          "start": 17.081,
+          "end": 18.512
+        },
+        {
+          "text": "in with 0",
+          "words": [
+            "in",
+            "with",
+            "0"
+          ],
+          "start": 18.512,
+          "end": 19.275
+        },
+        {
+          "text": "B unpacked.",
+          "words": [
+            "B",
+            "unpacked."
+          ],
+          "start": 19.275,
+          "end": 20.324
+        }
+      ]
+    },
+    {
+      "id": "s03_04_logs_ratio",
+      "beat_title": "32.7\u00d7 Smaller Cold Logs",
+      "caption_text": "Cold OpenSSH logs crush 32.7\u00d7 smaller in archival mode.",
+      "start": 20.544,
+      "speech_end": 25.668,
+      "end": 25.887,
+      "chunks": [
+        {
+          "text": "Cold OpenSSH logs",
+          "words": [
+            "Cold",
+            "OpenSSH",
+            "logs"
+          ],
+          "start": 20.544,
+          "end": 22.179
+        },
+        {
+          "text": "crush 32.7\u00d7 smaller",
+          "words": [
+            "crush",
+            "32.7\u00d7",
+            "smaller"
+          ],
+          "start": 22.179,
+          "end": 24.032
+        },
+        {
+          "text": "in archival mode.",
+          "words": [
+            "in",
+            "archival",
+            "mode."
+          ],
+          "start": 24.032,
+          "end": 25.668
+        }
+      ]
+    },
+    {
+      "id": "s03_05_rpi4_speed",
+      "beat_title": "120\u00d7 Faster on RPi 4",
+      "caption_text": "On a Raspberry Pi 4, balanced mode encodes 120\u00d7 faster than zstd -19.",
+      "start": 25.887,
+      "speech_end": 32.363,
+      "end": 32.583,
+      "chunks": [
+        {
+          "text": "On a Raspberry",
+          "words": [
+            "On",
+            "a",
+            "Raspberry"
+          ],
+          "start": 25.887,
+          "end": 27.339
+        },
+        {
+          "text": "Pi 4, balanced",
+          "words": [
+            "Pi",
+            "4,",
+            "balanced"
+          ],
+          "start": 27.339,
+          "end": 28.679
+        },
+        {
+          "text": "mode encodes 120\u00d7",
+          "words": [
+            "mode",
+            "encodes",
+            "120\u00d7"
+          ],
+          "start": 28.679,
+          "end": 30.353
+        },
+        {
+          "text": "faster than zstd",
+          "words": [
+            "faster",
+            "than",
+            "zstd"
+          ],
+          "start": 30.353,
+          "end": 31.916
+        },
+        {
+          "text": "-19.",
+          "words": [
+            "-19."
+          ],
+          "start": 31.916,
+          "end": 32.363
+        }
+      ]
+    },
+    {
+      "id": "s03_06_cta",
+      "beat_title": "Watch EP01 Below",
+      "caption_text": "See the full Tipiti architecture and benchmarks in the Related Video below.",
+      "start": 32.583,
+      "speech_end": 36.661,
+      "end": 37.861,
+      "chunks": [
+        {
+          "text": "See the full",
+          "words": [
+            "See",
+            "the",
+            "full"
+          ],
+          "start": 32.583,
+          "end": 33.22
+        },
+        {
+          "text": "Tipiti architecture and",
+          "words": [
+            "Tipiti",
+            "architecture",
+            "and"
+          ],
+          "start": 33.22,
+          "end": 34.558
+        },
+        {
+          "text": "benchmarks in the",
+          "words": [
+            "benchmarks",
+            "in",
+            "the"
+          ],
+          "start": 34.558,
+          "end": 35.514
+        },
+        {
+          "text": "Related Video below.",
+          "words": [
+            "Related",
+            "Video",
+            "below."
+          ],
+          "start": 35.514,
+          "end": 36.661
+        }
+      ]
+    }
+  ]
+}

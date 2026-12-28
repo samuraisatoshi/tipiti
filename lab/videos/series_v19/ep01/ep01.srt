@@ -1,0 +1,35 @@
+1
+00:00:00,000 --> 00:00:04,742
+Mount a compressed archive as one folder—with 0 B extracted to disk.
+
+2
+00:00:04,992 --> 00:00:13,944
+Standard .tar.gz archives are sequential streams. You unpack everything before reading one file—and blind compressors waste space on mixed data.
+
+3
+00:00:14,194 --> 00:00:24,746
+Meet Tipiti—named after tepytí, the woven Amazonian press that squeezes excess water while keeping the core intact. Built in pure Rust over libzstd.
+
+4
+00:00:24,996 --> 00:00:36,759
+First proof: 16-bit RAW frames offloaded to your PC or NAS. Tipiti shrinks them 29.8% lossless, verified bit-for-bit with SHA-256.
+
+5
+00:00:37,009 --> 00:00:47,074
+Second proof: cold OpenSSH logs. Tipiti splits repeating templates from typed columns and crushes them 32.7× smaller in archival mode.
+
+6
+00:00:47,324 --> 00:00:59,314
+Drop in MP4 or HEIC files, and Tipiti passes them through untouched—zero bloat. It never replaces AV1, HEVC, or Opus for final delivery.
+
+7
+00:00:59,564 --> 00:01:12,190
+tipiti mount exposes the whole archive tree as one read-only NFSv3 folder. Reads decode only that file's blocks in RAM—and Windows uses --serve-only, not SMB.
+
+8
+00:01:12,440 --> 00:01:23,476
+Install in seconds via Homebrew on Mac, Linux, and Raspberry Pi 4+. On Windows, grab the standalone .zip with zero DLLs from GitHub Releases.
+
+9
+00:01:23,726 --> 00:01:34,274
+Next in this playlist: mount S3 and GCS archives via HTTP Range without downloading gigabytes. Watch EP04 right now.

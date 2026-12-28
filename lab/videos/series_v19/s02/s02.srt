@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:03,428
+SSD full after offloading a 16-bit RAW shoot?
+
+2
+00:00:03,648 --> 00:00:10,056
+Once those frames hit your workstation or NAS, standard zip and zstd barely shrink them at all.
+
+3
+00:00:10,276 --> 00:00:21,531
+Tipiti uses reversible pixel predictors before compression. On 16-bit RAW, it cuts size by 29.8%—100% lossless and SHA-256 verified.
+
+4
+00:00:21,751 --> 00:00:29,342
+Archiving headerless .raw frames? Pass --raw-geom once so Tipiti maps your width, height, and bit depth.
+
+5
+00:00:29,562 --> 00:00:38,629
+Run tipiti mount to browse your whole shoot as one folder—zero SSD duplication. MP4 and HEIC pass through with zero bloat.
+
+6
+00:00:38,849 --> 00:00:42,020
+Watch the full Tipiti walkthrough in the Related Video below.

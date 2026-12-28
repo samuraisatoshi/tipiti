@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:03,377
+Stop downloading gigabytes from S3 just to read one file.
+
+2
+00:00:03,597 --> 00:00:13,899
+Tipiti v1.9.0 reads s3:// and gs:// via HTTP Range. Mount the archive as one folder and fetch only the blocks you read.
+
+3
+00:00:14,119 --> 00:00:22,751
+Every read pins the ETag. If the object drifts mid-stream, HTTP 412 or 206 checks fail closed immediately.
+
+4
+00:00:22,971 --> 00:00:31,418
+Honest status: validated offline with 136 tests on local mock servers—still needs live AWS S3 and GCS testing.
+
+5
+00:00:31,638 --> 00:00:35,165
+Test it on your real buckets and open a GitHub Issue with what you find.
+
+6
+00:00:35,385 --> 00:00:39,292
+Watch the full S3 and GCS demo in the Related Video below.

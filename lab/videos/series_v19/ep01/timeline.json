@@ -1,0 +1,474 @@
+{
+  "piece_id": "ep01",
+  "mode": "long",
+  "title": "Meet Tipiti: Compress Tighter, Mount Without Unpacking",
+  "voice": "Spencer",
+  "total_duration": 96.673,
+  "beats": [
+    {
+      "id": "ep01_01_hook",
+      "beat_title": "Mount Without Unpacking",
+      "caption_text": "Mount a compressed archive as one folder\u2014with 0 B extracted to disk.",
+      "start": 0.0,
+      "speech_end": 4.742,
+      "end": 4.992,
+      "chunks": [
+        {
+          "text": "Mount a compressed archive as one folder\u2014with 0",
+          "words": [
+            "Mount",
+            "a",
+            "compressed",
+            "archive",
+            "as",
+            "one",
+            "folder\u2014with",
+            "0"
+          ],
+          "start": 0.0,
+          "end": 3.319
+        },
+        {
+          "text": "B extracted to disk.",
+          "words": [
+            "B",
+            "extracted",
+            "to",
+            "disk."
+          ],
+          "start": 3.319,
+          "end": 4.742
+        }
+      ]
+    },
+    {
+      "id": "ep01_02_pain",
+      "beat_title": "Why .tar.gz Forces Full Unpack",
+      "caption_text": "Standard .tar.gz archives are sequential streams. You unpack everything before reading one file\u2014and blind compressors waste space on mixed data.",
+      "start": 4.992,
+      "speech_end": 13.944,
+      "end": 14.194,
+      "chunks": [
+        {
+          "text": "Standard .tar.gz archives are sequential streams. You unpack",
+          "words": [
+            "Standard",
+            ".tar.gz",
+            "archives",
+            "are",
+            "sequential",
+            "streams.",
+            "You",
+            "unpack"
+          ],
+          "start": 4.992,
+          "end": 8.788
+        },
+        {
+          "text": "everything before reading one file\u2014and blind compressors waste",
+          "words": [
+            "everything",
+            "before",
+            "reading",
+            "one",
+            "file\u2014and",
+            "blind",
+            "compressors",
+            "waste"
+          ],
+          "start": 8.788,
+          "end": 12.727
+        },
+        {
+          "text": "space on mixed data.",
+          "words": [
+            "space",
+            "on",
+            "mixed",
+            "data."
+          ],
+          "start": 12.727,
+          "end": 13.944
+        }
+      ]
+    },
+    {
+      "id": "ep01_03_metaphor",
+      "beat_title": "tepyt\u00ed \u2014 The Woven Press",
+      "caption_text": "Meet Tipiti\u2014named after tepyt\u00ed, the woven Amazonian press that squeezes excess water while keeping the core intact. Built in pure Rust over libzstd.",
+      "start": 14.194,
+      "speech_end": 24.746,
+      "end": 24.996,
+      "chunks": [
+        {
+          "text": "Meet Tipiti\u2014named after tepyt\u00ed, the woven Amazonian press",
+          "words": [
+            "Meet",
+            "Tipiti\u2014named",
+            "after",
+            "tepyt\u00ed,",
+            "the",
+            "woven",
+            "Amazonian",
+            "press"
+          ],
+          "start": 14.194,
+          "end": 18.382
+        },
+        {
+          "text": "that squeezes excess water while keeping the core",
+          "words": [
+            "that",
+            "squeezes",
+            "excess",
+            "water",
+            "while",
+            "keeping",
+            "the",
+            "core"
+          ],
+          "start": 18.382,
+          "end": 21.899
+        },
+        {
+          "text": "intact. Built in pure Rust over libzstd.",
+          "words": [
+            "intact.",
+            "Built",
+            "in",
+            "pure",
+            "Rust",
+            "over",
+            "libzstd."
+          ],
+          "start": 21.899,
+          "end": 24.746
+        }
+      ]
+    },
+    {
+      "id": "ep01_04_proof_raw",
+      "beat_title": "Proof 1 \u00b7 16-bit RAW",
+      "caption_text": "First proof: 16-bit RAW frames offloaded to your PC or NAS. Tipiti shrinks them 29.8% lossless, verified bit-for-bit with SHA-256.",
+      "start": 24.996,
+      "speech_end": 36.759,
+      "end": 37.009,
+      "chunks": [
+        {
+          "text": "First proof: 16-bit RAW frames offloaded to your",
+          "words": [
+            "First",
+            "proof:",
+            "16-bit",
+            "RAW",
+            "frames",
+            "offloaded",
+            "to",
+            "your"
+          ],
+          "start": 24.996,
+          "end": 29.341
+        },
+        {
+          "text": "PC or NAS. Tipiti shrinks them 29.8% lossless,",
+          "words": [
+            "PC",
+            "or",
+            "NAS.",
+            "Tipiti",
+            "shrinks",
+            "them",
+            "29.8%",
+            "lossless,"
+          ],
+          "start": 29.341,
+          "end": 33.474
+        },
+        {
+          "text": "verified bit-for-bit with SHA-256.",
+          "words": [
+            "verified",
+            "bit-for-bit",
+            "with",
+            "SHA-256."
+          ],
+          "start": 33.474,
+          "end": 36.759
+        }
+      ]
+    },
+    {
+      "id": "ep01_05_proof_logs",
+      "beat_title": "Proof 2 \u00b7 Cold Logs",
+      "caption_text": "Second proof: cold OpenSSH logs. Tipiti splits repeating templates from typed columns and crushes them 32.7\u00d7 smaller in archival mode.",
+      "start": 37.009,
+      "speech_end": 47.074,
+      "end": 47.324,
+      "chunks": [
+        {
+          "text": "Second proof: cold OpenSSH logs. Tipiti splits repeating",
+          "words": [
+            "Second",
+            "proof:",
+            "cold",
+            "OpenSSH",
+            "logs.",
+            "Tipiti",
+            "splits",
+            "repeating"
+          ],
+          "start": 37.009,
+          "end": 41.297
+        },
+        {
+          "text": "templates from typed columns and crushes them 32.7\u00d7",
+          "words": [
+            "templates",
+            "from",
+            "typed",
+            "columns",
+            "and",
+            "crushes",
+            "them",
+            "32.7\u00d7"
+          ],
+          "start": 41.297,
+          "end": 45.148
+        },
+        {
+          "text": "smaller in archival mode.",
+          "words": [
+            "smaller",
+            "in",
+            "archival",
+            "mode."
+          ],
+          "start": 45.148,
+          "end": 47.074
+        }
+      ]
+    },
+    {
+      "id": "ep01_06_proof_zero_bloat",
+      "beat_title": "Zero Bloat & Honest Limit",
+      "caption_text": "Drop in MP4 or HEIC files, and Tipiti passes them through untouched\u2014zero bloat. It never replaces AV1, HEVC, or Opus for final delivery.",
+      "start": 47.324,
+      "speech_end": 59.314,
+      "end": 59.564,
+      "chunks": [
+        {
+          "text": "Drop in MP4 or HEIC files, and Tipiti",
+          "words": [
+            "Drop",
+            "in",
+            "MP4",
+            "or",
+            "HEIC",
+            "files,",
+            "and",
+            "Tipiti"
+          ],
+          "start": 47.324,
+          "end": 50.479
+        },
+        {
+          "text": "passes them through untouched\u2014zero bloat. It never replaces",
+          "words": [
+            "passes",
+            "them",
+            "through",
+            "untouched\u2014zero",
+            "bloat.",
+            "It",
+            "never",
+            "replaces"
+          ],
+          "start": 50.479,
+          "end": 55.948
+        },
+        {
+          "text": "AV1, HEVC, or Opus for final delivery.",
+          "words": [
+            "AV1,",
+            "HEVC,",
+            "or",
+            "Opus",
+            "for",
+            "final",
+            "delivery."
+          ],
+          "start": 55.948,
+          "end": 59.314
+        }
+      ]
+    },
+    {
+      "id": "ep01_07_mount_workflow",
+      "beat_title": "One Container \u2192 One Virtual Folder",
+      "caption_text": "tipiti mount exposes the whole archive tree as one read-only NFSv3 folder. Reads decode only that file's blocks in RAM\u2014and Windows uses --serve-only, not SMB.",
+      "start": 59.564,
+      "speech_end": 72.19,
+      "end": 72.44,
+      "chunks": [
+        {
+          "text": "tipiti mount exposes the whole archive tree as",
+          "words": [
+            "tipiti",
+            "mount",
+            "exposes",
+            "the",
+            "whole",
+            "archive",
+            "tree",
+            "as"
+          ],
+          "start": 59.564,
+          "end": 63.239
+        },
+        {
+          "text": "one read-only NFSv3 folder. Reads decode only that",
+          "words": [
+            "one",
+            "read-only",
+            "NFSv3",
+            "folder.",
+            "Reads",
+            "decode",
+            "only",
+            "that"
+          ],
+          "start": 63.239,
+          "end": 67.29
+        },
+        {
+          "text": "file's blocks in RAM\u2014and Windows uses --serve-only, not",
+          "words": [
+            "file's",
+            "blocks",
+            "in",
+            "RAM\u2014and",
+            "Windows",
+            "uses",
+            "--serve-only,",
+            "not"
+          ],
+          "start": 67.29,
+          "end": 71.813
+        },
+        {
+          "text": "SMB.",
+          "words": [
+            "SMB."
+          ],
+          "start": 71.813,
+          "end": 72.19
+        }
+      ]
+    },
+    {
+      "id": "ep01_08_install",
+      "beat_title": "Install Anywhere",
+      "caption_text": "Install in seconds via Homebrew on Mac, Linux, and Raspberry Pi 4+. On Windows, grab the standalone .zip with zero DLLs from GitHub Releases.",
+      "start": 72.44,
+      "speech_end": 83.476,
+      "end": 83.726,
+      "chunks": [
+        {
+          "text": "Install in seconds via Homebrew on Mac, Linux,",
+          "words": [
+            "Install",
+            "in",
+            "seconds",
+            "via",
+            "Homebrew",
+            "on",
+            "Mac,",
+            "Linux,"
+          ],
+          "start": 72.44,
+          "end": 76.088
+        },
+        {
+          "text": "and Raspberry Pi 4+. On Windows, grab the",
+          "words": [
+            "and",
+            "Raspberry",
+            "Pi",
+            "4+.",
+            "On",
+            "Windows,",
+            "grab",
+            "the"
+          ],
+          "start": 76.088,
+          "end": 79.268
+        },
+        {
+          "text": "standalone .zip with zero DLLs from GitHub Releases.",
+          "words": [
+            "standalone",
+            ".zip",
+            "with",
+            "zero",
+            "DLLs",
+            "from",
+            "GitHub",
+            "Releases."
+          ],
+          "start": 79.268,
+          "end": 83.476
+        }
+      ]
+    },
+    {
+      "id": "ep01_09_outro_bridge",
+      "beat_title": "Next: Mount S3 & GCS",
+      "caption_text": "Next in this playlist: mount S3 and GCS archives via HTTP Range without downloading gigabytes. Watch EP04 right now.",
+      "start": 83.726,
+      "speech_end": 94.274,
+      "end": 96.674,
+      "chunks": [
+        {
+          "text": "Next in this playlist: mount S3 and GCS",
+          "words": [
+            "Next",
+            "in",
+            "this",
+            "playlist:",
+            "mount",
+            "S3",
+            "and",
+            "GCS"
+          ],
+          "start": 83.726,
+          "end": 87.17
+        },
+        {
+          "text": "archives via HTTP Range without downloading gigabytes. Watch",
+          "words": [
+            "archives",
+            "via",
+            "HTTP",
+            "Range",
+            "without",
+            "downloading",
+            "gigabytes.",
+            "Watch"
+          ],
+          "start": 87.17,
+          "end": 92.874
+        },
+        {
+          "text": "EP04 right now.",
+          "words": [
+            "EP04",
+            "right",
+            "now."
+          ],
+          "start": 92.874,
+          "end": 94.274
+        }
+      ]
+    }
+  ]
+}

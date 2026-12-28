@@ -1,0 +1,395 @@
+{
+  "piece_id": "s04",
+  "mode": "short",
+  "title": "Stop Downloading Gigabytes From S3 Just to Read One File",
+  "voice": "Spencer",
+  "total_duration": 40.492,
+  "beats": [
+    {
+      "id": "s04_01_hook",
+      "beat_title": "Stop Downloading GBs",
+      "caption_text": "Stop downloading gigabytes from S3 just to read one file.",
+      "start": 0.0,
+      "speech_end": 3.377,
+      "end": 3.597,
+      "chunks": [
+        {
+          "text": "Stop downloading gigabytes",
+          "words": [
+            "Stop",
+            "downloading",
+            "gigabytes"
+          ],
+          "start": 0.0,
+          "end": 1.688
+        },
+        {
+          "text": "from S3 just",
+          "words": [
+            "from",
+            "S3",
+            "just"
+          ],
+          "start": 1.688,
+          "end": 2.392
+        },
+        {
+          "text": "to read one",
+          "words": [
+            "to",
+            "read",
+            "one"
+          ],
+          "start": 2.392,
+          "end": 3.025
+        },
+        {
+          "text": "file.",
+          "words": [
+            "file."
+          ],
+          "start": 3.025,
+          "end": 3.377
+        }
+      ]
+    },
+    {
+      "id": "s04_02_range_solution",
+      "beat_title": "HTTP Range on S3 & GCS",
+      "caption_text": "Tipiti v1.9.0 reads s3:// and gs:// via HTTP Range. Mount the archive as one folder and fetch only the blocks you read.",
+      "start": 3.597,
+      "speech_end": 13.899,
+      "end": 14.119,
+      "chunks": [
+        {
+          "text": "Tipiti v1.9.0 reads",
+          "words": [
+            "Tipiti",
+            "v1.9.0",
+            "reads"
+          ],
+          "start": 3.597,
+          "end": 5.384
+        },
+        {
+          "text": "s3:// and gs://",
+          "words": [
+            "s3://",
+            "and",
+            "gs://"
+          ],
+          "start": 5.384,
+          "end": 6.751
+        },
+        {
+          "text": "via HTTP Range.",
+          "words": [
+            "via",
+            "HTTP",
+            "Range."
+          ],
+          "start": 6.751,
+          "end": 8.117
+        },
+        {
+          "text": "Mount the archive",
+          "words": [
+            "Mount",
+            "the",
+            "archive"
+          ],
+          "start": 8.117,
+          "end": 9.694
+        },
+        {
+          "text": "as one folder",
+          "words": [
+            "as",
+            "one",
+            "folder"
+          ],
+          "start": 9.694,
+          "end": 10.85
+        },
+        {
+          "text": "and fetch only",
+          "words": [
+            "and",
+            "fetch",
+            "only"
+          ],
+          "start": 10.85,
+          "end": 12.112
+        },
+        {
+          "text": "the blocks you",
+          "words": [
+            "the",
+            "blocks",
+            "you"
+          ],
+          "start": 12.112,
+          "end": 13.373
+        },
+        {
+          "text": "read.",
+          "words": [
+            "read."
+          ],
+          "start": 13.373,
+          "end": 13.899
+        }
+      ]
+    },
+    {
+      "id": "s04_03_etag_safety",
+      "beat_title": "ETag Fail-Closed",
+      "caption_text": "Every read pins the ETag. If the object drifts mid-stream, HTTP 412 or 206 checks fail closed immediately.",
+      "start": 14.119,
+      "speech_end": 22.751,
+      "end": 22.971,
+      "chunks": [
+        {
+          "text": "Every read pins",
+          "words": [
+            "Every",
+            "read",
+            "pins"
+          ],
+          "start": 14.119,
+          "end": 15.38
+        },
+        {
+          "text": "the ETag. If",
+          "words": [
+            "the",
+            "ETag.",
+            "If"
+          ],
+          "start": 15.38,
+          "end": 16.349
+        },
+        {
+          "text": "the object drifts",
+          "words": [
+            "the",
+            "object",
+            "drifts"
+          ],
+          "start": 16.349,
+          "end": 17.804
+        },
+        {
+          "text": "mid-stream, HTTP 412",
+          "words": [
+            "mid-stream,",
+            "HTTP",
+            "412"
+          ],
+          "start": 17.804,
+          "end": 19.55
+        },
+        {
+          "text": "or 206 checks",
+          "words": [
+            "or",
+            "206",
+            "checks"
+          ],
+          "start": 19.55,
+          "end": 20.617
+        },
+        {
+          "text": "fail closed immediately.",
+          "words": [
+            "fail",
+            "closed",
+            "immediately."
+          ],
+          "start": 20.617,
+          "end": 22.751
+        }
+      ]
+    },
+    {
+      "id": "s04_04_honest_disclaimer",
+      "beat_title": "136 Offline Tests",
+      "caption_text": "Honest status: validated offline with 136 tests on local mock servers\u2014still needs live AWS S3 and GCS testing.",
+      "start": 22.971,
+      "speech_end": 31.418,
+      "end": 31.638,
+      "chunks": [
+        {
+          "text": "Honest status: validated",
+          "words": [
+            "Honest",
+            "status:",
+            "validated"
+          ],
+          "start": 22.971,
+          "end": 24.969
+        },
+        {
+          "text": "offline with 136",
+          "words": [
+            "offline",
+            "with",
+            "136"
+          ],
+          "start": 24.969,
+          "end": 26.241
+        },
+        {
+          "text": "tests on local",
+          "words": [
+            "tests",
+            "on",
+            "local"
+          ],
+          "start": 26.241,
+          "end": 27.331
+        },
+        {
+          "text": "mock servers\u2014still needs",
+          "words": [
+            "mock",
+            "servers\u2014still",
+            "needs"
+          ],
+          "start": 27.331,
+          "end": 29.329
+        },
+        {
+          "text": "live AWS S3",
+          "words": [
+            "live",
+            "AWS",
+            "S3"
+          ],
+          "start": 29.329,
+          "end": 30.146
+        },
+        {
+          "text": "and GCS testing.",
+          "words": [
+            "and",
+            "GCS",
+            "testing."
+          ],
+          "start": 30.146,
+          "end": 31.418
+        }
+      ]
+    },
+    {
+      "id": "s04_05_community_invite",
+      "beat_title": "Help Test v1.9.0",
+      "caption_text": "Test it on your real buckets and open a GitHub Issue with what you find.",
+      "start": 31.638,
+      "speech_end": 35.165,
+      "end": 35.385,
+      "chunks": [
+        {
+          "text": "Test it on",
+          "words": [
+            "Test",
+            "it",
+            "on"
+          ],
+          "start": 31.638,
+          "end": 32.116
+        },
+        {
+          "text": "your real buckets",
+          "words": [
+            "your",
+            "real",
+            "buckets"
+          ],
+          "start": 32.116,
+          "end": 33.013
+        },
+        {
+          "text": "and open a",
+          "words": [
+            "and",
+            "open",
+            "a"
+          ],
+          "start": 33.013,
+          "end": 33.551
+        },
+        {
+          "text": "GitHub Issue with",
+          "words": [
+            "GitHub",
+            "Issue",
+            "with"
+          ],
+          "start": 33.551,
+          "end": 34.448
+        },
+        {
+          "text": "what you find.",
+          "words": [
+            "what",
+            "you",
+            "find."
+          ],
+          "start": 34.448,
+          "end": 35.165
+        }
+      ]
+    },
+    {
+      "id": "s04_06_cta",
+      "beat_title": "Watch EP04 Below",
+      "caption_text": "Watch the full S3 and GCS demo in the Related Video below.",
+      "start": 35.385,
+      "speech_end": 39.292,
+      "end": 40.492,
+      "chunks": [
+        {
+          "text": "Watch the full",
+          "words": [
+            "Watch",
+            "the",
+            "full"
+          ],
+          "start": 35.385,
+          "end": 36.383
+        },
+        {
+          "text": "S3 and GCS",
+          "words": [
+            "S3",
+            "and",
+            "GCS"
+          ],
+          "start": 36.383,
+          "end": 37.048
+        },
+        {
+          "text": "demo in the",
+          "words": [
+            "demo",
+            "in",
+            "the"
+          ],
+          "start": 37.048,
+          "end": 37.796
+        },
+        {
+          "text": "Related Video below.",
+          "words": [
+            "Related",
+            "Video",
+            "below."
+          ],
+          "start": 37.796,
+          "end": 39.292
+        }
+      ]
+    }
+  ]
+}

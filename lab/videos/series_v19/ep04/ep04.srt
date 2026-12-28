@@ -1,0 +1,43 @@
+1
+00:00:00,000 --> 00:00:04,362
+Read one file from an S3 archive—without downloading the whole container.
+
+2
+00:00:04,612 --> 00:00:13,764
+Normal .tar.gz archives force you to download every gigabyte from object storage first. That burns egress fees, local disk, and time.
+
+3
+00:00:14,014 --> 00:00:24,977
+Tipiti v1.9.0 uses HTTP Range reads. tipiti list fetches only the header and footer index in 1–2 round-trips. Your gigabytes stay in the bucket.
+
+4
+00:00:25,227 --> 00:00:37,072
+Pass s3://, gs://, or https:// URIs directly. One binary talks to AWS S3, Google Cloud Storage, Cloudflare R2, MinIO, and OCI.
+
+5
+00:00:37,322 --> 00:00:47,312
+All four read workflows run remotely: list, verify, extract, and mount. Pull one file or verify checksums without mirroring the archive locally.
+
+6
+00:00:47,562 --> 00:00:59,512
+tipiti mount exposes the remote archive tree as one read-only NFSv3 folder. Every read pulls only the compressed blocks it needs, leaving 0 B unpacked on disk.
+
+7
+00:00:59,762 --> 00:01:11,506
+What if the object changes mid-read? Tipiti pins the ETag on every request. If the bucket returns 412 or an ETag drifts on 206, Tipiti fails closed immediately.
+
+8
+00:01:11,756 --> 00:01:22,076
+Encrypted archives work the same way over the wire. Tipiti decrypts TPQE v1 blocks locally in RAM—your cloud bucket never sees plaintext or keys.
+
+9
+00:01:22,326 --> 00:01:34,586
+Honest engineering status: we validated v1.9.0 offline with 136 tests against local mock servers. It still needs live testing on real AWS S3 and GCS buckets.
+
+10
+00:01:34,836 --> 00:01:44,443
+Run tipiti list or mount against your real AWS S3 or GCS buckets. If anything breaks, open a GitHub Issue with your command and sanitized logs.
+
+11
+00:01:44,693 --> 00:01:54,141
+Install Tipiti v1.9.0 via Homebrew or GitHub Releases—Mac, Linux, and Windows ready. Links are in the description.
