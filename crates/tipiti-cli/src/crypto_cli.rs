@@ -141,6 +141,17 @@ pub fn open_archive_with_crypto(path: &Path, args: &CryptoOpenArgs) -> Result<Ar
     })
 }
 
+#[cfg(feature = "remote")]
+pub fn open_source_with_crypto(
+    source: Arc<dyn tipiti_core::ArchiveSource>,
+    args: &CryptoOpenArgs,
+) -> Result<ArchiveReader, String> {
+    ArchiveReader::open_source_with_cipher_opener(source, ReaderLimits::default(), |_, env| {
+        let creds = resolve_open_creds(args)?;
+        Ok(Arc::new(PqcArchiveCipher::open(env, &creds)?))
+    })
+}
+
 pub fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let (mut out_path, mut pub_from, mut force) = (None::<PathBuf>, None::<PathBuf>, false);
     let mut i = 0usize;

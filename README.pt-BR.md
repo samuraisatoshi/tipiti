@@ -83,6 +83,8 @@ tipiti create ensaio.tipiti ./raw_offload/        # Comprime automaticamente con
 tipiti verify ensaio.tipiti                       # Valida bytes reservados, CRC32C, XXH64 e decode total
 tipiti mount  ensaio.tipiti /tmp/meu-disco        # Monta somente leitura via NFSv3 (0 B extraídos!)
 tipiti extract ensaio.tipiti -C ./restaurado/     # Restaura tudo idêntico (rollback atômico em erro)
+tipiti list    s3://meu-bucket/ensaio.tipiti     # Lê o índice remoto via HTTP Range (sem baixar tudo!)
+tipiti mount   gs://meu-bucket/ensaio.tipiti /mnt # Monta bucket remoto sob demanda em RAM
 ```
 
 > [!TIP]

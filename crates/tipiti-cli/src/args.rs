@@ -128,24 +128,26 @@ fn finalize_lossy(
 }
 
 pub struct ExtractOpts {
-    pub archive: PathBuf,
+    pub archive: String,
     pub dest: PathBuf,
     pub wanted: Vec<String>,
     pub max_output: u64,
     pub disk_headroom: u64,
     pub threads: Option<usize>,
     pub crypto: CryptoOpenArgs,
+    pub remote: crate::remote_cli::RemoteOpenArgs,
 }
 
 pub struct VerifyOpts {
-    pub archive: PathBuf,
+    pub archive: String,
     pub page_size: usize,
     pub threads: Option<usize>,
     pub crypto: CryptoOpenArgs,
+    pub remote: crate::remote_cli::RemoteOpenArgs,
 }
 
 pub struct MountOpts {
-    pub archive: PathBuf,
+    pub archive: String,
     pub mountpoint: Option<PathBuf>,
     pub cache_bytes: usize,
     pub buffer_bytes: Option<usize>,
@@ -155,6 +157,7 @@ pub struct MountOpts {
     pub port: u16,
     pub serve_only: bool,
     pub crypto: CryptoOpenArgs,
+    pub remote: crate::remote_cli::RemoteOpenArgs,
 }
 
 fn parse_threads(raw: &str) -> Result<usize, String> {
@@ -301,26 +304,27 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup })
 }
 
-pub fn parse_list(args: &[String]) -> Result<(PathBuf, CryptoOpenArgs), String> {
-    let (mut crypto, mut pos) = (CryptoOpenArgs::default(), Vec::new());
+pub fn parse_list(args: &[String]) -> Result<(String, CryptoOpenArgs, crate::remote_cli::RemoteOpenArgs), String> {
+    let (mut crypto, mut remote, mut pos) = (CryptoOpenArgs::default(), crate::remote_cli::RemoteOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
             f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
                 parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
             }
+            f if crate::remote_cli::parse_remote_flag(f, args, &mut i, &mut remote)? => {}
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for list")),
-            p => pos.push(PathBuf::from(p)),
+            p => pos.push(p.to_string()),
         }
         i += 1;
     }
-    if pos.len() != 1 { return Err("usage: tipiti list <archive> [--identity FILE] [--passphrase-file FILE]".into()); }
-    Ok((pos.remove(0), crypto))
+    if pos.len() != 1 { return Err("usage: tipiti list <archive|uri> [--identity FILE] [--passphrase-file FILE]".into()); }
+    Ok((pos.remove(0), crypto, remote))
 }
 
 pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpts, String> {
     let (mut dest, mut max_output, mut disk_headroom) = (PathBuf::from("."), cfg.max_output, cfg.disk_headroom);
-    let (mut threads, mut crypto, mut positional) = (None, CryptoOpenArgs::default(), Vec::new());
+    let (mut threads, mut crypto, mut remote, mut positional) = (None, CryptoOpenArgs::default(), crate::remote_cli::RemoteOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -331,20 +335,21 @@ pub fn parse_extract(args: &[String], cfg: &ResourceConfig) -> Result<ExtractOpt
             f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
                 parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
             }
+            f if crate::remote_cli::parse_remote_flag(f, args, &mut i, &mut remote)? => {}
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for extract")),
             p => positional.push(p.to_string()),
         }
         i += 1;
     }
     if positional.is_empty() {
-        return Err("usage: tipiti extract <archive.tipiti> [-C dir] [--max-output SIZE] [entry...]".into());
+        return Err("usage: tipiti extract <archive.tipiti|uri> [-C dir] [--max-output SIZE] [entry...]".into());
     }
-    let archive = PathBuf::from(positional.remove(0));
-    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom, threads, crypto })
+    let archive = positional.remove(0);
+    Ok(ExtractOpts { archive, dest, wanted: positional, max_output, disk_headroom, threads, crypto, remote })
 }
 
 pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts, String> {
-    let (mut page_size, mut threads, mut crypto, mut positional) = (cfg.page_size, None, CryptoOpenArgs::default(), Vec::new());
+    let (mut page_size, mut threads, mut crypto, mut remote, mut positional) = (cfg.page_size, None, CryptoOpenArgs::default(), crate::remote_cli::RemoteOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -353,15 +358,16 @@ pub fn parse_verify(args: &[String], cfg: &ResourceConfig) -> Result<VerifyOpts,
             f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
                 parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
             }
+            f if crate::remote_cli::parse_remote_flag(f, args, &mut i, &mut remote)? => {}
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for verify")),
-            p => positional.push(PathBuf::from(p)),
+            p => positional.push(p.to_string()),
         }
         i += 1;
     }
     if positional.len() != 1 {
-        return Err("usage: tipiti verify <archive.tipiti> [--page-size SIZE]".into());
+        return Err("usage: tipiti verify <archive.tipiti|uri> [--page-size SIZE]".into());
     }
-    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024), threads, crypto })
+    Ok(VerifyOpts { archive: positional.remove(0), page_size: page_size.max(1024 * 1024), threads, crypto, remote })
 }
 
 pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize) -> Result<MountOpts, String> {
@@ -369,7 +375,7 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
     let mut cache_explicit = false;
     let mut buffer_bytes: Option<usize> = None;
     let (mut workers, mut readahead, mut max_clients, mut port, mut serve_only) = (default_workers, 0usize, 64usize, 0u16, false);
-    let (mut crypto, mut positional) = (CryptoOpenArgs::default(), Vec::new());
+    let (mut crypto, mut remote, mut positional) = (CryptoOpenArgs::default(), crate::remote_cli::RemoteOpenArgs::default(), Vec::new());
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -391,13 +397,14 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
             f @ ("--identity" | "--passphrase" | "--passphrase-file") => {
                 parse_open_crypto_flag(f, next_val(args, &mut i, f)?, &mut crypto)?;
             }
+            f if crate::remote_cli::parse_remote_flag(f, args, &mut i, &mut remote)? => {}
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for mount")),
-            p => positional.push(PathBuf::from(p)),
+            p => positional.push(p.to_string()),
         }
         i += 1;
     }
     if positional.is_empty() || positional.len() > 2 {
-        return Err("usage: tipiti mount <archive.tipiti> [mountpoint] [--serve-only] [--cache-size SIZE] [--buffer-size SIZE|auto] [--workers N] [--readahead N] [--max-clients N] [--port PORT]".into());
+        return Err("usage: tipiti mount <archive.tipiti|uri> [mountpoint] [--serve-only] [--cache-size SIZE] [--buffer-size SIZE|auto] [--workers N] [--readahead N] [--max-clients N] [--port PORT]".into());
     }
     cache_bytes = cache_bytes.max(1024 * 1024);
     if let Some(buf) = buffer_bytes {
@@ -407,9 +414,9 @@ pub fn parse_mount(args: &[String], default_cache: usize, default_workers: usize
         if !cache_explicit && buf.saturating_mul(2) > cache_bytes { cache_bytes = buf.saturating_mul(2); }
     }
     let archive = positional.remove(0);
-    let mountpoint = positional.pop();
+    let mountpoint = positional.pop().map(PathBuf::from);
     if !serve_only && mountpoint.is_none() { return Err("mountpoint is required unless --serve-only is set".into()); }
-    Ok(MountOpts { archive, mountpoint, cache_bytes, buffer_bytes, workers: workers.clamp(1, 16), readahead, max_clients: max_clients.clamp(1, 512), port, serve_only, crypto })
+    Ok(MountOpts { archive, mountpoint, cache_bytes, buffer_bytes, workers: workers.clamp(1, 16), readahead, max_clients: max_clients.clamp(1, 512), port, serve_only, crypto, remote })
 }
 
 #[cfg(test)]

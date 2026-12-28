@@ -1,0 +1,15 @@
+[package]
+name = "tipiti-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tipiti-core = { path = "../tipiti-core" }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha2 = { version = "0.11.3", default-features = false }
+hmac = "0.13.0"
+zeroize = { version = "1.9.2", features = ["derive"] }
+rsa = { version = "0.9", default-features = false, features = ["sha2", "pem", "std"] }

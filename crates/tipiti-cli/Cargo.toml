@@ -9,7 +9,12 @@ license.workspace = true
 name = "tipiti"
 path = "src/main.rs"
 
+[features]
+default = ["remote"]
+remote = ["dep:tipiti-remote"]
+
 [dependencies]
 tipiti-core = { path = "../tipiti-core" }
 tipiti-crypto = { path = "../tipiti-crypto" }
 tipiti-hw = { path = "../tipiti-hw" }
+tipiti-remote = { path = "../tipiti-remote", optional = true }

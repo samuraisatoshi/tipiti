@@ -133,11 +133,8 @@ pub fn extract_entry_parallel<W: Write>(
             batch_work = batch_work.saturating_add(est_mem);
             batch_end += 1;
         }
-        let mut jobs = Vec::with_capacity(batch_end - idx);
-        for rec in &recs[idx..batch_end] {
-            let payload = reader.read_raw_block_at(rec)?;
-            jobs.push((rec.clone(), payload));
-        }
+        let payloads = reader.read_raw_blocks_batch(&recs[idx..batch_end])?;
+        let jobs: Vec<_> = recs[idx..batch_end].iter().cloned().zip(payloads).collect();
         let decoded: Vec<Result<Vec<u8>, String>> =
             tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p));
         for dec in decoded {
@@ -159,4 +156,36 @@ pub fn extract_entry_parallel<W: Write>(
         return Err(format!("entry '{}' content XXH64 mismatch", entry.path));
     }
     Ok(written)
+}
+
+/// Verifies unique physical blocks in paged, batched reads across `cores` worker threads.
+pub fn verify_unique_blocks_parallel(
+    reader: &ArchiveReader,
+    unique_recs: &[BlockRecord],
+    cores: usize,
+    page_size: usize,
+) -> Result<(), String> {
+    let mut batch_recs = Vec::new();
+    let mut batch_bytes = 0usize;
+    for rec in unique_recs {
+        batch_bytes = batch_bytes.saturating_add(rec.comp_len as usize);
+        batch_recs.push(rec.clone());
+        if batch_bytes >= page_size {
+            let recs = std::mem::take(&mut batch_recs);
+            batch_bytes = 0;
+            let payloads = reader.read_raw_blocks_batch(&recs)?;
+            let jobs: Vec<_> = recs.into_iter().zip(payloads).collect();
+            let results: Vec<Result<(), String>> =
+                tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
+            for r in results { r?; }
+        }
+    }
+    if !batch_recs.is_empty() {
+        let payloads = reader.read_raw_blocks_batch(&batch_recs)?;
+        let jobs: Vec<_> = batch_recs.into_iter().zip(payloads).collect();
+        let results: Vec<Result<(), String>> =
+            tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
+        for r in results { r?; }
+    }
+    Ok(())
 }

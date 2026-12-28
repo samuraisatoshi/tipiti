@@ -114,6 +114,14 @@ Options:
   --identity FILE         Unlock TPQE v1 archive with PQC identity (or TIPITI_IDENTITY)
   --passphrase-file FILE  Unlock with Argon2id passphrase file
   --passphrase TEXT       Unlock with inline passphrase (or TIPITI_PASSPHRASE)
+  --remote-timeout SECS   HTTP Range timeout for https://, s3://, gs:// URIs
+  --remote-retries N      Retry count for transient remote HTTP errors
+  --remote-concurrency N  Parallel range fetch concurrency (1..=32)
+  --allow-insecure-http   Allow non-loopback plain http:// URIs
+  --no-sign-request       Skip AWS SigV4 / GCS OAuth2 signing for public buckets
+  --s3-endpoint URL       Custom S3-compatible endpoint (R2/MinIO/OCI)
+  --s3-region REGION      Override AWS signing region
+  --s3-path-style         Use path-style S3 bucket URLs
   -h, --help              Show this help message
 More: tipiti help mount
 ",

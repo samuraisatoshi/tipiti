@@ -83,6 +83,8 @@ tipiti create shoot.tipiti ./offloaded_raw/       # Compress automatically based
 tipiti verify shoot.tipiti                        # Check reserved bytes, CRC32C, XXH64, and full decode
 tipiti mount  shoot.tipiti /tmp/my-disk           # Mount read-only via loopback NFSv3 (0 B unpacked!)
 tipiti extract shoot.tipiti -C ./restored/        # Restore bit-exact originals (atomic rollback on error)
+tipiti list    s3://my-bucket/shoot.tipiti       # Read index remotely via HTTP Range (no full download!)
+tipiti mount   gs://my-bucket/shoot.tipiti /mnt  # Stream remote bucket blocks directly on demand
 ```
 
 > [!TIP]

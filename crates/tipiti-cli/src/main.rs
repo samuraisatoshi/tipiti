@@ -10,6 +10,7 @@ mod help_docs;
 mod media_stream;
 mod mount_cmd;
 mod profile;
+mod remote_cli;
 mod subcmd_help;
 mod tensor_stream;
 
@@ -23,13 +24,13 @@ use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
-use tipiti_core::format::{EncodedBlock, decode_block, encode_block_framed};
+use tipiti_core::format::{EncodedBlock, encode_block_framed};
 use tipiti_core::{
     ALGO_STORE, ArchiveWriter, ContentKind, DedupKey, DedupRef,
     DedupStore, ResourceConfig, TRANSFORM_NONE, Xxh64Hasher, classify, format_size,
     is_ustar_archive, validate_entry_path,
 };
-const VERSION: &str = "tipiti 1.8.2 (rust, tipiti-v1 pqc-hybrid + tensor-simd + pcm-lpc-v2 + agent-help + profiles-yaml + tj2-ndjson + v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
+const VERSION: &str = "tipiti 1.8.2 (rust, tipiti-v1 pqc-hybrid + remote-http-range + tensor-simd + pcm-lpc-v2 + agent-help + profiles-yaml + tj2-ndjson + v6-simd-video + broad-media + opt-in-lossy + streaming-mount + auto/bin + tensors + cloud-logs + metal4)";
 
 fn collect_files(root: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let meta = fs::metadata(root).map_err(|e| format!("stat {}: {e}", root.display()))?;
@@ -343,16 +344,19 @@ fn run_create_streaming(
 }
 
 fn cmd_list(args: &[String]) -> Result<(), String> {
-    let (path, crypto) = args::parse_list(args)?;
-    let mut head = [0u8; 512];
-    if let Ok(mut f) = File::open(&path) {
-        let n = f.read(&mut head).unwrap_or(0);
-        if is_ustar_archive(&head[..n]) {
-            println!("detected POSIX ustar archive: {}", path.display());
-            return list_ustar(&path);
+    let (target, crypto, remote) = args::parse_list(args)?;
+    if !remote_cli::is_remote_target(&target) {
+        let path = Path::new(&target);
+        let mut head = [0u8; 512];
+        if let Ok(mut f) = File::open(path) {
+            let n = f.read(&mut head).unwrap_or(0);
+            if is_ustar_archive(&head[..n]) {
+                println!("detected POSIX ustar archive: {}", path.display());
+                return list_ustar(path);
+            }
         }
     }
-    let reader = crypto_cli::open_archive_with_crypto(&path, &crypto)?;
+    let reader = remote_cli::open_archive_target(&target, &crypto, &remote)?;
     for e in &reader.entries {
         println!(
             "{:>10}  {:>5}/{:<3}  {:016x}  {}",
@@ -391,7 +395,7 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_extract(raw_args, &base_cfg)?;
-    let reader = crypto_cli::open_archive_with_crypto(&opts.archive, &opts.crypto)?;
+    let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let targets: Vec<_> = reader
         .entries
@@ -433,7 +437,7 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
 fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
     let opts = args::parse_verify(raw_args, &base_cfg)?;
-    let mut reader = crypto_cli::open_archive_with_crypto(&opts.archive, &opts.crypto)?;
+    let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let total_refs = reader.blocks.len();
 
@@ -446,29 +450,10 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
         .cloned()
         .collect();
     reader.verify_physical_blocks(&unique_recs)?;
-
-    let mut batch = Vec::new();
-    let mut batch_bytes = 0usize;
-    for rec in &unique_recs {
-        let payload = reader.read_raw_block(rec)?;
-        batch_bytes += payload.len();
-        batch.push((rec.clone(), payload));
-        if batch_bytes >= opts.page_size {
-            let jobs = std::mem::take(&mut batch);
-            batch_bytes = 0;
-            let results: Vec<Result<(), String>> =
-                tipiti_hw::parallel_map(jobs, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-            for r in results { r?; }
-        }
-    }
-    if !batch.is_empty() {
-        let results: Vec<Result<(), String>> =
-            tipiti_hw::parallel_map(batch, cores, |(r, p)| decode_block(&r, &p).map(|_| ()));
-        for r in results { r?; }
-    }
+    extract_par::verify_unique_blocks_parallel(&reader, &unique_recs, cores, opts.page_size)?;
     println!(
         "OK: {} ({} entries, {} unique / {} total blocks verified across {} cores, page={})",
-        opts.archive.display(), reader.entries.len(), unique_recs.len(), total_refs, cores,
+        remote_cli::display_target(&opts.archive), reader.entries.len(), unique_recs.len(), total_refs, cores,
         format_size(opts.page_size as u64)
     );
     Ok(())

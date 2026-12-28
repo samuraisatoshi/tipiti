@@ -5,6 +5,7 @@ members = [
     "crates/tipiti-crypto",
     "crates/tipiti-hw",
     "crates/tipiti-cli",
+    "crates/tipiti-remote",
 ]
 
 [workspace.package]

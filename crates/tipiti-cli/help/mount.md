@@ -23,4 +23,9 @@ tipiti mount <archive.tipiti> --serve-only [options]
 - **macOS:** `mount_nfs -o nolocks,soft,intr,deadtimeout=5,vers=3,tcp,rsize=1048576,readahead=<RA>,acregmin=60,acregmax=300,acdirmin=60,acdirmax=300,port=<PORT>,mountport=<PORT>,ro 127.0.0.1:/tipiti-<PORT> <mnt>`
 - **Windows (`--serve-only`):** `mount -o anon,nolock,fileaccess=4 127.0.0.1:/tipiti-<PORT> Z:` (requires Windows Client for NFS or WSL2; SMB is not used)
 
+## Remote Object Storage (`https://`, `s3://`, `gs://`)
+Pass a remote URI directly to `list`, `extract`, `verify`, or `mount` to read via HTTP Range with zero full download:
+- `--remote-timeout SECS`, `--remote-retries N`, `--remote-concurrency N`
+- `--allow-insecure-http`, `--no-sign-request`, `--s3-endpoint URL`, `--s3-region REGION`, `--s3-path-style`
+
 Send `SIGTERM` or `Ctrl-C` for clean unmount and shutdown statistics.

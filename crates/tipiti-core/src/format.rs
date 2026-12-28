@@ -12,8 +12,9 @@ use crate::format_crypto::{
     rd_i64, rd_u16, rd_u32, rd_u64,
 };
 use crate::router;
+use crate::source::{ArchiveSource, FileSource, read_window_or_source};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -282,7 +283,7 @@ impl ArchiveWriter {
 }
 
 pub struct ArchiveReader {
-    file: File,
+    source: Arc<dyn ArchiveSource>,
     file_len: u64,
     data_start: u64,
     index_offset: u64,
@@ -294,6 +295,7 @@ pub struct ArchiveReader {
 
 impl ArchiveReader {
     pub fn is_encrypted(&self) -> bool { self.cipher.is_some() }
+    pub fn is_remote(&self) -> bool { self.source.is_remote() }
 
     /// Opens a Tipiti v1 (or legacy TARL v1) archive using default safety limits.
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -307,25 +309,39 @@ impl ArchiveReader {
         })
     }
 
-    /// Opens a plaintext or encrypted archive invoking `opener` only when `FLAG_ENCRYPTED` is set.
+    /// Opens a plaintext or encrypted local archive invoking `opener` only when `FLAG_ENCRYPTED` is set.
     pub fn open_with_cipher_opener<F>(path: &Path, limits: ReaderLimits, opener: F) -> Result<Self, String>
     where
         F: FnOnce(&[u8; HEADER_SIZE], &[u8]) -> Result<Arc<dyn ArchiveCipher>, String>,
     {
-        let mut file = File::open(path).map_err(|e| format!("open archive: {e}"))?;
-        let total = file.metadata().map_err(|e| format!("stat archive: {e}"))?.len();
-        if total < (HEADER_SIZE + FOOTER_SIZE) as u64 {
-            return Err("archive too small for Tipiti v1".into());
-        }
+        let src: Arc<dyn ArchiveSource> = Arc::new(FileSource::open(path)?);
+        Self::open_source_with_cipher_opener(src, limits, opener)
+    }
 
-        let mut hdr = [0u8; HEADER_SIZE];
-        file.read_exact(&mut hdr).map_err(|e| format!("read header: {e}"))?;
+    /// Opens any byte-range `ArchiveSource` (local file or remote HTTP Range) with safety limits.
+    pub fn open_source_with_cipher_opener<F>(
+        source: Arc<dyn ArchiveSource>,
+        limits: ReaderLimits,
+        opener: F,
+    ) -> Result<Self, String>
+    where
+        F: FnOnce(&[u8; HEADER_SIZE], &[u8]) -> Result<Arc<dyn ArchiveCipher>, String>,
+    {
+        let total = source.len();
+        if total < (HEADER_SIZE + FOOTER_SIZE) as u64 { return Err("archive too small for Tipiti v1".into()); }
+        let boot = source.bootstrap_head_tail(8192, 65536)?;
+        let head_win = boot.as_ref().map(|(h, _)| (0u64, h.as_slice()));
+        let tail_win = boot.as_ref().and_then(|(h, t)| {
+            if !t.is_empty() { Some((total.saturating_sub(t.len() as u64), t.as_slice())) }
+            else if h.len() as u64 == total { Some((0u64, h.as_slice())) } else { None }
+        });
+
+        let hdr_vec = read_window_or_source(source.as_ref(), 0, HEADER_SIZE, head_win)?;
+        let hdr: [u8; HEADER_SIZE] = hdr_vec.try_into().map_err(|_| "short header")?;
         if &hdr[0..6] != HEADER_MAGIC && &hdr[0..6] != LEGACY_HEADER_MAGIC {
             return Err("invalid Tipiti v1 header magic".into());
         }
-        if crc32c(&hdr[0..20]) != rd_u32(&hdr, 20)? {
-            return Err("Tipiti v1 header CRC32C mismatch".into());
-        }
+        if crc32c(&hdr[0..20]) != rd_u32(&hdr, 20)? { return Err("Tipiti v1 header CRC32C mismatch".into()); }
         let flags = rd_u16(&hdr, 6)?;
         if (flags & !FLAG_ENCRYPTED) != 0 { return Err(format!("unsupported Tipiti header flags 0x{flags:04x}")); }
         let is_enc = (flags & FLAG_ENCRYPTED) != 0;
@@ -335,19 +351,16 @@ impl ArchiveReader {
             if clen == 0 || clen > MAX_CRYPTO_HEADER_BYTES { return Err("invalid crypto header length".into()); }
             let min_total = (HEADER_SIZE as u64).saturating_add(clen as u64).saturating_add(FOOTER_SIZE as u64);
             if min_total > total { return Err("truncated crypto header".into()); }
-            let mut chdr = vec![0u8; clen];
-            file.read_exact(&mut chdr).map_err(|e| format!("read crypto header: {e}"))?;
+            let chdr = read_window_or_source(source.as_ref(), HEADER_SIZE as u64, clen, head_win)?;
             (HEADER_SIZE as u64 + clen as u64, Some(opener(&hdr, &chdr)?))
         } else { (HEADER_SIZE as u64, None) };
 
-        file.seek(SeekFrom::End(-(FOOTER_SIZE as i64))).map_err(|e| format!("seek footer: {e}"))?;
-        let mut ftr = [0u8; FOOTER_SIZE];
-        file.read_exact(&mut ftr).map_err(|e| format!("read footer: {e}"))?;
+        let ftr_vec = read_window_or_source(source.as_ref(), total - FOOTER_SIZE as u64, FOOTER_SIZE, tail_win)?;
+        let ftr: [u8; FOOTER_SIZE] = ftr_vec.try_into().map_err(|_| "short footer")?;
         let is_new = &hdr[0..6] == HEADER_MAGIC && &ftr[28..32] == FOOTER_MAGIC;
         let is_leg = &hdr[0..6] == LEGACY_HEADER_MAGIC && &ftr[28..32] == LEGACY_FOOTER_MAGIC;
         if !is_new && !is_leg { return Err("invalid Tipiti v1 footer magic".into()); }
-        let version = rd_u16(&ftr, 24)?;
-        if version != FORMAT_VERSION { return Err(format!("unsupported Tipiti format version {version}")); }
+        if rd_u16(&ftr, 24)? != FORMAT_VERSION { return Err(format!("unsupported Tipiti format version {}", rd_u16(&ftr, 24)?)); }
         crate::format_verify::validate_footer_reserved(&ftr)?;
         let (index_offset, index_size) = (rd_u64(&ftr, 0)?, rd_u64(&ftr, 8)?);
         let (entry_count, expected_icrc) = (rd_u32(&ftr, 16)? as usize, rd_u32(&ftr, 20)?);
@@ -358,9 +371,7 @@ impl ArchiveReader {
             return Err(format!("archive index size {index_size} exceeds limit {}", limits.max_index_bytes));
         }
         let idx_len = usize::try_from(index_size).map_err(|_| "archive index size exceeds address space")?;
-        file.seek(SeekFrom::Start(index_offset)).map_err(|e| format!("seek index: {e}"))?;
-        let mut idx = vec![0u8; idx_len];
-        file.read_exact(&mut idx).map_err(|e| format!("read index: {e}"))?;
+        let mut idx = read_window_or_source(source.as_ref(), index_offset, idx_len, tail_win)?;
         if crc32c(&idx) != expected_icrc { return Err("Tipiti v1 index CRC32C mismatch".into()); }
         if let Some(ref c) = cipher {
             idx = c.decrypt_index(&build_index_aad(index_offset, entry_count as u32), &idx)?;
@@ -422,13 +433,13 @@ impl ArchiveReader {
                 first_block_idx, block_count, transform_id, algo_id,
             });
         }
-        Ok(Self { file, file_len: total, data_start, index_offset, limits, cipher, blocks, entries })
+        Ok(Self { source, file_len: total, data_start, index_offset, limits, cipher, blocks, entries })
     }
 
     /// Validates all 20-byte physical block headers and contiguous layout before payload decode.
     pub fn verify_physical_blocks(&self, unique_recs: &[BlockRecord]) -> Result<(), String> {
         crate::format_verify::verify_physical_blocks(
-            &self.file, self.data_start, self.index_offset, self.is_encrypted(), unique_recs,
+            self.source.as_ref(), self.data_start, self.index_offset, self.is_encrypted(), unique_recs,
         )
     }
 
@@ -437,10 +448,14 @@ impl ArchiveReader {
     }
 
     pub fn read_raw_block(&mut self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
+        self.read_raw_block_at(rec)
+    }
+
+    /// Lock-free positional read for concurrent VFS workers (`pread` locally or HTTP Range remotely).
+    pub fn read_raw_block_at(&self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
         let comp_len = self.validate_block_bounds(rec)?;
-        self.file.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
         let mut buf = vec![0u8; comp_len];
-        self.file.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
+        self.source.read_exact_at(rec.offset, &mut buf)?;
         if let Some(ref c) = self.cipher {
             let aad = build_block_aad(rec.offset, rec.raw_len, rec.transform_id, rec.algo_id);
             return c.decrypt_block(rec.offset, &aad, &buf);
@@ -448,39 +463,18 @@ impl ArchiveReader {
         Ok(buf)
     }
 
-    /// Lock-free positional read for concurrent VFS workers (`pread` on Unix).
-    pub fn read_raw_block_at(&self, rec: &BlockRecord) -> Result<Vec<u8>, String> {
-        let comp_len = self.validate_block_bounds(rec)?;
-        let mut buf = vec![0u8; comp_len];
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileExt;
-            self.file.read_exact_at(&mut buf, rec.offset).map_err(|e| format!("pread block: {e}"))?;
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::FileExt;
-            let mut off = 0usize;
-            while off < buf.len() {
-                let n = self.file.seek_read(&mut buf[off..], rec.offset + off as u64)
-                    .map_err(|e| format!("seek_read block: {e}"))?;
-                if n == 0 {
-                    return Err("unexpected EOF reading block".into());
-                }
-                off += n;
+    /// Reads multiple block payloads in one source batch (coalesced parallel HTTP Ranges remotely).
+    pub fn read_raw_blocks_batch(&self, recs: &[BlockRecord]) -> Result<Vec<Vec<u8>>, String> {
+        let mut ranges = Vec::with_capacity(recs.len());
+        for rec in recs { ranges.push((rec.offset, self.validate_block_bounds(rec)?)); }
+        let mut payloads = self.source.read_ranges(&ranges)?;
+        if let Some(ref c) = self.cipher {
+            for (rec, buf) in recs.iter().zip(payloads.iter_mut()) {
+                let aad = build_block_aad(rec.offset, rec.raw_len, rec.transform_id, rec.algo_id);
+                *buf = c.decrypt_block(rec.offset, &aad, buf)?;
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let mut fh = self.file.try_clone().map_err(|e| format!("clone archive handle: {e}"))?;
-            fh.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;
-            fh.read_exact(&mut buf).map_err(|e| format!("read block: {e}"))?;
-        }
-        if let Some(ref c) = self.cipher {
-            let aad = build_block_aad(rec.offset, rec.raw_len, rec.transform_id, rec.algo_id);
-            return c.decrypt_block(rec.offset, &aad, &buf);
-        }
-        Ok(buf)
+        Ok(payloads)
     }
 
     /// Streams one entry block-by-block to `writer`, enforcing `remaining_budget` and XXH64.
