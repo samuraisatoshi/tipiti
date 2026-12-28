@@ -90,6 +90,7 @@ tipiti mount   gs://my-bucket/shoot.tipiti /mnt  # Stream remote bucket blocks d
 > [!TIP]
 > - **Headerless `.raw` files:** formats with headers (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) auto-detect. For raw sensor dumps without headers (`.raw`), pass `--raw-geom 4096x2160:rgb16le` to unlock dedicated 16-bit RAW compression.
 > - **Built-in help:** run `tipiti <command> --help` (e.g., `tipiti create --help`) or `tipiti help` for offline SHA-256-verified guides.
+> - **Remote `s3://` / `gs://` testing disclaimer (`v1.9.0`):** HTTP Range access is verified offline against local mocks, but needs broader live AWS S3 and GCS testing — see [`docs/releases/v1.9.0.md`](docs/releases/v1.9.0.md) and report findings via [GitHub Issues](https://github.com/samuraisatoshi/tipiti/issues).
 
 ---
 

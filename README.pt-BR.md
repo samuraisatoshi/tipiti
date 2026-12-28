@@ -90,6 +90,7 @@ tipiti mount   gs://meu-bucket/ensaio.tipiti /mnt # Monta bucket remoto sob dema
 > [!TIP]
 > - **Arquivos `.raw` sem cabeçalho:** formatos com cabeçalho (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) são detectados automaticamente. Para `.raw` puro de sensor, passe `--raw-geom 4096x2160:rgb16le` para ativar o codec dedicado RAW 16-bit.
 > - **Ajuda offline embutida:** execute `tipiti <comando> --help` (ex.: `tipiti create --help`) ou `tipiti help` para consultar guias verificados por SHA-256.
+> - **Aviso sobre testes `s3://` / `gs://` (`v1.9.0`):** o acesso HTTP Range foi validado offline com servidores mock locais, mas ainda precisa de mais testes em ambientes reais AWS S3 e GCS — leia [`docs/releases/v1.9.0.md`](docs/releases/v1.9.0.md) e abra uma [issue no GitHub](https://github.com/samuraisatoshi/tipiti/issues) se encontrar problemas.
 
 ---
 
