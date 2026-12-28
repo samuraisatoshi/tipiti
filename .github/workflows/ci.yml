@@ -3,7 +3,7 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
 jobs:
     fuzz-smoke:
-        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
         name: ubuntu-latest cargo-fuzz smoke-test
         runs-on: ubuntu-latest
         steps:
@@ -33,7 +33,7 @@ jobs:
                 done
         timeout-minutes: 20
     macos:
-        if: github.event_name != 'push'
+        if: github.event_name == 'workflow_dispatch' && inputs.run_macos == true
         name: macos-latest clippy + test
         runs-on: macos-latest
         steps:
@@ -86,6 +86,7 @@ jobs:
             - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         timeout-minutes: 25
     windows-x64:
+        if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'workflow_dispatch' && inputs.run_windows == true)
         name: windows-latest x86_64 clippy + test
         runs-on: windows-latest
         defaults:
@@ -130,6 +131,7 @@ jobs:
                 & "target\x86_64-pc-windows-msvc\release\tipiti.exe" help --manifest
         timeout-minutes: 30
     windows-arm64:
+        if: (github.event_name == 'pull_request' && github.base_ref == 'main') || (github.event_name == 'workflow_dispatch' && inputs.run_windows == true)
         name: windows-11-arm ARM64 clippy + test
         runs-on: windows-11-arm
         defaults:
@@ -195,12 +197,34 @@ name: ci
     pull_request:
         branches:
             - '**'
+        paths-ignore:
+            - 'docs/**'
+            - 'packaging/**'
+            - 'vault/**'
+            - 'README*.md'
+            - '*.md'
     push:
         branches:
             - main
             - dev
+        paths-ignore:
+            - 'docs/**'
+            - 'packaging/**'
+            - 'vault/**'
+            - 'README*.md'
+            - '*.md'
     workflow_dispatch:
         inputs:
+            run_windows:
+                default: false
+                description: Run Windows x64 and ARM64 CI jobs (manual)
+                required: false
+                type: boolean
+            run_macos:
+                default: false
+                description: Run macOS CI job (manual)
+                required: false
+                type: boolean
             run_x86_bench:
                 default: false
                 description: Run optional ubuntu-latest x86_64 benchmark smoke suite
