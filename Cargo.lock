@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "tipiti-cli"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "tipiti-core",
  "tipiti-crypto",
@@ -851,11 +851,11 @@ dependencies = [
 
 [[package]]
 name = "tipiti-core"
-version = "1.9.0"
+version = "1.9.1"
 
 [[package]]
 name = "tipiti-crypto"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -870,11 +870,11 @@ dependencies = [
 
 [[package]]
 name = "tipiti-hw"
-version = "1.9.0"
+version = "1.9.1"
 
 [[package]]
 name = "tipiti-remote"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "hmac",
  "rsa",
