@@ -243,13 +243,22 @@ fn test_mount_buffer_size_cli_flags_and_validation() {
     assert_eq!(read_all_pipelined(&mut c, fh, payload.len(), 4096), payload);
     drop(c);
 
-    let pid = child.id().to_string();
-    let _ = Command::new("kill").args(["-TERM", &pid]).status();
-    let mut rest = String::new();
-    reader.read_to_string(&mut rest).unwrap();
-    let status = child.wait().unwrap();
-    assert!(status.success(), "expected clean SIGTERM exit, got {status}");
-    assert!(rest.contains("cancelled=") && rest.contains("peak_buf=") && rest.contains("streams=") && rest.contains("peak_inflight="), "missing stats: {rest}");
+    #[cfg(unix)]
+    {
+        let pid = child.id().to_string();
+        let _ = Command::new("kill").args(["-TERM", &pid]).status();
+        let mut rest = String::new();
+        reader.read_to_string(&mut rest).unwrap();
+        let status = child.wait().unwrap();
+        assert!(status.success(), "expected clean SIGTERM exit, got {status}");
+        assert!(rest.contains("cancelled=") && rest.contains("peak_buf=") && rest.contains("streams=") && rest.contains("peak_inflight="), "missing stats: {rest}");
+    }
+    #[cfg(windows)]
+    {
+        let _ = reader;
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     let _ = fs::remove_dir_all(&root);
 }
 

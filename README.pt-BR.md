@@ -56,8 +56,14 @@ brew install samuraisatoshi/tap/tipiti
 tipiti --version
 ```
 
+### Windows (`x86_64` e `ARM64` — `.zip` Standalone, Zero DLLs)
+Baixe `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` ou `tipiti-v<ver>-aarch64-pc-windows-msvc.zip` em [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest), ou use os manifestos em [`packaging/`](packaging/):
+- **Scoop:** `scoop install packaging/scoop/tipiti.json`
+- **Winget:** `winget install --manifest packaging/winget/samuraisatoshi.tipiti`
+- **Nota de mount:** `tipiti mount --serve-only` expõe NFSv3 TCP loopback (compatível com Windows Client for NFS ou WSL2; **não usa SMB**).
+
 ### Binários Prontos (GitHub Releases)
-Baixe o pacote da sua plataforma (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` ou `aarch64-unknown-linux-gnu`) junto com `SHA256SUMS` em [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest).
+Baixe o pacote da sua plataforma (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc` ou `aarch64-pc-windows-msvc`) junto com `SHA256SUMS` em [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest).
 
 ### Compilar da Fonte (Cargo)
 Requer Rust `1.88+` e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Debian/Ubuntu):

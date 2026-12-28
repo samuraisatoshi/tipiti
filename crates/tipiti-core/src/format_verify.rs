@@ -2,7 +2,7 @@
 use crate::format::{BLOCK_HDR_SIZE, BlockRecord, FOOTER_SIZE, HEADER_SIZE};
 use crate::format_crypto::{rd_u32, rd_u64};
 use std::fs::File;
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 use std::io::{Read, Seek, SeekFrom};
 
 pub(crate) fn validate_header_reserved(hdr: &[u8; HEADER_SIZE], encrypted: bool) -> Result<(), String> {
@@ -63,7 +63,20 @@ fn read_block_header(file: &File, hdr_off: u64) -> Result<[u8; BLOCK_HDR_SIZE], 
         use std::os::unix::fs::FileExt;
         file.read_exact_at(&mut bh, hdr_off).map_err(|e| format!("pread block header: {e}"))?;
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut off = 0usize;
+        while off < bh.len() {
+            let n = file.seek_read(&mut bh[off..], hdr_off + off as u64)
+                .map_err(|e| format!("seek_read block header: {e}"))?;
+            if n == 0 {
+                return Err("unexpected EOF reading block header".into());
+            }
+            off += n;
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let mut fh = file.try_clone().map_err(|e| format!("clone archive handle: {e}"))?;
         fh.seek(SeekFrom::Start(hdr_off)).map_err(|e| format!("seek block header: {e}"))?;

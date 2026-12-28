@@ -457,7 +457,20 @@ impl ArchiveReader {
             use std::os::unix::fs::FileExt;
             self.file.read_exact_at(&mut buf, rec.offset).map_err(|e| format!("pread block: {e}"))?;
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileExt;
+            let mut off = 0usize;
+            while off < buf.len() {
+                let n = self.file.seek_read(&mut buf[off..], rec.offset + off as u64)
+                    .map_err(|e| format!("seek_read block: {e}"))?;
+                if n == 0 {
+                    return Err("unexpected EOF reading block".into());
+                }
+                off += n;
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let mut fh = self.file.try_clone().map_err(|e| format!("clone archive handle: {e}"))?;
             fh.seek(SeekFrom::Start(rec.offset)).map_err(|e| format!("seek block: {e}"))?;

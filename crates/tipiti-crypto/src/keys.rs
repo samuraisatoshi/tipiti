@@ -189,5 +189,31 @@ pub fn write_keyfile_0600(path: &Path, force: bool, id: &HybridIdentity) -> Resu
     f.write_all(content.as_bytes())
         .map_err(|e| format!("write {}: {e}", path.display()))?;
     f.flush().map_err(|e| format!("flush {}: {e}", path.display()))?;
+    drop(f);
+    #[cfg(windows)]
+    restrict_windows_keyfile_acl(path)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn restrict_windows_keyfile_acl(path: &Path) -> Result<(), String> {
+    let user = std::env::var("USERNAME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "cannot restrict keyfile ACL: USERNAME env var missing".to_string())?;
+    let principal = match std::env::var("USERDOMAIN").ok().filter(|s| !s.is_empty()) {
+        Some(dom) => format!("{dom}\\{user}"),
+        None => user,
+    };
+    let grant = format!("{principal}:(F)");
+    let out = std::process::Command::new("icacls")
+        .arg(path)
+        .args(["/inheritance:r", "/grant:r", &grant])
+        .output()
+        .map_err(|e| format!("failed to run icacls on {}: {e}", path.display()))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("icacls failed on {}: {}", path.display(), stderr.trim()));
+    }
     Ok(())
 }

@@ -1,6 +1,7 @@
 // Read-only virtual disk mount command powered by pipelined loopback NFSv3.
 use std::fs;
 use std::path::Path;
+#[cfg(not(windows))]
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -10,6 +11,24 @@ use tipiti_core::nfs3::Nfs3Server;
 use tipiti_core::vfs::{VfsOptions, VirtualFs};
 use tipiti_core::{ResourceConfig, format_size};
 
+#[derive(Clone, Copy)]
+enum HintOs {
+    Linux,
+    Macos,
+    Windows,
+}
+
+fn current_hint_os() -> HintOs {
+    if cfg!(target_os = "linux") {
+        HintOs::Linux
+    } else if cfg!(windows) {
+        HintOs::Windows
+    } else {
+        HintOs::Macos
+    }
+}
+
+#[cfg(any(not(windows), test))]
 fn nfs_opts(port: u16, linux: bool, nfs_ra: usize) -> String {
     if linux {
         format!("nolock,soft,intr,vers=3,tcp,rsize=1048576,actimeo=300,port={port},mountport={port},ro")
@@ -18,15 +37,22 @@ fn nfs_opts(port: u16, linux: bool, nfs_ra: usize) -> String {
     }
 }
 
-fn serve_only_hint(port: u16, linux: bool, nfs_ra: usize) -> String {
-    if linux {
-        format!("mount -t nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, true, nfs_ra))
-    } else {
-        format!("mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra))
+fn serve_only_hint(port: u16, os: HintOs, nfs_ra: usize) -> String {
+    match os {
+        HintOs::Linux => {
+            format!("mount -t nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, true, nfs_ra))
+        }
+        HintOs::Macos => {
+            format!("mount_nfs -o {} 127.0.0.1:/tipiti-{port} <mnt>", nfs_opts(port, false, nfs_ra))
+        }
+        HintOs::Windows => {
+            format!("mount -o anon,nolock,fileaccess=4 127.0.0.1:/tipiti-{port} Z:   (requires Windows Client for NFS or WSL2; SMB is not used)")
+        }
     }
 }
 
 fn mount_nfs(port: u16, mnt: &Path, nfs_ra: usize) -> Result<(), String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let export = format!("127.0.0.1:/tipiti-{port}");
     #[cfg(target_os = "macos")]
     let status = Command::new("/sbin/mount_nfs")
@@ -40,12 +66,23 @@ fn mount_nfs(port: u16, mnt: &Path, nfs_ra: usize) -> Result<(), String> {
         .arg(mnt)
         .status()
         .map_err(|e| format!("failed to run mount: {e}"))?;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let status: std::process::ExitStatus = return Err("direct mount unsupported on this OS; use --serve-only".into());
-    if !status.success() {
-        return Err(format!("mount_nfs exited with status {status}"));
+    #[cfg(windows)]
+    {
+        let _ = (port, mnt, nfs_ra);
+        return Err("direct mount is unsupported on Windows (SMB is not used); use --serve-only for loopback TCP NFSv3 (Windows Client for NFS or WSL2)".into());
     }
-    Ok(())
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        let _ = (port, mnt, nfs_ra);
+        return Err("direct mount unsupported on this OS; use --serve-only".into());
+    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        if !status.success() {
+            return Err(format!("mount_nfs exited with status {status}"));
+        }
+        Ok(())
+    }
 }
 
 fn unmount_nfs(mnt: &Path) {
@@ -53,6 +90,8 @@ fn unmount_nfs(mnt: &Path) {
     let _ = Command::new("/sbin/umount").arg(mnt).status();
     #[cfg(target_os = "linux")]
     let _ = Command::new("umount").arg(mnt).status();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = mnt;
 }
 
 pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
@@ -97,7 +136,7 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
             opts.archive.display(), files, format_size(raw_bytes), port,
             format_size(opts.cache_bytes as u64), buf_label, opts.workers, ra_label, opts.max_clients
         );
-        println!("hint: {}", serve_only_hint(port, cfg!(target_os = "linux"), nfs_ra));
+        println!("hint: {}", serve_only_hint(port, current_hint_os(), nfs_ra));
     } else if let Some(mnt) = &opts.mountpoint {
         fs::create_dir_all(mnt).map_err(|e| format!("create mountpoint {}: {e}", mnt.display()))?;
         if let Err(e) = mount_nfs(port, mnt, nfs_ra) {
@@ -140,16 +179,20 @@ mod tests {
 
     #[test]
     fn serve_only_hint_matches_target_os() {
-        let linux_hint = serve_only_hint(2049, true, 16);
+        let linux_hint = serve_only_hint(2049, super::HintOs::Linux, 16);
         assert!(linux_hint.starts_with("mount -t nfs -o nolock,"));
         assert!(!linux_hint.contains("mount_nfs"));
         assert!(!linux_hint.contains("nolocks"));
         assert!(!linux_hint.contains("deadtimeout"));
         assert!(!linux_hint.contains("readahead"));
 
-        let mac_hint = serve_only_hint(2049, false, 16);
+        let mac_hint = serve_only_hint(2049, super::HintOs::Macos, 16);
         assert!(mac_hint.starts_with("mount_nfs -o nolocks,"));
         assert!(mac_hint.contains("deadtimeout=5"));
         assert!(mac_hint.contains("readahead=16"));
+
+        let win_hint = serve_only_hint(2049, super::HintOs::Windows, 16);
+        assert!(win_hint.contains("127.0.0.1:/tipiti-2049"));
+        assert!(win_hint.contains("SMB is not used"));
     }
 }

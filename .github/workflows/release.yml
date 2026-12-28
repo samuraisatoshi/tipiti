@@ -20,13 +20,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS aarch64 is built locally via scripts/release-macos.sh to avoid hosted runner queue timeouts.
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            msvc_arch: x64
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            msvc_arch: ARM64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,15 +39,35 @@ jobs:
       - name: Install libzstd (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libzstd-dev
-      - name: Install libzstd (macOS)
-        if: runner.os == 'macOS'
-        run: brew install zstd
+      - name: Build static libzstd (Windows MSVC /MT)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git "$env:RUNNER_TEMP\zstd"
+          cmake -S "$env:RUNNER_TEMP\zstd\build\cmake" -B "$env:RUNNER_TEMP\zstd-build" -A "${{ matrix.msvc_arch }}" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+            -DZSTD_USE_STATIC_RUNTIME=ON `
+            -DZSTD_BUILD_STATIC=ON `
+            -DZSTD_BUILD_SHARED=OFF `
+            -DZSTD_BUILD_PROGRAMS=OFF `
+            -DZSTD_BUILD_TESTS=OFF
+          cmake --build "$env:RUNNER_TEMP\zstd-build" --config Release --parallel
+          $lib = Get-ChildItem -Path "$env:RUNNER_TEMP\zstd-build" -Recurse -File | Where-Object { $_.Name -in @("zstd_static.lib", "zstd.lib") } | Select-Object -First 1
+          if (-not $lib) { throw "static zstd library not found" }
+          "ZSTD_LIB_DIR=$($lib.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZSTD_LIB_NAME=$($lib.BaseName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ZSTD_STATIC=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RUSTFLAGS=-C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - run: cargo test --workspace --locked
       - run: cargo build --locked --release -p tipiti-cli --target ${{ matrix.target }}
-      - name: Package
+      - name: Package (Linux)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           TAG="${{ inputs.tag || github.ref_name }}"
           name="tipiti-${TAG}-${{ matrix.target }}"
@@ -51,10 +76,26 @@ jobs:
           cp LICENSE "$name/LICENSE"
           chmod 755 "$name/tipiti"
           tar -czf "$name.tar.gz" "$name"
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          $name = "tipiti-$tag-${{ matrix.target }}"
+          New-Item -ItemType Directory -Path $name | Out-Null
+          Copy-Item "target\${{ matrix.target }}\release\tipiti.exe" "$name\tipiti.exe"
+          Copy-Item "LICENSE" "$name\LICENSE"
+          Compress-Archive -Path $name -DestinationPath "$name.zip" -Force
       - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
         with:
           name: ${{ matrix.target }}
           path: tipiti-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ${{ matrix.target }}
+          path: tipiti-*.zip
 
   publish:
     name: publish
@@ -74,7 +115,7 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd dist
-          sha256sum tipiti-*.tar.gz > SHA256SUMS
+          sha256sum tipiti-*.tar.gz tipiti-*.zip > SHA256SUMS
           cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
@@ -82,5 +123,6 @@ jobs:
           body_path: docs/releases/${{ inputs.tag || github.ref_name }}.md
           files: |
             dist/tipiti-*.tar.gz
+            dist/tipiti-*.zip
             dist/SHA256SUMS
           name: Tipiti ${{ inputs.tag || github.ref_name }}

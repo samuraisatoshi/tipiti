@@ -85,6 +85,90 @@ jobs:
             - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
             - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         timeout-minutes: 25
+    windows-x64:
+        name: windows-latest x86_64 clippy + test
+        runs-on: windows-latest
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - uses: actions/checkout@v4
+            - name: Build static libzstd (MSVC /MT, x64)
+              run: |
+                git clone --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git "$env:RUNNER_TEMP\zstd"
+                cmake -S "$env:RUNNER_TEMP\zstd\build\cmake" -B "$env:RUNNER_TEMP\zstd-build" -A x64 `
+                  -DCMAKE_BUILD_TYPE=Release `
+                  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+                  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+                  -DZSTD_USE_STATIC_RUNTIME=ON `
+                  -DZSTD_BUILD_STATIC=ON `
+                  -DZSTD_BUILD_SHARED=OFF `
+                  -DZSTD_BUILD_PROGRAMS=OFF `
+                  -DZSTD_BUILD_TESTS=OFF
+                cmake --build "$env:RUNNER_TEMP\zstd-build" --config Release --parallel
+                $lib = Get-ChildItem -Path "$env:RUNNER_TEMP\zstd-build" -Recurse -File | Where-Object { $_.Name -in @("zstd_static.lib", "zstd.lib") } | Select-Object -First 1
+                if (-not $lib) { throw "static zstd library not found" }
+                "ZSTD_LIB_DIR=$($lib.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "ZSTD_LIB_NAME=$($lib.BaseName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "ZSTD_STATIC=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "RUSTFLAGS=-C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                components: clippy
+                targets: x86_64-pc-windows-msvc
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo test --workspace --locked
+            - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+            - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+            - run: cargo build --locked --release -p tipiti-cli --target x86_64-pc-windows-msvc
+            - name: Smoke-test tipiti.exe (x64)
+              run: |
+                & "target\x86_64-pc-windows-msvc\release\tipiti.exe" --version
+                & "target\x86_64-pc-windows-msvc\release\tipiti.exe" probe
+                & "target\x86_64-pc-windows-msvc\release\tipiti.exe" help --manifest
+        timeout-minutes: 30
+    windows-arm64:
+        name: windows-11-arm ARM64 clippy + test
+        runs-on: windows-11-arm
+        defaults:
+            run:
+                shell: pwsh
+        steps:
+            - uses: actions/checkout@v4
+            - name: Build static libzstd (MSVC /MT, ARM64)
+              run: |
+                git clone --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git "$env:RUNNER_TEMP\zstd"
+                cmake -S "$env:RUNNER_TEMP\zstd\build\cmake" -B "$env:RUNNER_TEMP\zstd-build" -A ARM64 `
+                  -DCMAKE_BUILD_TYPE=Release `
+                  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+                  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+                  -DZSTD_USE_STATIC_RUNTIME=ON `
+                  -DZSTD_BUILD_STATIC=ON `
+                  -DZSTD_BUILD_SHARED=OFF `
+                  -DZSTD_BUILD_PROGRAMS=OFF `
+                  -DZSTD_BUILD_TESTS=OFF
+                cmake --build "$env:RUNNER_TEMP\zstd-build" --config Release --parallel
+                $lib = Get-ChildItem -Path "$env:RUNNER_TEMP\zstd-build" -Recurse -File | Where-Object { $_.Name -in @("zstd_static.lib", "zstd.lib") } | Select-Object -First 1
+                if (-not $lib) { throw "static zstd library not found" }
+                "ZSTD_LIB_DIR=$($lib.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "ZSTD_LIB_NAME=$($lib.BaseName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "ZSTD_STATIC=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                "RUSTFLAGS=-C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                components: clippy
+                targets: aarch64-pc-windows-msvc
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo test --workspace --locked
+            - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
+            - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+            - run: cargo build --locked --release -p tipiti-cli --target aarch64-pc-windows-msvc
+            - name: Smoke-test tipiti.exe (ARM64)
+              run: |
+                & "target\aarch64-pc-windows-msvc\release\tipiti.exe" --version
+                & "target\aarch64-pc-windows-msvc\release\tipiti.exe" probe
+                & "target\aarch64-pc-windows-msvc\release\tipiti.exe" help --manifest
+        timeout-minutes: 30
     x86-bench-smoke:
         if: github.event_name == 'workflow_dispatch' && inputs.run_x86_bench == true
         name: ubuntu-latest x86_64 quick benchmark (manual)

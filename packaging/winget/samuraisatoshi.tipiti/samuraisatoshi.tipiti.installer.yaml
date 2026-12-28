@@ -1,0 +1,22 @@
+PackageIdentifier: samuraisatoshi.tipiti
+PackageVersion: 1.8.2
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: tipiti.exe
+    PortableCommandAlias: tipiti
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-x86_64-pc-windows-msvc.zip
+    InstallerSha256: PENDING_RELEASE_SHA256
+    NestedInstallerFiles:
+      - RelativeFilePath: tipiti-v1.8.2-x86_64-pc-windows-msvc\tipiti.exe
+        PortableCommandAlias: tipiti
+  - Architecture: arm64
+    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.8.2/tipiti-v1.8.2-aarch64-pc-windows-msvc.zip
+    InstallerSha256: PENDING_RELEASE_SHA256
+    NestedInstallerFiles:
+      - RelativeFilePath: tipiti-v1.8.2-aarch64-pc-windows-msvc\tipiti.exe
+        PortableCommandAlias: tipiti
+ManifestType: installer
+ManifestVersion: 1.6.0

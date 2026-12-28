@@ -86,7 +86,7 @@ fn embedded_help_works_standalone_and_verifies_pins() {
 #[test]
 fn detects_tampered_rodata_inside_binary() {
     let d = temp_dir("bin_tamper");
-    let copy = d.join("tipiti_tampered");
+    let copy = d.join(format!("tipiti_tampered{}", std::env::consts::EXE_SUFFIX));
     let mut bytes = fs::read(tipiti_bin()).unwrap();
     let needle = b"TIPITI-AGENT-GUIDE-V1";
     let pos = bytes.windows(needle.len()).position(|w| w == needle).expect("embedded marker in binary");

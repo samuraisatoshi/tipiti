@@ -1,10 +1,18 @@
 // Bounded-RAM parallel entry extraction with XXH64 verification and atomic temp-file rollback.
 use std::fs::{self, File};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use tipiti_core::format::{ALGO_MULTIPLANE, BlockRecord, decode_block};
 use tipiti_core::{ArchiveEntry, ArchiveReader, Xxh64Hasher, validate_entry_path};
+
+pub fn file_mode(meta: &fs::Metadata) -> u32 {
+    #[cfg(unix)]
+    { meta.permissions().mode() }
+    #[cfg(not(unix))]
+    { let _ = meta; 0o100644 }
+}
 
 pub struct AtomicExtractTx {
     created_dirs: Vec<PathBuf>,
@@ -68,7 +76,10 @@ impl AtomicExtractTx {
                 }
                 return Err(format!("commit {}: {e}", final_path.display()));
             }
+            #[cfg(unix)]
             let _ = fs::set_permissions(&final_path, fs::Permissions::from_mode(mode & 0o777));
+            #[cfg(not(unix))]
+            let _ = mode;
             summary.push((rel, written));
         }
         Ok(summary)

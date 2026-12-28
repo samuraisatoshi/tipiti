@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
@@ -254,7 +254,7 @@ fn run_create_streaming(
     let lossy_on = opts.policy.any_lossy_enabled();
     for (rel, full_path) in inputs {
         let meta = fs::metadata(&full_path).map_err(|e| format!("stat {}: {e}", full_path.display()))?;
-        let mode = meta.permissions().mode();
+        let mode = extract_par::file_mode(&meta);
         let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_nanos() as i64).unwrap_or(0);
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;

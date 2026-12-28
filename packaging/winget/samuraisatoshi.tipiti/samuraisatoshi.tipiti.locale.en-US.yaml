@@ -1,0 +1,18 @@
+PackageIdentifier: samuraisatoshi.tipiti
+PackageVersion: 1.8.2
+PackageLocale: en-US
+Publisher: samuraisatoshi
+PublisherUrl: https://github.com/samuraisatoshi
+PackageName: Tipiti
+PackageUrl: https://github.com/samuraisatoshi/tipiti
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/samuraisatoshi/tipiti/blob/main/LICENSE
+ShortDescription: Domain-aware archival container over zstd with read-only NFSv3 mount and PQC hybrid encryption.
+Description: >-
+  Tipiti detects content ontology (RAW media, lossless video, PCM audio, logs,
+  NDJSON, and AI tensors) to compress tighter than generic tools without losing
+  a bit. On Windows, tipiti.exe ships as a single static binary with zero DLL
+  dependencies and supports mount --serve-only over loopback TCP NFSv3 (no SMB).
+ReleaseNotesUrl: https://github.com/samuraisatoshi/tipiti/releases/tag/v1.8.2
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

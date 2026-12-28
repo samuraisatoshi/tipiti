@@ -21,5 +21,6 @@ tipiti mount <archive.tipiti> --serve-only [options]
 ## OS Mount Hints (`--serve-only`)
 - **Linux:** `mount -t nfs -o nolock,soft,intr,vers=3,tcp,rsize=1048576,actimeo=300,port=<PORT>,mountport=<PORT>,ro 127.0.0.1:/tipiti-<PORT> <mnt>`
 - **macOS:** `mount_nfs -o nolocks,soft,intr,deadtimeout=5,vers=3,tcp,rsize=1048576,readahead=<RA>,acregmin=60,acregmax=300,acdirmin=60,acdirmax=300,port=<PORT>,mountport=<PORT>,ro 127.0.0.1:/tipiti-<PORT> <mnt>`
+- **Windows (`--serve-only`):** `mount -o anon,nolock,fileaccess=4 127.0.0.1:/tipiti-<PORT> Z:` (requires Windows Client for NFS or WSL2; SMB is not used)
 
 Send `SIGTERM` or `Ctrl-C` for clean unmount and shutdown statistics.
