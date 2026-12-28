@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "tipiti-cli"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "tipiti-core",
  "tipiti-crypto",
@@ -467,11 +467,11 @@ dependencies = [
 
 [[package]]
 name = "tipiti-core"
-version = "1.8.1"
+version = "1.8.2"
 
 [[package]]
 name = "tipiti-crypto"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "tipiti-hw"
-version = "1.8.1"
+version = "1.8.2"
 
 [[package]]
 name = "typenum"
