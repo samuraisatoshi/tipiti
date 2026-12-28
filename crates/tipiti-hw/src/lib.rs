@@ -271,7 +271,7 @@ mod win_os {
         } else {
             path.to_path_buf()
         };
-        while !probe_path.exists() {
+        while !probe_path.exists() || !probe_path.is_dir() {
             match probe_path.parent() {
                 Some(p) if !p.as_os_str().is_empty() => probe_path = p.to_path_buf(),
                 _ => {
