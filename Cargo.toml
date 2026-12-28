@@ -11,4 +11,4 @@ members = [
 version = "1.8.0"
 edition = "2024"
 rust-version = "1.88"
-license-file = "LICENSE"
+license = "AGPL-3.0-only"

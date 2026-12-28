@@ -24,6 +24,7 @@ wc -l crates/*/src/*.rs
 
 Open pull requests against `dev` using focused topic branches (`feature/<topic>` or `fix/<defect>`).
 
-## License & AI-Assisted Contributions
-- **Inbound = Outbound (`LicenseRef-Tipiti-MITNC-1.0`):** Contributions are accepted under [LICENSE](LICENSE) — no separate CLA is required.
-- **AI coding assistants welcome:** Independent contributors may author, test, and submit pull requests using their own chosen tools or AI models (including Anthropic models such as Claude or Opus configured for non-Anthropic use / training opt-out). Section 4 (`MITNC-1.0`) bars Anthropic scraping and training, not independent developers contributing to Tipiti.
+## License, CLA & AI-Assisted Contributions
+- **100% OSI Open Source (`AGPL-3.0-only`):** Tipiti is licensed under [LICENSE](LICENSE), with optional commercial exceptions and enterprise support under [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+- **Contributor License Agreement (`CLA.md`):** Contributors retain their copyright and agree to [CLA.md](CLA.md) so Tipiti can remain dual-licensed. Include `I agree to the Tipiti CLA (CLA.md).` in your first pull request.
+- **AI coding assistants welcome:** You may author, test, and submit pull requests using your own chosen tools or AI assistants, provided you review the code, pass all verification gates, and hold the right to submit it under [CLA.md](CLA.md).
