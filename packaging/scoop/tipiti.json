@@ -1,18 +1,18 @@
 {
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Domain-aware archival container over zstd with zero-extraction read-only NFSv3 mount, remote HTTP Range, and PQC hybrid encryption.",
   "homepage": "https://github.com/samuraisatoshi/tipiti",
   "license": "AGPL-3.0-only",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.0/tipiti-v1.9.0-x86_64-pc-windows-msvc.zip",
-      "hash": "7ff5456a7058402a5133f1fbff3869ccca19a960bd0ec27cf78eeccaccca37b1",
-      "extract_dir": "tipiti-v1.9.0-x86_64-pc-windows-msvc"
+      "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.1/tipiti-v1.9.1-x86_64-pc-windows-msvc.zip",
+      "hash": "cf29fddc5481fdff492340821407933a94812af3ec5afe27c286fd42277788d6",
+      "extract_dir": "tipiti-v1.9.1-x86_64-pc-windows-msvc"
     },
     "arm64": {
-      "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.0/tipiti-v1.9.0-aarch64-pc-windows-msvc.zip",
-      "hash": "64ac86c9b178e8b53a69494c98c2e9eeb0d9b1e6bfca688f871f5899a8e8bfd1",
-      "extract_dir": "tipiti-v1.9.0-aarch64-pc-windows-msvc"
+      "url": "https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.1/tipiti-v1.9.1-aarch64-pc-windows-msvc.zip",
+      "hash": "3ae545305f91c74e7b23f5c26461e36d9d722d4d33669ea91c9034c71f7d8fab",
+      "extract_dir": "tipiti-v1.9.1-aarch64-pc-windows-msvc"
     }
   },
   "bin": "tipiti.exe",

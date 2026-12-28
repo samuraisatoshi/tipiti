@@ -1,5 +1,5 @@
 PackageIdentifier: samuraisatoshi.tipiti
-PackageVersion: 1.9.0
+PackageVersion: 1.9.1
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -7,16 +7,16 @@ NestedInstallerFiles:
     PortableCommandAlias: tipiti
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.0/tipiti-v1.9.0-x86_64-pc-windows-msvc.zip
-    InstallerSha256: 7FF5456A7058402A5133F1FBFF3869CCCA19A960BD0EC27CF78EECCACCCA37B1
+    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.1/tipiti-v1.9.1-x86_64-pc-windows-msvc.zip
+    InstallerSha256: CF29FDDC5481FDFF492340821407933A94812AF3EC5AFE27C286FD42277788D6
     NestedInstallerFiles:
-      - RelativeFilePath: tipiti-v1.9.0-x86_64-pc-windows-msvc\tipiti.exe
+      - RelativeFilePath: tipiti-v1.9.1-x86_64-pc-windows-msvc\tipiti.exe
         PortableCommandAlias: tipiti
   - Architecture: arm64
-    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.0/tipiti-v1.9.0-aarch64-pc-windows-msvc.zip
-    InstallerSha256: 64AC86C9B178E8B53A69494C98C2E9EEB0D9B1E6BFCA688F871F5899A8E8BFD1
+    InstallerUrl: https://github.com/samuraisatoshi/tipiti/releases/download/v1.9.1/tipiti-v1.9.1-aarch64-pc-windows-msvc.zip
+    InstallerSha256: 3AE545305F91C74E7B23F5C26461E36D9D722D4D33669EA91C9034C71F7D8FAB
     NestedInstallerFiles:
-      - RelativeFilePath: tipiti-v1.9.0-aarch64-pc-windows-msvc\tipiti.exe
+      - RelativeFilePath: tipiti-v1.9.1-aarch64-pc-windows-msvc\tipiti.exe
         PortableCommandAlias: tipiti
 ManifestType: installer
 ManifestVersion: 1.6.0

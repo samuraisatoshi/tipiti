@@ -1,5 +1,5 @@
 PackageIdentifier: samuraisatoshi.tipiti
-PackageVersion: 1.9.0
+PackageVersion: 1.9.1
 PackageLocale: en-US
 Publisher: samuraisatoshi
 PublisherUrl: https://github.com/samuraisatoshi
@@ -13,6 +13,6 @@ Description: >-
   NDJSON, and AI tensors) to compress tighter than generic tools without losing
   a bit. On Windows, tipiti.exe ships as a single static binary with zero DLL
   dependencies and supports mount --serve-only over loopback TCP NFSv3 (no SMB).
-ReleaseNotesUrl: https://github.com/samuraisatoshi/tipiti/releases/tag/v1.9.0
+ReleaseNotesUrl: https://github.com/samuraisatoshi/tipiti/releases/tag/v1.9.1
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
