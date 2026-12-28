@@ -1,4 +1,4 @@
-Tipiti Open-Source License (MIT + MITNC-1.0 Clause) & Enterprise Support Model
+Tipiti Source-Available License (Personal, Research & Solo Professional + MITNC-1.0 Clause) & Commercial Licensing
 SPDX-License-Identifier: LicenseRef-Tipiti-MITNC-1.0
 
 Copyright (c) 2026, Júlio Fábio Chagas (Samuraisatoshi)
@@ -9,37 +9,64 @@ documentation, specifications, benchmarks, datasets, weights, configurations,
 and associated files contained in this repository, as well as any modifications
 or derivative works thereof (collectively, the "Work").
 
-1. PERMISSIVE OPEN-SOURCE GRANT (PERSONAL, RESEARCH & COMMERCIAL PRODUCTION USE).
-Subject to compliance with Sections 2 and 4, permission is hereby granted, free
-of charge, to any person or entity — EXCEPT any Excluded Party defined in
-Section 4 — obtaining a copy of the Work to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Work — including in personal,
-academic, non-commercial, and commercial products, SaaS, cloud infrastructure,
-and production environments — without royalties or evaluation time limits,
-provided that the copyright notice above, this entire license (including
-Sections 2 and 4), and the MITNC-1.0 notice flow-down are included in all
-copies or substantial portions of the Work. Any purported license or sublicense
-to an Excluded Party is void.
+1. FREE GRANT (PERSONAL, ACADEMIC, NON-PROFIT, EVALUATION & INDEPENDENT SOLO PROFESSIONALS).
+Subject to compliance with Sections 2, 3, and 4, a royalty-free, non-exclusive,
+non-transferable license is hereby granted to any person — EXCEPT any Excluded
+Party defined in Section 4 — obtaining a copy of the Work to use, copy, modify,
+merge, and distribute copies of the Work strictly for the following purposes:
 
-2. TRADEMARK RESERVATION (RED HAT / CANONICAL UBUNTU MODEL).
-While the source code and binaries of the Work are freely usable and modifiable
-under Section 1, this license does NOT grant any right to use the "Tipiti" name,
-wordmarks, logos (including docs/assets/tipiti-logo.svg and
-docs/assets/tipiti-banner.svg), or official release branding. Modified builds,
-forks, or third-party commercial distributions and services may NOT use the
-"Tipiti" trademarks in any manner that implies official origin, certification,
-maintenance, or endorsement by the Copyright Holder without prior written
-authorization.
+(a) Personal and non-commercial use;
+(b) Academic, educational, scientific research, and non-profit use;
+(c) Independent solo professional use ("profissional autônomo" / sole individual
+    practitioner): a natural person operating strictly individually on their own
+    behalf — such as an independent developer, freelance photographer,
+    videomaker, consultant, or sole practitioner with no employees, contractors,
+    or partner team — using the Work as a tool in their own individual
+    workflow. This grant excludes multi-person companies, agencies, studios,
+    corporations, partnerships, commercial redistribution, managed services, and
+    SaaS hosting; and
+(d) A single, non-renewable thirty (30) calendar-day internal evaluation and
+    benchmarking period by a commercial organization, measured from its first
+    download, build, or execution of the Work (unless extended in writing by the
+    Copyright Holder), solely to assess the Work prior to obtaining a Commercial
+    License under Section 2. During this 30-day evaluation period, the Work may
+    NOT be deployed into production, used for live internal operations, embedded
+    in any product or service, or used to serve, process data for, or deliver
+    results to clients, customers, or external end users. Upon expiration of the
+    30-day period, the organization must either obtain a written Commercial
+    License under Section 2 or immediately cease all use and delete all copies
+    of the Work.
 
-3. ENTERPRISE SUPPORT SUBSCRIPTIONS & CERTIFIED SERVICES (SUPPORT-BASED MODEL).
-Inspired by the Red Hat / Canonical (Ubuntu Pro) model, the community source
-code and builds are provided free of charge on an "AS IS" basis under Section 6,
-without warranty, SLA, or maintenance commitment. Optional paid Enterprise
-Support Subscriptions — covering production SLAs, long-term security backports
-(LTS / CVE maintenance), signed and certified enterprise binaries, PQC and
-compliance attestation, architecture consulting, custom codec engineering,
-indemnification, and official trademark licensing — are offered separately by
-Júlio Fábio Chagas / Samuraisatoshi (samuraisatoshi@cryptoworld.8shield.net).
+All copies or substantial portions of the Work must retain the copyright notice
+above, this entire license (including Sections 2, 3, and 4), and the MITNC-1.0
+notice flow-down. Any purported license or sublicense to an Excluded Party is
+void. The Work is provided free of charge under this Section on an "AS IS" basis
+as set forth in Section 6, without warranty, SLA, or maintenance commitment.
+
+2. COMMERCIAL LICENSING & ENTERPRISE SUPPORT SUBSCRIPTIONS.
+Any commercial use outside the scope of Section 1 — including any use,
+production deployment, internal operational use, embedding, commercial
+redistribution, managed service, SaaS, cloud infrastructure, or commercial
+product by any company, corporation, partnership, multi-person studio or agency,
+government enterprise, or commercial organization (any entity other than a sole
+individual acting strictly under Section 1(c)) — is NOT granted under Section 1
+and requires a separate written Commercial License from Júlio Fábio Chagas /
+Samuraisatoshi (samuraisatoshi@cryptoworld.8shield.net).
+
+Alongside commercial licensing, optional Enterprise Support Subscriptions
+(inspired by the Red Hat / Canonical Ubuntu Pro support model) cover production
+SLAs, long-term security backports (LTS / CVE maintenance), signed and certified
+enterprise binaries, PQC and compliance attestation, architecture consulting,
+custom codec engineering, indemnification, and official trademark licensing.
+
+3. TRADEMARK RESERVATION (RED HAT / CANONICAL UBUNTU MODEL).
+While the Work may be used and modified strictly within the grants of Sections 1
+or 2, this license does NOT grant any right to use the "Tipiti" name, wordmarks,
+logos (including docs/assets/tipiti-logo.svg and docs/assets/tipiti-banner.svg),
+or official release branding. Modified builds, forks, or third-party commercial
+distributions and services may NOT use the "Tipiti" trademarks in any manner
+that implies official origin, certification, maintenance, or endorsement by the
+Copyright Holder without prior written authorization.
 
 4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (MITNC-1.0 CLAUSE).
 This Section 4 is a limitation on the scope of the license grant and an express
