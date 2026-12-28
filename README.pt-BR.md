@@ -90,7 +90,7 @@ tipiti mount   gs://meu-bucket/ensaio.tipiti /mnt # Monta bucket remoto sob dema
 > [!TIP]
 > - **Arquivos `.raw` sem cabeçalho:** formatos com cabeçalho (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) são detectados automaticamente. Para `.raw` puro de sensor, passe `--raw-geom 4096x2160:rgb16le` para ativar o codec dedicado RAW 16-bit.
 > - **Ajuda offline embutida:** execute `tipiti <comando> --help` (ex.: `tipiti create --help`) ou `tipiti help` para consultar guias verificados por SHA-256.
-> - **Aviso sobre testes `s3://` / `gs://` (`v1.9.0`):** o acesso HTTP Range foi validado offline com servidores mock locais, mas ainda precisa de mais testes em ambientes reais AWS S3 e GCS — leia [`docs/releases/v1.9.0.md`](docs/releases/v1.9.0.md) e abra uma [issue no GitHub](https://github.com/samuraisatoshi/tipiti/issues) se encontrar problemas.
+> - **Guia e aviso `s3://` / `gs://` (`v1.9+`):** leia o [Guia HTTP Range Remoto](docs/REMOTE_HTTP_RANGE.md) (validado offline com mocks locais; ajude a testar AWS S3 e GCS reais abrindo [issues no GitHub](https://github.com/samuraisatoshi/tipiti/issues)).
 
 ---
 
@@ -108,6 +108,7 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 | --- | --- |
 | Tabelas completas de benchmark e script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Especificação binária (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
+| HTTP Range Remoto (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
 | Schema `tipiti.yaml` e guia para agentes LLM | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
 | Manual de marca, paleta e SVGs oficiais | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
 | Notas de release e checksums | [docs/releases/](docs/releases/) |

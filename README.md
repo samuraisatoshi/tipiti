@@ -90,7 +90,7 @@ tipiti mount   gs://my-bucket/shoot.tipiti /mnt  # Stream remote bucket blocks d
 > [!TIP]
 > - **Headerless `.raw` files:** formats with headers (`DNG`, `TIFF`, `PPM`, `PGM`, `EXR`, `DPX`) auto-detect. For raw sensor dumps without headers (`.raw`), pass `--raw-geom 4096x2160:rgb16le` to unlock dedicated 16-bit RAW compression.
 > - **Built-in help:** run `tipiti <command> --help` (e.g., `tipiti create --help`) or `tipiti help` for offline SHA-256-verified guides.
-> - **Remote `s3://` / `gs://` testing disclaimer (`v1.9.0`):** HTTP Range access is verified offline against local mocks, but needs broader live AWS S3 and GCS testing — see [`docs/releases/v1.9.0.md`](docs/releases/v1.9.0.md) and report findings via [GitHub Issues](https://github.com/samuraisatoshi/tipiti/issues).
+> - **Remote `s3://` / `gs://` guide & disclaimer (`v1.9+`):** see the [Remote HTTP Range Guide](docs/REMOTE_HTTP_RANGE.md) (validated offline on local mocks; help test live AWS S3 & GCS via [GitHub Issues](https://github.com/samuraisatoshi/tipiti/issues)).
 
 ---
 
@@ -108,6 +108,7 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 | --- | --- |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
+| Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
 | `tipiti.yaml` schema & LLM agent guide | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
 | Brand guidelines, palette & SVG assets | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
 | Release notes & checksums | [docs/releases/](docs/releases/) |
