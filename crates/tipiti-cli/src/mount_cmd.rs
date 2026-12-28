@@ -28,7 +28,6 @@ fn current_hint_os() -> HintOs {
     }
 }
 
-#[cfg(any(not(windows), test))]
 fn nfs_opts(port: u16, linux: bool, nfs_ra: usize) -> String {
     if linux {
         format!("nolock,soft,intr,vers=3,tcp,rsize=1048576,actimeo=300,port={port},mountport={port},ro")
