@@ -443,20 +443,25 @@ Measured on Apple M5 (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory,
 
 Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md).
 
-### 11.1 Phase 1 — `.tipiti.idx` Block-Pruned Search (`46.08 MiB` Mixed Corpus, 48× `1 MiB` Blocks)
+| ID | Host / OS / Kernel | CPU / Cores / SIMD | RAM | Storage / FS | Toolchain & `tipiti probe` Dispatch |
+| --- | --- | --- | --- | --- | --- |
+| **Host A** | `Mac17,2`, `macOS 27.2.1` (`26B131`), `Darwin 27.2.0 arm64` | `Apple M5`, `10` cores (`4P + 6E`), GPU `Apple M5` unified memory | `32 GiB` unified | `994.6 GB` SSD (`Apple Fabric`, `APFS`) | `rustc 1.100.1` · `dedup=gpu-zerocopy \| blocks=cpu-10c \| transpose=cpu-1c \| tensor_simd=neon` |
+| **Host B** | `Raspberry Pi 4 Model B Rev 1.5`, Debian, `Linux 6.18.60+rpt-rpi-v8 aarch64` | `4× ARM Cortex-A72` (`1.80 GHz` max) | `7,820 MiB` + `2 GiB zram0` | `477 GB` microSD (`mmcblk0p2`, `ext4`, `3.9 GiB tmpfs` `/tmp`) | `rustc 1.100.1` · `dedup=cpu \| blocks=cpu-4c \| transpose=cpu-1c \| tensor_simd=neon` |
+
+### 11.1 Phase 1 — `.tipiti.idx` Block-Pruned Search *(Host A: Apple M5, `46.08 MiB` Mixed Corpus, 48× `1 MiB` Blocks)*
 - Archive: `5.50 MiB` (`11.94%`), sidecar `.tipiti.idx`: `1.24 MiB` (`2.69%` of raw), `create` `689.7 ms`, `index build` `255.3 ms` (10 cores, Apple Silicon macOS release).
 - Local queries: **8.6×–16.4× faster** (`1–2 / 48` blocks decoded vs `48 / 48` full scan): Bloom UUID `20.1 ms` vs `172.8 ms`, JSON-LD `@type`+zone `14.4 ms` vs `148.1 ms`, `--since`/`--until`+`status>=500` `13.5 ms` vs `118.3 ms`, SQL dump `sql:table=orders`+ID `11.0 ms` vs `180.4 ms`, Log `level=error`+ID `14.8 ms` vs `155.1 ms`.
 - Loopback HTTP Range (Bloom UUID): **264,506 B** archive fetched vs **5,840,385 B** full scan (**95.5% less archive payload**; total incl. `.idx`: `1,640,274 B`, `21.1 ms` vs `157.4 ms`).
 - `TPQE v1` encrypted (`--passphrase`): `enc_idx=1,301,965 B`, `117.3 ms` total (`7 ms` query post-Argon2id), `2 / 48` blocks decoded, zero plaintext leakage.
 
-### 11.2 Phase 2 — `random-db` SQLite 3 Random Page Reads (`26.51 MiB`, 250k Rows + `idx_cust`)
+### 11.2 Phase 2 — `random-db` SQLite 3 Random Page Reads *(Host A: Apple M5, `26.51 MiB`, 250k Rows + `idx_cust`)*
 | Profile | Block / Level | Archive (Ratio) | Blocks | Encode (ms) | Avg Decoded / 4 KiB | Read Amp | 100 Cold Reads (ms) | p50 / p95 (ms) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 608.5 | 14,993,203 B | 3,660.4× | 943.9 | 9.60 / 12.26 |
 | `fast` | `1 MiB` / zstd-1 | 4.35 MiB (16.40%) | 27 | 76.2 | 1,048,576 B | 256.0× | 119.1 | 1.18 / 1.31 |
 | **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.32%) | 425 | 333.8 | **65,536 B** | **16.0×** | **21.0** | **0.20 / 0.25** |
 
-### 11.3 Linux ARM64 (Raspberry Pi 4 Cortex-A72) R6 Validation
+### 11.3 Linux ARM64 — Raspberry Pi 4 Cortex-A72 R6 Validation *(Host B)*
 - **Environment:** `Linux 6.18.60+rpt-rpi-v8 aarch64`, Raspberry Pi 4 Model B Rev 1.5 (`7,820 MiB` RAM), `sqlite3 3.55.0`, release build (`2026-12-29T02:09:59Z`). Raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
 - **Tests:** `cargo build --release -j 4` OK (`3m 25s`), `random_db_profile` `1/1` OK (`10.29s`), `search_index` `4/4` OK (`19.80s`).
 - **Phase 2a — Live Loopback NFSv3 `tipiti mount` + `sqlite3 ?mode=ro&immutable=1` + `drop_caches` (`26.51 MiB`, 250k rows + `idx_cust`, Parity `OK` on all 3 profiles):**
@@ -472,7 +477,7 @@ Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH
 - **Phase 2b — `VirtualFs` Cold Random Reads (100 probes):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
 - **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `449,340 B` / `2.91%`, 16× `1 MiB` blocks):** **7.8×–19.0× faster** (`15/16` blocks pruned): `bloom_uuid` `33.2` vs `258.5 ms`, `inv_jsonld_zone` `34.6` vs `298.0 ms`, `sql_table_id` `17.4` vs `330.0 ms`, `log_level_req` `39.1` vs `333.9 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).
 
-### 11.4 Multi-Scale (`500 MB` / `1 GB` / `3 GB`) Cross-Format Benchmark (JSON/ECS, SQLite 3, Parquet, ORC)
+### 11.4 Multi-Scale (`500 MB` / `1 GB` / `3 GB`) Cross-Format Benchmark *(Host A: Apple M5 — JSON/ECS, SQLite 3, Parquet, ORC)*
 Reproducible script: [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r6_multiscale.py) (Apple Silicon, 10 cores, `32 GiB` RAM, `duckdb 2.0.1`, `pyarrow 27.0.0`, `sqlite3 3.53.1`). Full tier-by-tier breakdown in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md) and [`benchmarks/out/r6_multiscale_500m_1g_3g.md`](../benchmarks/out/r6_multiscale_500m_1g_3g.md).
 
 **`3 GB` Tier (`12,000,000` identical events across every format):**

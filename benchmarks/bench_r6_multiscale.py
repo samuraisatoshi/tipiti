@@ -388,12 +388,43 @@ def bench_columnar(tdir: Path, paths: dict[str, Path], kind: str, vfs_bin: Path)
     return out
 
 
+def _sh(cmd: list[str]) -> str:
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return "unknown"
+
+
+def collect_hardware_info() -> dict:
+    uname = _sh(["uname", "-srm"])
+    if sys.platform == "darwin":
+        model, cpu = _sh(["sysctl", "-n", "hw.model"]), _sh(["sysctl", "-n", "machdep.cpu.brand_string"])
+        cores, ram_b = _sh(["sysctl", "-n", "hw.ncpu"]), _sh(["sysctl", "-n", "hw.memsize"])
+        os_ver = f"{_sh(['sw_vers', '-productName'])} {_sh(['sw_vers', '-productVersion'])} ({_sh(['sw_vers', '-buildVersion'])})"
+        disk_raw = _sh(["diskutil", "info", "/"])
+        storage = ", ".join(ln.split(":", 1)[1].strip() for ln in disk_raw.splitlines() if any(k in ln for k in ("Protocol:", "Disk Size:", "File System Personality:"))) or "unknown"
+    else:
+        model = _sh(["sh", "-c", "tr -d '\\0' </proc/device-tree/model 2>/dev/null || uname -m"])
+        cpu = _sh(["sh", "-c", "awk -F: '/Model name|model name/{gsub(/^ +/,\"\",$2); print $2; exit}' /proc/cpuinfo"])
+        cores = str(os.cpu_count() or 1)
+        ram_kib = _sh(["sh", "-c", "awk '/MemTotal/{print $2}' /proc/meminfo"])
+        ram_b = str(int(ram_kib) * 1024) if ram_kib.isdigit() else "0"
+        os_ver, storage = _sh(["sh", "-c", ". /etc/os-release 2>/dev/null && echo $PRETTY_NAME || uname -o"]), _sh(["findmnt", "-n", "-o", "SOURCE,FSTYPE", "/"])
+    ram_gib = f"{int(ram_b) / (1024**3):.2f} GiB" if ram_b.isdigit() and int(ram_b) > 0 else "unknown"
+    probe = _sh([str(TIPITI_BIN), "probe"])
+    dispatch = next((ln.split(":", 1)[1].strip() for ln in probe.splitlines() if ln.startswith("Dispatch:")), "unknown")
+    return {"os": os_ver, "kernel": uname, "model": model, "cpu": cpu, "cores": cores, "ram": ram_gib, "storage": storage, "rustc": _sh(["rustc", "--version"]), "probe_dispatch": dispatch}
+
+
 def render_markdown(data: dict) -> str:
+    hw = data.get("hardware", {})
     lines = [
         "# Tipiti R6 (`v1.10.0`) — Multi-Scale Benchmark (`500 MB` / `1 GB` / `3 GB`)",
         "",
         f"- **Date (UTC):** `{data['date_utc']}`",
-        f"- **Tipiti:** `{data['tipiti_version']}`",
+        f"- **Hardware:** `{hw.get('model','?')}` | `{hw.get('cpu','?')}` (`{hw.get('cores','?')}` cores) | `{hw.get('ram','?')}` RAM | `{hw.get('storage','?')}`",
+        f"- **OS / Kernel:** `{hw.get('os','?')}` (`{hw.get('kernel','?')}`) | `{hw.get('rustc','?')}`",
+        f"- **Tipiti / Dispatch:** `{data['tipiti_version']}` | `{hw.get('probe_dispatch','?')}`",
         f"- **Engines:** `duckdb {data['duckdb_version']}`, `pyarrow {data['pyarrow_version']}`, `sqlite3 {data['sqlite_version']}`",
         "",
     ]
@@ -462,6 +493,7 @@ def main():
         "duckdb_version": duckdb.__version__,
         "pyarrow_version": pa.__version__,
         "sqlite_version": sqlite3.sqlite_version,
+        "hardware": collect_hardware_info(),
         "tiers": [],
     }
     try:

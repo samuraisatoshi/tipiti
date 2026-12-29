@@ -76,9 +76,14 @@ HOST_INFO="$(uname -srm)"
 SQLITE_VER="$(sqlite3 --version | awk '{print $1}')"
 TIPITI_VER="$("$TIPITI_BIN" --version)"
 CPU_MODEL="$(awk -F: '/Model|model name/{gsub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo || echo unknown)"
+CPU_MAX_MHZ="$(lscpu 2>/dev/null | awk -F: '/CPU max MHz/{gsub(/^ +/,"",$2); print $2 " MHz"; exit}' || echo unknown)"
 RAM_MIB="$(awk '/MemTotal/{printf "%.0f", $2/1024}' /proc/meminfo)"
+STORAGE_INFO="$(findmnt -n -o SOURCE,FSTYPE / 2>/dev/null || echo unknown)"
+RUSTC_VER="$(rustc --version 2>/dev/null || echo unknown)"
+PROBE_DISPATCH="$("$TIPITI_BIN" probe 2>/dev/null | awk -F': ' '/^Dispatch:/{print $2; exit}' || echo unknown)"
 
-echo "==> Host: $HOST_INFO | $CPU_MODEL | ${RAM_MIB} MiB RAM | sqlite3 $SQLITE_VER"
+echo "==> Host: $HOST_INFO | $CPU_MODEL | ${RAM_MIB} MiB RAM | max ${CPU_MAX_MHZ} | ${STORAGE_INFO} | sqlite3 $SQLITE_VER"
+echo "==> Toolchain: $RUSTC_VER | $PROBE_DISPATCH"
 echo "==> Binary: $TIPITI_VER"
 
 # --- Generate 250,000-row SQLite 3 database (~26.5 MiB) ---
@@ -171,7 +176,8 @@ echo "  direct cold: Q1=${DIR_Q1_MS}ms (${DIR_Q1_OUT}) | Q2=${DIR_Q2_MS}ms (${DI
     echo "# Tipiti R6 (\`v1.10.0\`) — Raspberry Pi Live NFSv3 Mount & Search Report"
   fi
   echo
-  echo "- **Host:** \`$HOST_INFO\` — $CPU_MODEL (\`${RAM_MIB} MiB\` RAM)"
+  echo "- **Host:** \`$HOST_INFO\` — $CPU_MODEL (\`${RAM_MIB} MiB\` RAM, CPU max \`${CPU_MAX_MHZ}\`, storage \`${STORAGE_INFO}\`)"
+  echo "- **Toolchain / Probe:** \`${RUSTC_VER}\` | \`${PROBE_DISPATCH}\`"
   echo "- **Binary:** \`$TIPITI_VER\`"
   echo "- **SQLite:** \`$SQLITE_VER\` — \`orders.sqlite\` (\`$DB_BYTES B\`, 250,000 rows + \`idx_cust\`)"
   echo "- **Mode:** \`$([[ "$NO_SUDO" -eq 1 ]] && echo "no-sudo (serve-only + VirtualFs)" || echo "live sudo mount -t nfs + drop_caches")\`"

@@ -86,9 +86,16 @@ Both phases were formally modeled and exhaustively checked **before coding**:
 
 ---
 
-## 4. Measured Benchmarks (Apple Silicon macOS, Release Build)
+## 4. Measured Benchmarks (Release Build)
 
-### Phase 1 — `.tipiti.idx` Search Benchmark
+### Test Hardware Profiles
+
+| ID | Host / OS / Kernel | CPU / Cores / SIMD | RAM | Storage / FS | Toolchain & `tipiti probe` Dispatch |
+| --- | --- | --- | --- | --- | --- |
+| **Host A** | `Mac17,2`, `macOS 27.2.1` (`26B131`), `Darwin 27.2.0 arm64` | `Apple M5`, `10` cores (`4P + 6E`), GPU `Apple M5` unified memory | `32 GiB` unified | `994.6 GB` SSD (`Apple Fabric`, `APFS`) | `rustc 1.100.1` · `dedup=gpu-zerocopy \| blocks=cpu-10c \| transpose=cpu-1c \| tensor_simd=neon` |
+| **Host B** | `Raspberry Pi 4 Model B Rev 1.5`, Debian, `Linux 6.18.60+rpt-rpi-v8 aarch64` | `4× ARM Cortex-A72` (`1.80 GHz` max) | `7,820 MiB` + `2 GiB zram0` | `477 GB` microSD (`mmcblk0p2`, `ext4`, `3.9 GiB tmpfs` `/tmp`) | `rustc 1.100.1` · `dedup=cpu \| blocks=cpu-4c \| transpose=cpu-1c \| tensor_simd=neon` |
+
+### Phase 1 — `.tipiti.idx` Search Benchmark *(Host A: Apple M5)*
 - **Corpus:** `46.08 MiB` (`48,315,242 B`), mixed `events.jsonld` + `app.log` + `dump.sql`, `48` independent `1 MiB` blocks.
 - **Sizes & Build:** archive `5.50 MiB` (`5,768,337 B`, `11.94%`), sidecar `.tipiti.idx` `1.24 MiB` (`1,302,040 B`, **`2.69%` of raw**, `22.57%` of archive), `create` `689.7 ms`, `index build` `255.3 ms` (`187 ms` core, 10 cores).
 
@@ -122,7 +129,7 @@ Both phases were formally modeled and exhaustively checked **before coding**:
 
 *Provenance note:* Cold positional reads were measured via `VirtualFs` with 100% byte-exact parity against the uncompressed `orders.sqlite` file (`DIRECT_SQLITE3` query baseline: `50|252600` in `4.92 ms`). Live `mount_nfs` execution timed out (`> 60s`) inside the non-interactive macOS automation session and should be re-verified interactively on hosts where loopback NFSv3 mount is permitted.
 
-### Raspberry Pi 4 (Linux ARM64 Cortex-A72) Validation & Benchmarks
+### Raspberry Pi 4 (Linux ARM64 Cortex-A72) Validation & Benchmarks *(Host B)*
 
 Executed on **Raspberry Pi 4 Model B Rev 1.5** (`Linux 6.18.60+rpt-rpi-v8 aarch64`, `7,820 MiB` RAM, `sqlite3 3.55.0`, `rustc 1.100.1`, release build) via `./benchmarks/bench_r6_rpi.sh` (`live sudo mount -t nfs + drop_caches` on `2026-12-29T02:09:59Z`) and `--no-sudo` (`VirtualFs` cold reads). Full raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
 
@@ -164,7 +171,7 @@ On ARM64 Cortex-A72, `random-db` achieves **107.0× faster** total cold random r
 
 - **`TPQE v1` encrypted sidecar smoke:** PASS (zero plaintext leak, search matched `OrderFailedEvent`).
 
-### Multi-Scale Validation (`500 MB` / `1 GB` / `3 GB`) Across JSON/ECS, SQLite 3, Parquet & ORC
+### Multi-Scale Validation (`500 MB` / `1 GB` / `3 GB`) Across JSON/ECS, SQLite 3, Parquet & ORC *(Host A: Apple M5)*
 
 Measured on **Apple Silicon** (10 CPU cores, `32 GiB` RAM, macOS, `duckdb 2.0.1`, `pyarrow 27.0.0`, `sqlite3 3.53.1`, release build) via [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r6_multiscale.py). Raw report: [`benchmarks/out/r6_multiscale_500m_1g_3g.md`](../benchmarks/out/r6_multiscale_500m_1g_3g.md). Same canonical event dataset scaled to `2M` (`500MB`), `4M` (`1GB`), and `12M` (`3GB`) rows.
 
