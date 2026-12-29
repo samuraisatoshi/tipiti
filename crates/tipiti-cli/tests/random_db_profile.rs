@@ -31,7 +31,7 @@ fn build_sqlite_db(path: &PathBuf, rows: usize) {
     sql.push_str("COMMIT;\nCREATE INDEX idx_cust ON orders(customer_id);\n");
     let sql_path = path.with_extension("sql");
     fs::write(&sql_path, sql).unwrap();
-    let out = Command::new("/usr/bin/sqlite3")
+    let out = Command::new("sqlite3")
         .arg(path)
         .arg(format!(".read {}", sql_path.display()))
         .output()
@@ -187,9 +187,15 @@ fn bench_phase2_sqlite_profiles() {
 
     let q = "SELECT count(*), sum(amount) FROM orders WHERE customer_id = 'cust_001234';";
     let t_dir = std::time::Instant::now();
-    let direct = Command::new("/usr/bin/sqlite3").args([db.to_str().unwrap(), q]).output().unwrap();
+    let direct = Command::new("sqlite3").args([db.to_str().unwrap(), q]).output().unwrap();
     let direct_ms = t_dir.elapsed().as_secs_f64() * 1000.0;
     println!("DIRECT_SQLITE3: ok={} out={:?} ms={direct_ms:.2}", direct.status.success(), String::from_utf8_lossy(&direct.stdout).trim());
+
+    if std::env::var("TIPITI_SKIP_OS_MOUNT").as_deref() == Ok("1") {
+        println!("MOUNT_SQLITE3: skipped (TIPITI_SKIP_OS_MOUNT=1)");
+        let _ = fs::remove_dir_all(&dir);
+        return;
+    }
 
     let mnt = dir.join("mnt");
     fs::create_dir_all(&mnt).unwrap();
@@ -208,7 +214,7 @@ fn bench_phase2_sqlite_profiles() {
     if mounted {
         let uri = format!("file:{}/orders.sqlite?mode=ro&immutable=1", mnt.display());
         let tm = std::time::Instant::now();
-        let m_out = Command::new("/usr/bin/sqlite3").args([&uri, q]).output().unwrap();
+        let m_out = Command::new("sqlite3").args([&uri, q]).output().unwrap();
         let m_ms = tm.elapsed().as_secs_f64() * 1000.0;
         println!("MOUNT_SQLITE3: ok={} out={:?} ms={m_ms:.2} match={}", m_out.status.success(), String::from_utf8_lossy(&m_out.stdout).trim(), m_out.stdout == direct.stdout);
         let _ = Command::new("/sbin/umount").arg(&mnt).output();

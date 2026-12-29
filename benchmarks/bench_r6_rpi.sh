@@ -5,6 +5,19 @@
 set -euo pipefail
 export LC_ALL=C
 export LC_NUMERIC=C
+export PATH="$HOME/.cargo/bin:$HOME/.linuxbrew/bin:/usr/sbin:/sbin:$PATH"
+
+NO_SUDO=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-sudo) NO_SUDO=1 ;;
+    *) echo "ERROR: unknown argument: $arg (usage: $0 [--no-sudo])" >&2; exit 2 ;;
+  esac
+done
+if [[ "$NO_SUDO" -eq 0 && ! -t 0 ]] && ! sudo -n true 2>/dev/null; then
+  echo "==> Non-interactive shell without passwordless sudo detected; enabling --no-sudo."
+  NO_SUDO=1
+fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -17,7 +30,7 @@ OUT_MD="${OUT_MD:-$REPO_ROOT/benchmarks/out/r6_rpi4_live_mount.md}"
 SRV_PID=""
 
 cleanup() {
-  if [[ -n "${MNT:-}" ]] && mountpoint -q "$MNT" 2>/dev/null; then
+  if [[ "${NO_SUDO:-0}" -eq 0 && -n "${MNT:-}" ]] && mountpoint -q "$MNT" 2>/dev/null; then
     sudo umount -l "$MNT" 2>/dev/null || true
   fi
   if [[ -n "${SRV_PID:-}" ]]; then
@@ -36,7 +49,7 @@ MISSING=()
 for tool in sqlite3 python3; do
   command -v "$tool" >/dev/null 2>&1 || MISSING+=("$tool")
 done
-if [[ ! -x /sbin/mount.nfs && ! -x /usr/sbin/mount.nfs ]]; then
+if [[ "$NO_SUDO" -eq 0 && ! -x /sbin/mount.nfs && ! -x /usr/sbin/mount.nfs ]]; then
   MISSING+=("nfs-common")
 fi
 if [[ ${#MISSING[@]} -gt 0 ]]; then
@@ -45,8 +58,12 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
   exit 1
 fi
 
-echo "==> Requesting sudo credentials once for NFSv3 loopback mount and drop_caches..."
-sudo -v
+if [[ "$NO_SUDO" -eq 0 ]]; then
+  echo "==> Requesting sudo credentials once for NFSv3 loopback mount and drop_caches..."
+  sudo -v
+else
+  echo "==> Running in --no-sudo mode (live sudo mount -t nfs & drop_caches skipped)."
+fi
 
 if [[ ! -x "$TIPITI_BIN" ]]; then
   echo "==> Building tipiti release binary (-j 4)..."
@@ -119,6 +136,7 @@ PY
 }
 
 drop_caches() {
+  [[ "${NO_SUDO:-0}" -eq 1 ]] && return 0
   sync
   echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
 }
@@ -147,21 +165,36 @@ echo "  direct cold: Q1=${DIR_Q1_MS}ms (${DIR_Q1_OUT}) | Q2=${DIR_Q2_MS}ms (${DI
 
 # --- Prepare Markdown report ---
 {
-  echo "# Tipiti R6 (\`v1.10.0\`) — Raspberry Pi Live NFSv3 Mount & Search Report"
+  if [[ "$NO_SUDO" -eq 1 ]]; then
+    echo "# Tipiti R6 (\`v1.10.0\`) — Raspberry Pi Headless ARM64 Validation & Search Report"
+  else
+    echo "# Tipiti R6 (\`v1.10.0\`) — Raspberry Pi Live NFSv3 Mount & Search Report"
+  fi
   echo
   echo "- **Host:** \`$HOST_INFO\` — $CPU_MODEL (\`${RAM_MIB} MiB\` RAM)"
   echo "- **Binary:** \`$TIPITI_VER\`"
   echo "- **SQLite:** \`$SQLITE_VER\` — \`orders.sqlite\` (\`$DB_BYTES B\`, 250,000 rows + \`idx_cust\`)"
+  echo "- **Mode:** \`$([[ "$NO_SUDO" -eq 1 ]] && echo "no-sudo (serve-only + VirtualFs)" || echo "live sudo mount -t nfs + drop_caches")\`"
   echo "- **Date (UTC):** \`$(date -u '+%Y-%m-%dT%H:%M:%SZ')\`"
   echo
-  echo "## 1. Phase 2 — Live Loopback NFSv3 \`tipiti mount\` + \`sqlite3 ?mode=ro&immutable=1\`"
-  echo
-  echo "| Profile | Block / Level | Archive Size (Ratio) | Encode (ms) | Q1 Cold / Warm (ms) | Q2 Cold / Warm (ms) | Q3 Cold / Warm (ms) | Parity |"
-  echo "| --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |"
-  echo "| direct *(uncompressed)* | raw \`4 KiB\` pages | $((DB_BYTES / 1048576)) MiB (100.00%) | — | ${DIR_Q1_MS} / — | ${DIR_Q2_MS} / — | ${DIR_Q3_MS} / — | baseline |"
+  if [[ "$NO_SUDO" -eq 1 ]]; then
+    echo "## 1. Phase 2 — ARM64 Packing & \`tipiti mount --serve-only\` Listener Check"
+    echo
+    echo "> Live kernel \`sudo mount -t nfs\` + \`drop_caches\` skipped in headless mode. Run UKAR Runbook \`rpi4-r6-live-mount-bench\` for interactive NFSv3 mount timings."
+    echo
+    echo "| Profile | Block / Level | Archive Size (Ratio) | Encode (ms) | \`--serve-only\` TCP | Parity |"
+    echo "| --- | --- | ---: | ---: | :---: | :---: |"
+    echo "| direct *(uncompressed)* | raw \`4 KiB\` pages | $((DB_BYTES / 1048576)) MiB (100.00%) | — | — | baseline (Q1=${DIR_Q1_MS}ms, Q2=${DIR_Q2_MS}ms, Q3=${DIR_Q3_MS}ms) |"
+  else
+    echo "## 1. Phase 2 — Live Loopback NFSv3 \`tipiti mount\` + \`sqlite3 ?mode=ro&immutable=1\`"
+    echo
+    echo "| Profile | Block / Level | Archive Size (Ratio) | Encode (ms) | Q1 Cold / Warm (ms) | Q2 Cold / Warm (ms) | Q3 Cold / Warm (ms) | Parity |"
+    echo "| --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |"
+    echo "| direct *(uncompressed)* | raw \`4 KiB\` pages | $((DB_BYTES / 1048576)) MiB (100.00%) | — | ${DIR_Q1_MS} / — | ${DIR_Q2_MS} / — | ${DIR_Q3_MS} / — | baseline |"
+  fi
 } > "$OUT_MD"
 
-# --- Benchmark each compression profile over live NFSv3 mount ---
+# --- Benchmark each compression profile ---
 for PROF in balanced fast random-db; do
   ARCH="$WORK/orders_${PROF}.tipiti"
   echo "==> Packing --profile $PROF..."
@@ -180,6 +213,19 @@ PY
   "$TIPITI_BIN" mount --serve-only --port "$NFS_PORT" --cache-size 16M --workers 4 "$ARCH" >"$WORK/srv_${PROF}.log" 2>&1 &
   SRV_PID=$!
   wait_tcp "$NFS_PORT"
+
+  DESC="16 MiB / zstd-3"
+  [[ "$PROF" == "fast" ]] && DESC="1 MiB / zstd-1"
+  [[ "$PROF" == "random-db" ]] && DESC="64 KiB / zstd-1"
+
+  if [[ "$NO_SUDO" -eq 1 ]]; then
+    kill "$SRV_PID" 2>/dev/null || true
+    wait "$SRV_PID" 2>/dev/null || true
+    SRV_PID=""
+    echo "  $PROF: arch=$ARCH_MIB ($RATIO) enc=${ENC_MS}ms | serve-only TCP 127.0.0.1:$NFS_PORT OK"
+    echo "| \`$PROF\` | \`$DESC\` | $ARCH_MIB ($RATIO) | $ENC_MS | PASS (\`127.0.0.1:$NFS_PORT\`) | deferred (\`sudo\`) |" >> "$OUT_MD"
+    continue
+  fi
 
   sudo mount -t nfs -o "nolock,soft,vers=3,tcp,rsize=65536,actimeo=300,port=${NFS_PORT},mountport=${NFS_PORT},ro" "127.0.0.1:/tipiti-${NFS_PORT}" "$MNT"
   URI="file:${MNT}/orders.sqlite?mode=ro&immutable=1"
@@ -206,13 +252,23 @@ PY
   wait "$SRV_PID" 2>/dev/null || true
   SRV_PID=""
 
-  DESC="16 MiB / zstd-3"
-  [[ "$PROF" == "fast" ]] && DESC="1 MiB / zstd-1"
-  [[ "$PROF" == "random-db" ]] && DESC="64 KiB / zstd-1"
-
   echo "  $PROF: arch=$ARCH_MIB ($RATIO) enc=${ENC_MS}ms | Q1=${C1_MS}/${W1_MS}ms | Q2=${C2_MS}/${W2_MS}ms | Q3=${C3_MS}/${W3_MS}ms | PARITY OK"
   echo "| \`$PROF\` | \`$DESC\` | $ARCH_MIB ($RATIO) | $ENC_MS | $C1_MS / $W1_MS | $C2_MS / $W2_MS | $C3_MS / $W3_MS | OK |" >> "$OUT_MD"
 done
+
+if [[ "$NO_SUDO" -eq 1 ]]; then
+  echo "==> Running ARM64 VirtualFs cold random-read benchmark (TIPITI_SKIP_OS_MOUNT=1)..."
+  VFS_OUT="$(TIPITI_SKIP_OS_MOUNT=1 cargo test --release -j 4 -p tipiti-cli --test random_db_profile bench_phase2_sqlite_profiles -- --ignored --nocapture 2>&1)"
+  echo "$VFS_OUT"
+  {
+    echo
+    echo "### 1b. ARM64 \`VirtualFs\` Cold Random 4 KiB Reads (100 probes, 250k-row SQLite 3)"
+    echo
+    echo '```text'
+    echo "$VFS_OUT" | grep -E '^(SQLITE_DB:|PROFILE=|DIRECT_SQLITE3:|MOUNT_SQLITE3:)' || echo "$VFS_OUT"
+    echo '```'
+  } >> "$OUT_MD"
+fi
 
 # --- Phase 1: .tipiti.idx ARM64 smoke & benchmark ---
 echo "==> Running Phase 1 .tipiti.idx search benchmark..."

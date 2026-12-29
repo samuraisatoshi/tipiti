@@ -455,3 +455,10 @@ Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH
 | `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 608.5 | 14,993,203 B | 3,660.4× | 943.9 | 9.60 / 12.26 |
 | `fast` | `1 MiB` / zstd-1 | 4.35 MiB (16.40%) | 27 | 76.2 | 1,048,576 B | 256.0× | 119.1 | 1.18 / 1.31 |
 | **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.32%) | 425 | 333.8 | **65,536 B** | **16.0×** | **21.0** | **0.20 / 0.25** |
+
+### 11.3 Linux ARM64 (Raspberry Pi 4 Cortex-A72) R6 Validation
+- **Environment:** `Linux 6.18.60+rpt-rpi-v8 aarch64`, Raspberry Pi 4 Model B Rev 1.5 (`7,820 MiB` RAM), `sqlite3 3.55.0`, release build (`--no-sudo`). Raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
+- **Tests:** `cargo build --release -j 4` OK (`3m 25s`), `random_db_profile` `1/1` OK (`10.29s`), `search_index` `4/4` OK (`19.80s`).
+- **Phase 2 (`26.51 MiB` SQLite 3, 250k rows + `idx_cust`, 100 cold `VirtualFs` reads, `--serve-only` TCP `:12049` PASS on all 3 profiles):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
+- **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `448,479 B` / `2.90%`, 16× `1 MiB` blocks):** **7.7×–18.5× faster** (`15/16` blocks pruned): `bloom_uuid` `33.5` vs `258.0 ms`, `inv_jsonld_zone` `34.5` vs `296.5 ms`, `sql_table_id` `17.6` vs `325.1 ms`, `log_level_req` `39.7` vs `334.5 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).
+- **Interactive NFSv3 kernel mount:** deferred to UKAR Runbook `rpi4-r6-live-mount-bench` (`sudo mount -t nfs` + `drop_caches`).
