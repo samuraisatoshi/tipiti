@@ -457,8 +457,17 @@ Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH
 | **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.32%) | 425 | 333.8 | **65,536 B** | **16.0×** | **21.0** | **0.20 / 0.25** |
 
 ### 11.3 Linux ARM64 (Raspberry Pi 4 Cortex-A72) R6 Validation
-- **Environment:** `Linux 6.18.60+rpt-rpi-v8 aarch64`, Raspberry Pi 4 Model B Rev 1.5 (`7,820 MiB` RAM), `sqlite3 3.55.0`, release build (`--no-sudo`). Raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
+- **Environment:** `Linux 6.18.60+rpt-rpi-v8 aarch64`, Raspberry Pi 4 Model B Rev 1.5 (`7,820 MiB` RAM), `sqlite3 3.55.0`, release build (`2026-12-29T02:09:59Z`). Raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
 - **Tests:** `cargo build --release -j 4` OK (`3m 25s`), `random_db_profile` `1/1` OK (`10.29s`), `search_index` `4/4` OK (`19.80s`).
-- **Phase 2 (`26.51 MiB` SQLite 3, 250k rows + `idx_cust`, 100 cold `VirtualFs` reads, `--serve-only` TCP `:12049` PASS on all 3 profiles):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
-- **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `448,479 B` / `2.90%`, 16× `1 MiB` blocks):** **7.7×–18.5× faster** (`15/16` blocks pruned): `bloom_uuid` `33.5` vs `258.0 ms`, `inv_jsonld_zone` `34.5` vs `296.5 ms`, `sql_table_id` `17.6` vs `325.1 ms`, `log_level_req` `39.7` vs `334.5 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).
-- **Interactive NFSv3 kernel mount:** deferred to UKAR Runbook `rpi4-r6-live-mount-bench` (`sudo mount -t nfs` + `drop_caches`).
+- **Phase 2a — Live Loopback NFSv3 `tipiti mount` + `sqlite3 ?mode=ro&immutable=1` + `drop_caches` (`26.51 MiB`, 250k rows + `idx_cust`, Parity `OK` on all 3 profiles):**
+
+| Profile | Archive (Ratio) | Encode (ms) | Q1 Cold / Warm (ms) | Q2 Cold / Warm (ms) | Q3 Cold / Warm (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| direct *(raw)* | `26 MiB` (`100.00%`) | — | `101.25 / —` | `19.01 / —` | `6.53 / —` |
+| `balanced` (`16M` / zstd-3) | `5.36 MiB` (`20.20%`) | `2,021.0` | `388.89 / 6.77` | `3,428.15 / 19.28` | `118.89 / 6.44` |
+| `fast` (`1M` / zstd-1) | `4.39 MiB` (`16.54%`) | `534.2` | `635.88 / 6.88` | `12,243.65 / 19.64` | `479.07 / 6.49` |
+| **`random-db` (`64K` / zstd-1)** | `5.65 MiB` (`21.31%`) | `2,170.3` | **`136.23 / 6.93`** | **`267.26 / 19.45`** | **`9.03 / 6.59`** |
+
+  - Cold speedups (`random-db`): **2.9×–13.2× faster** than `balanced` and **4.7×–53.1× faster** than `fast` (`Q1` `1.35×`, `Q3` `1.38×` raw uncompressed disk). Warm cache matches direct SQLite within `< 0.7 ms`.
+- **Phase 2b — `VirtualFs` Cold Random Reads (100 probes):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
+- **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `449,340 B` / `2.91%`, 16× `1 MiB` blocks):** **7.8×–19.0× faster** (`15/16` blocks pruned): `bloom_uuid` `33.2` vs `258.5 ms`, `inv_jsonld_zone` `34.6` vs `298.0 ms`, `sql_table_id` `17.4` vs `330.0 ms`, `log_level_req` `39.1` vs `333.9 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).

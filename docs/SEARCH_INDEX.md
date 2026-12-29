@@ -124,29 +124,42 @@ Both phases were formally modeled and exhaustively checked **before coding**:
 
 ### Raspberry Pi 4 (Linux ARM64 Cortex-A72) Validation & Benchmarks
 
-Executed on **Raspberry Pi 4 Model B Rev 1.5** (`Linux 6.18.60+rpt-rpi-v8 aarch64`, `7,820 MiB` RAM, `sqlite3 3.55.0`, `rustc 1.100.1`, release build) via `./benchmarks/bench_r6_rpi.sh --no-sudo`. Full raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
+Executed on **Raspberry Pi 4 Model B Rev 1.5** (`Linux 6.18.60+rpt-rpi-v8 aarch64`, `7,820 MiB` RAM, `sqlite3 3.55.0`, `rustc 1.100.1`, release build) via `./benchmarks/bench_r6_rpi.sh` (`live sudo mount -t nfs + drop_caches` on `2026-12-29T02:09:59Z`) and `--no-sudo` (`VirtualFs` cold reads). Full raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
 
 - **Remote Build & Integration Tests:** `cargo build --release -j 4` OK (`3m 25s`); `random_db_profile` `1 passed; 0 failed; 1 ignored` (`10.29s`); `search_index` `4 passed; 0 failed` (`19.80s`, including loopback HTTP Range pruning and `TPQE v1` fail-closed parity).
-- **Direct Uncompressed SQLite 3 Cold Baseline:** `Q1=6.78 ms` (`50|252600`), `Q2=18.69 ms` (`1250|6295600`), `Q3=6.46 ms` (`25|128950`).
 
-#### Phase 2 — ARM64 Packing, `--serve-only` Listener & `VirtualFs` Cold Random Reads (`26.51 MiB`, 250k Rows)
+#### Phase 2a — Live Loopback NFSv3 `tipiti mount` + `sqlite3 ?mode=ro&immutable=1` (`26.51 MiB`, 250k Rows + `idx_cust`)
 
-| Profile | Block / Level | Archive (Ratio) | Blocks | Encode (ms) | Avg Decoded / 4 KiB | Read Amp | 100 Cold Reads (ms) | p50 / p95 (ms) | `--serve-only` TCP |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 1,866.7 | 14,993,203 B | 3,660.4× | 5,990.5 | 66.68 / 67.31 | PASS (`:12049`) |
-| `fast` | `1 MiB` / zstd-1 | 4.39 MiB (16.54%) | 27 | 481.2 | 1,048,576 B | 256.0× | 1,806.4 | 21.18 / 21.84 | PASS (`:12049`) |
-| **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.31%) | 425 | 2,077.8 | **65,536 B** | **16.0×** | **56.0** | **0.53 / 0.72** | PASS (`:12049`) |
+| Profile | Block / Level | Archive Size (Ratio) | Encode (ms) | Q1 Cold / Warm (ms) | Q2 Cold / Warm (ms) | Q3 Cold / Warm (ms) | Parity |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | :---: |
+| direct *(uncompressed)* | raw `4 KiB` pages | 26 MiB (100.00%) | — | 101.25 / — | 19.01 / — | 6.53 / — | baseline |
+| `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2,021.0 | 388.89 / 6.77 | 3,428.15 / 19.28 | 118.89 / 6.44 | **OK** |
+| `fast` | `1 MiB` / zstd-1 | 4.39 MiB (16.54%) | 534.2 | 635.88 / 6.88 | 12,243.65 / 19.64 | 479.07 / 6.49 | **OK** |
+| **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.31%) | 2,170.3 | **136.23 / 6.93** | **267.26 / 19.45** | **9.03 / 6.59** | **OK** |
+
+Over a real kernel NFSv3 mount with `drop_caches` before every cold run:
+- **`Q1` cold** (single customer lookup): `random-db` (`136.23 ms`) is **2.9× faster** than `balanced` and **4.7× faster** than `fast` (**1.35×** raw uncompressed disk).
+- **`Q2` cold** (25-customer `IN (...)`): `random-db` (`267.26 ms`) is **12.8× faster** than `balanced` (`3,428.15 ms`) and **45.8× faster** than `fast` (`12,243.65 ms`).
+- **`Q3` cold** (25 primary-key IDs `IN (...)`): `random-db` (`9.03 ms`) is **13.2× faster** than `balanced` (`118.89 ms`) and **53.1× faster** than `fast` (`479.07 ms`) (**1.38×** raw uncompressed disk).
+- **Warm cache:** all three profiles match direct uncompressed SQLite within `< 0.7 ms`.
+
+#### Phase 2b — ARM64 `VirtualFs` Cold Random 4 KiB Reads (100 Probes, `cache_cap = 2 MiB`)
+
+| Profile | Block / Level | Archive (Ratio) | Blocks | Encode (ms) | Avg Decoded / 4 KiB | Read Amp | 100 Cold Reads (ms) | p50 / p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 1,866.7 | 14,993,203 B | 3,660.4× | 5,990.5 | 66.68 / 67.31 |
+| `fast` | `1 MiB` / zstd-1 | 4.39 MiB (16.54%) | 27 | 481.2 | 1,048,576 B | 256.0× | 1,806.4 | 21.18 / 21.84 |
+| **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.31%) | 425 | 2,077.8 | **65,536 B** | **16.0×** | **56.0** | **0.53 / 0.72** |
 
 On ARM64 Cortex-A72, `random-db` achieves **107.0× faster** total cold random reads (**125.8× lower p50**: `0.53 ms` vs `66.68 ms`) than `balanced`, and **32.3× faster** than `fast`, with `+1.11` percentage-point archive size overhead vs `balanced`.
 
-#### Phase 1 — `.tipiti.idx` ARM64 Search (`15.45 MB` Raw -> `2.02 MB` Archive `13.10%`, `.idx` `448,479 B` / `2.90%`, 16× `1 MiB` Blocks)
+#### Phase 1 — `.tipiti.idx` ARM64 Search (`15.45 MB` Raw -> `2.02 MB` Archive `13.10%`, `.idx` `449,340 B` / `2.91%`, 16× `1 MiB` Blocks)
 
 | Query | Indexed (ms) | `--no-index` (ms) | Speedup | Pruning | Comp Bytes Read (Indexed vs Scan) |
 | --- | ---: | ---: | ---: | --- | ---: |
-| `bloom_uuid` | **33.5** | 258.0 | **7.7×** | `15/16` bloom | `117,689 B` vs `2,022,728 B` |
-| `inv_jsonld_zone` | **34.5** | 296.5 | **8.6×** | `15/16` inv | `117,689 B` vs `2,022,728 B` |
-| `sql_table_id` | **17.6** | 325.1 | **18.5×** | `12` inv + `3` bloom | `181,657 B` vs `2,022,728 B` |
-| `log_level_req` | **39.7** | 334.5 | **8.4×** | `14` inv + `1` bloom | `132,448 B` vs `2,022,728 B` |
+| `bloom_uuid` | **33.2** | 258.5 | **7.8×** | `15/16` bloom | `117,689 B` vs `2,022,728 B` |
+| `inv_jsonld_zone` | **34.6** | 298.0 | **8.6×** | `15/16` inv | `117,689 B` vs `2,022,728 B` |
+| `sql_table_id` | **17.4** | 330.0 | **19.0×** | `12` inv + `3` bloom | `181,657 B` vs `2,022,728 B` |
+| `log_level_req` | **39.1** | 333.9 | **8.5×** | `14` inv + `1` bloom | `132,448 B` vs `2,022,728 B` |
 
 - **`TPQE v1` encrypted sidecar smoke:** PASS (zero plaintext leak, search matched `OrderFailedEvent`).
-- **Interactive kernel NFSv3 mount:** `sudo mount -t nfs` + `drop_caches` requires interactive `sudo` on `rasp4-01` and is registered as UKAR Runbook **`rpi4-r6-live-mount-bench`** (`benchmarks/bench_r6_rpi.sh` without `--no-sudo`).
