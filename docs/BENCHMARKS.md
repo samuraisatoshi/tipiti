@@ -471,3 +471,22 @@ Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH
   - Cold speedups (`random-db`): **2.9×–13.2× faster** than `balanced` and **4.7×–53.1× faster** than `fast` (`Q1` `1.35×`, `Q3` `1.38×` raw uncompressed disk). Warm cache matches direct SQLite within `< 0.7 ms`.
 - **Phase 2b — `VirtualFs` Cold Random Reads (100 probes):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
 - **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `449,340 B` / `2.91%`, 16× `1 MiB` blocks):** **7.8×–19.0× faster** (`15/16` blocks pruned): `bloom_uuid` `33.2` vs `258.5 ms`, `inv_jsonld_zone` `34.6` vs `298.0 ms`, `sql_table_id` `17.4` vs `330.0 ms`, `log_level_req` `39.1` vs `333.9 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).
+
+### 11.4 Multi-Scale (`500 MB` / `1 GB` / `3 GB`) Cross-Format Benchmark (JSON/ECS, SQLite 3, Parquet, ORC)
+Reproducible script: [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r6_multiscale.py) (Apple Silicon, 10 cores, `32 GiB` RAM, `duckdb 2.0.1`, `pyarrow 27.0.0`, `sqlite3 3.53.1`). Full tier-by-tier breakdown in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md) and [`benchmarks/out/r6_multiscale_500m_1g_3g.md`](../benchmarks/out/r6_multiscale_500m_1g_3g.md).
+
+**`3 GB` Tier (`12,000,000` identical events across every format):**
+
+| Format | Raw / Native | Best Tipiti Size | Savings vs Raw / Native | Query / Pruning Highlight |
+| --- | ---: | ---: | ---: | --- |
+| **JSON/ECS NDJSON** *(vs `zstd -3` `788.02 MiB`)* | `3,247.17 MiB` | `594.44 MiB` + `115.35 MiB` `.idx` | **−81.7%** *(−9.9% incl. `.idx` vs `zstd -3`)* | `Q_inv_zone` `275.0 ms` (**22.9×**), HTTP Range `8.54 MB` vs `623.32 MB` (**−98.6%**) |
+| **SQLite 3** *(+ `idx_cust`)* | `2,291.41 MiB` | `831.31 MiB` (`random-db`) | **−63.7%** (`1.43 GiB` saved) | **`15.9×`** read amp vs `254.5×` (`fast`) / `4,063.8×` (`balanced`) |
+| **Parquet `none`** *(vs native `zstd` `702.40 MiB`)* | `1,516.40 MiB` | **`492.94 MiB`** (`random-db`) | **−67.5%** (**−29.8% vs Parquet ZSTD**) | `1.0×` `64 KiB` read amp vs `253.7×` (`balanced`) |
+| **Parquet `snappy`** | `1,311.73 MiB` | `783.29 MiB` (`random-db`) | **−40.3%** | `1.0×` `64 KiB` read amp vs `255.9×` (`balanced`) |
+| **Parquet `zstd`** | `702.40 MiB` | `690.56 MiB` (`random-db`) | `−1.7%` (keep native) | Zero-Regret MDL avoids bloat |
+| **ORC `uncompressed`** *(vs native `zstd` `573.12 MiB`)* | `1,785.34 MiB` | **`566.71 MiB`** (`random-db`) | **−68.3%** (beats ORC ZSTD) | `1.0×` `64 KiB` read amp vs `251.7×` (`balanced`) |
+| **ORC `snappy`** | `1,242.56 MiB` | `604.75 MiB` (`random-db`) | **−51.3%** | `1.0×` `64 KiB` read amp vs `254.3×` (`balanced`) |
+| **ORC `zstd`** | `573.12 MiB` | `573.14 MiB` (`balanced`) | `0.0%` (keep native) | Zero-Regret MDL avoids bloat |
+
+- **Linear scaling (`500 MB` → `1 GB` → `3 GB`):** NDJSON ratio stayed locked at `18.31%` (`.idx` `3.55%`: `19.23` → `38.45` → `115.35 MiB`); `Q_inv_zone`/`Q_time_zone` pruned `N-1 / N` blocks at every tier (`1/542`, `1/1,083`, `1/3,248`); SQLite `random-db` read amp stayed locked at `15.8×`–`15.9×`.
+- **Measured limits:** (1) monolithic `3 GB` `.idx` (`115.35 MiB` raw / `121.0 MB` HTTP response) should be kept partitioned at `500 MB–1 GB` for first-fetch S3/GCS latency (`TIDX v1` cap: `256 MiB`); (2) `bench_vfs_external_file` re-opens `VirtualFs` per probe, measuring `~3.5 ms` of one-time `36,663`-block index parsing at `3 GB` (`tipiti mount` pays that once at startup).

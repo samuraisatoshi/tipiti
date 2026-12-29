@@ -228,3 +228,80 @@ fn bench_phase2_sqlite_profiles() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+#[ignore]
+fn bench_vfs_external_file() {
+    let arch = PathBuf::from(std::env::var("TIPITI_VFS_ARCH").expect("TIPITI_VFS_ARCH required"));
+    let raw = PathBuf::from(std::env::var("TIPITI_VFS_RAW").expect("TIPITI_VFS_RAW required"));
+    let entry_name = std::env::var("TIPITI_VFS_ENTRY").expect("TIPITI_VFS_ENTRY required");
+    let probes: usize = std::env::var("TIPITI_VFS_PROBES").ok().and_then(|s| s.parse().ok()).unwrap_or(100);
+    let read_len: usize = std::env::var("TIPITI_VFS_READ_LEN").ok().and_then(|s| s.parse().ok()).unwrap_or(4096);
+    let cache_bytes: usize = std::env::var("TIPITI_VFS_CACHE_BYTES").ok().and_then(|s| s.parse().ok()).unwrap_or(16 * 1024 * 1024);
+
+    let reader = ArchiveReader::open(&arch).expect("open archive");
+    let entry = reader
+        .entries
+        .iter()
+        .find(|e| e.path == entry_name || e.path.ends_with(&format!("/{entry_name}")))
+        .unwrap_or_else(|| panic!("entry {entry_name} not found in archive"));
+    let raw_len = fs::metadata(&raw).expect("stat raw").len();
+    let arch_len = fs::metadata(&arch).expect("stat arch").len();
+    let eff_len = read_len.min(raw_len as usize);
+    let max_off = raw_len.saturating_sub(eff_len as u64);
+
+    let mut offsets = Vec::with_capacity(probes.max(2));
+    offsets.push(0u64);
+    if max_off > 0 { offsets.push(max_off); }
+    let align = eff_len.max(1) as u64;
+    let slots = (max_off / align).max(1);
+    let mut seed = 0xCAFE_BABE_1234_5678u64;
+    while offsets.len() < probes {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        offsets.push((seed % slots) * align);
+    }
+
+    let mut block_ends = Vec::with_capacity(entry.block_count as usize);
+    let mut cur = 0u64;
+    for bi in entry.first_block_idx..(entry.first_block_idx + entry.block_count) {
+        let blen = reader.blocks[bi as usize].raw_len as u64;
+        block_ends.push((cur, blen));
+        cur += blen;
+    }
+
+    let mut orig = File::open(&raw).expect("open raw");
+    let mut expected = vec![0u8; eff_len];
+    let mut lat = Vec::with_capacity(offsets.len());
+    let mut dec_total = 0u64;
+    let t_all = std::time::Instant::now();
+    for &off in &offsets {
+        let tp = std::time::Instant::now();
+        let vfs = VirtualFs::open_with_options(
+            &arch,
+            VfsOptions { cache_bytes, buffer_bytes: Some(0), workers: 1, readahead: 0 },
+        ).expect("open vfs");
+        let fid = vfs.lookup(1, &entry.path).expect("lookup entry");
+        let (data, _eof) = vfs.read_range(fid, off, eff_len as u32).expect("read range");
+        lat.push(tp.elapsed().as_secs_f64() * 1000.0);
+
+        orig.seek(SeekFrom::Start(off)).unwrap();
+        orig.read_exact(&mut expected).unwrap();
+        assert_eq!(data.as_slice(), expected.as_slice(), "parity mismatch at offset {off}");
+
+        let end = off + eff_len as u64;
+        let first = block_ends.partition_point(|&(start, blen)| start + blen <= off);
+        for &(start, blen) in &block_ends[first..] {
+            if start >= end { break; }
+            dec_total += blen;
+        }
+    }
+    let tot_ms = t_all.elapsed().as_secs_f64() * 1000.0;
+    lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let p50 = lat[lat.len() / 2];
+    let p95 = lat[(lat.len() * 95) / 100];
+    let avg_dec = dec_total as f64 / offsets.len() as f64;
+    println!(
+        "VFS_BENCH: entry={} raw_B={raw_len} arch_B={arch_len} blocks={} probes={} read_len={eff_len} avg_decoded_B={avg_dec:.0} read_amp={:.1}x total_ms={tot_ms:.1} p50_ms={p50:.2} p95_ms={p95:.2} parity=OK",
+        entry.path, entry.block_count, offsets.len(), avg_dec / eff_len as f64
+    );
+}
+

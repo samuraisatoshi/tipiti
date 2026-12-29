@@ -163,3 +163,42 @@ On ARM64 Cortex-A72, `random-db` achieves **107.0× faster** total cold random r
 | `log_level_req` | **39.1** | 333.9 | **8.5×** | `14` inv + `1` bloom | `132,448 B` vs `2,022,728 B` |
 
 - **`TPQE v1` encrypted sidecar smoke:** PASS (zero plaintext leak, search matched `OrderFailedEvent`).
+
+### Multi-Scale Validation (`500 MB` / `1 GB` / `3 GB`) Across JSON/ECS, SQLite 3, Parquet & ORC
+
+Measured on **Apple Silicon** (10 CPU cores, `32 GiB` RAM, macOS, `duckdb 2.0.1`, `pyarrow 27.0.0`, `sqlite3 3.53.1`, release build) via [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r6_multiscale.py). Raw report: [`benchmarks/out/r6_multiscale_500m_1g_3g.md`](../benchmarks/out/r6_multiscale_500m_1g_3g.md). Same canonical event dataset scaled to `2M` (`500MB`), `4M` (`1GB`), and `12M` (`3GB`) rows.
+
+#### JSON / Elasticsearch-style ECS NDJSON (`541` / `1,082` / `3,247 MiB`)
+
+| Tier | Raw `rg` | `zstd -3` + `rg` | `tipiti` (`TJ2`) | `.tipiti.idx` (% Raw) | `Q_uuid` Indexed vs `--no-index` | `Q_inv_zone` / `Q_time_zone` | HTTP Range (`Q_uuid` Archive vs Full) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| `500MB` (`2M`) | `85.7 ms` | `131.36 MiB` (`270.0 ms`) | `99.08 MiB` (`18.31%`) | `19.23 MiB` (`3.55%`) | **`96.9`** vs `1,233.8 ms` (`14/542` blks) | `75.3` / `54.8 ms` (`1/542`) | `2.76 MB` (+`20.2 MB` `.idx`) vs `103.95 MB` |
+| `1GB` (`4M`) | `125.4 ms` | `262.70 MiB` (`526.0 ms`) | `198.14 MiB` (`18.31%`) | `38.45 MiB` (`3.55%`) | **`170.6`** vs `2,489.9 ms` (`21/1,083` blks) | `103.8` / `103.5 ms` (`1/1,083`) | `4.11 MB` (+`40.4 MB` `.idx`) vs `207.81 MB` |
+| `3GB` (`12M`) | `505.9 ms` | `788.02 MiB` (`1,715.1 ms`) | `594.44 MiB` (`18.31%`) | `115.35 MiB` (`3.55%`) | **`516.6`** vs `7,954.7 ms` (`44/3,248` blks) | **`275.0` / `273.7 ms`** (`1/3,248`) | **`8.54 MB`** (+`121.0 MB` `.idx`) vs `623.32 MB` |
+
+- At `3 GB`, **`tipiti` (`594.44 MiB`) + `.tipiti.idx` (`115.35 MiB`) = `709.79 MiB`** — still **`78.23 MiB` smaller than plain `zstd -3` (`788.02 MiB`)** while delivering **15.4×–22.9× faster** searches than `--no-index` and **3.3×–6.3× faster** than `zstd -3 | rg`.
+- **Honest HTTP Range trade-off:** on `Q_uuid`, archive payload drops **−98.6%** (`8.54 MB` vs `623.32 MB`), and subsequent queries with `.idx` cached are sub-10 MB; however, a monolithic `3 GB` file's **first** query must still fetch the `121.0 MB` `.idx` (`256 MiB` limit in `TIDX v1`). Partitioning cold logs into `500 MB–1 GB` objects keeps first-fetch `.idx` small (`19–38 MiB`).
+
+#### SQLite 3 (`379` / `761` / `2,291 MiB`, 100 Cold `4 KiB` `VirtualFs` Probes)
+
+| Tier (Raw DB) | `balanced` (`16M`) | `fast` (`1M`) | `random-db` (`64K`) | `random-db` Read Amp vs `fast` / `balanced` |
+| --- | ---: | ---: | ---: | --- |
+| `500MB` (`378.88 MiB`) | `136.22 MiB` (`p50 9.24 ms`) | `131.96 MiB` (`p50 0.47 ms`) | `137.66 MiB` (`36.33%`, `p50 0.44 ms`) | **`15.8×`** vs `255.7×` / `4,069.8×` |
+| `1GB` (`760.52 MiB`) | `268.49 MiB` (`p50 9.19 ms`) | `261.45 MiB` (`p50 0.53 ms`) | `271.72 MiB` (`35.73%`, `p50 1.00 ms`*) | **`15.9×`** vs `254.8×` / `4,057.7×` |
+| `3GB` (`2,291.41 MiB`) | `820.00 MiB` (`p50 17.01 ms`) | `801.33 MiB` (`p50 0.61 ms`) | **`831.31 MiB`** (`36.28%`, `p50 4.01 ms`*) | **`15.9×`** vs `254.5×` / `4,063.8×` |
+
+*\*`bench_vfs_external_file` opens a fresh `VirtualFs` per probe to force cold state; at `3 GB`, parsing the `36,663`-block index accounts for `~3.5 ms` of the `4.01 ms` p50 (paid only **once** at `tipiti mount` startup, not per query).*
+
+#### Apache Parquet & Apache ORC (`12M` Rows / `3 GB` Tier, `64 KiB` Cold Probes)
+
+| Format / Codec | Native Size | Native Query (`q_cust` / `q_uuid`) | `tipiti balanced` (% Native) | `tipiti random-db` (% Native) | `64 KiB` Read Amp (`random-db` vs `balanced`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Parquet `none` | `1,516.40 MiB` | `33.0 / 69.2 ms` *(DuckDB)* | `654.57 MiB` (`43.17%`) | **`492.94 MiB`** (`32.51%`, **−29.8% vs Parquet ZSTD**) | `1.0×` vs `253.7×` |
+| Parquet `snappy` | `1,311.73 MiB` | `39.0 / 72.2 ms` *(DuckDB)* | `789.57 MiB` (`60.19%`) | `783.29 MiB` (`59.71%`, **−40.3% vs Snappy**) | `1.0×` vs `255.9×` |
+| Parquet `zstd` | `702.40 MiB` | `41.1 / 82.0 ms` *(DuckDB)* | `697.64 MiB` (`99.32%`) | `690.56 MiB` (`98.31%`) | — |
+| ORC `uncompressed` | `1,785.34 MiB` | `592.9 / 620.8 ms` *(PyArrow)* | `570.62 MiB` (`31.96%`) | **`566.71 MiB`** (`31.74%`, **beats ORC ZSTD**) | `1.0×` vs `251.7×` |
+| ORC `snappy` | `1,242.56 MiB` | `437.9 / 758.2 ms` *(PyArrow)* | `601.66 MiB` (`48.42%`) | `604.75 MiB` (`48.67%`, **−51.3% vs Snappy**) | `1.0×` vs `254.3×` |
+| ORC `zstd` | `573.12 MiB` | `290.1 / 533.0 ms` *(PyArrow)* | `573.14 MiB` (`100.00%`) | `573.54 MiB` (`100.07%`) | — |
+
+- **When Tipiti wins:** uncompressed/legacy JSON/ECS logs (`-81.7%` + indexed pruning without running Elasticsearch), SQLite 3 read-only snapshots (`-63.7%`, `1.43 GiB` saved at `3 GB`, `15.9×` read amp), and re-packing legacy `NONE`/`SNAPPY` Parquet or ORC files (beats native `ZSTD` when starting from `NONE`/`UNCOMPRESSED`, shrinks `SNAPPY` by `40–51%`).
+- **When native formats win:** if data is **already written as `Parquet ZSTD` or `ORC ZSTD`**, keep it native — Tipiti's Zero-Regret MDL leaves it at `98.3–100.1%` (no extra win, no bloat).
