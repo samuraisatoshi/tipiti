@@ -9,6 +9,7 @@ Control speed, compression ratio, and random-seek granularity with `--profile` (
 | `balanced` *(default)* | `3` | `1M` (`4M` NDJSON, `16M` binary) | General use + `tipiti mount` | Balanced ratio, speed, and random access |
 | `max-stream` | `15` | `4M` | Write once, mount/query many | Slower encode; beats `zstd -19` on logs/NDJSON with `4M` seek and fast decode |
 | `archival` | `19` | `16M` *(up to `64M`)* | Cold backup / transfer | Maximum density, slowest encode, coarse seek |
+| `random-db` *(alias `db`)* | `1` | `64K` | SQLite / DuckDB / Parquet over `tipiti mount` | Lowest read amplification (~16×–256× less decode per 4 KiB page read), slightly larger archive |
 
 ## Precedence Order (Highest to Lowest)
 1. Explicit CLI flags (`--level`, `--block-size`, `--page-size`, `--threads`, `--no-dedup`, `--lossy`, `--quality`)

@@ -143,9 +143,9 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 | `balanced` | `3` | `ndjson`: `4M`, `binary`: `16M`, all others: `1M` |
 | `max-stream` | `15` | `4M` |
 | `archival` | `19` | `16M` |
+| `random-db` *(alias `db`)* | `1` | `64K` *(lossless SQLite/DuckDB/Parquet over `tipiti mount`)* |
 
 ### Effective Block-Size Clamping Formula
-```text
 raw_block = resolved.block_size
   .unwrap_or(match domain {
       ndjson => 4M,

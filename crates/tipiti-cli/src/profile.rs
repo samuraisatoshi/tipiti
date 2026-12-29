@@ -74,6 +74,7 @@ pub enum BuiltinProfile {
     Balanced,
     MaxStream,
     Archival,
+    RandomDb,
 }
 
 impl BuiltinProfile {
@@ -83,8 +84,9 @@ impl BuiltinProfile {
             "balanced" => Ok(Self::Balanced),
             "max-stream" | "max_stream" => Ok(Self::MaxStream),
             "archival" | "max" => Ok(Self::Archival),
+            "random-db" | "random_db" | "db" => Ok(Self::RandomDb),
             other => Err(format!(
-                "unknown profile '{other}' (expected fast|balanced|max-stream|archival)"
+                "unknown profile '{other}' (expected fast|balanced|max-stream|archival|random-db)"
             )),
         }
     }
@@ -95,6 +97,7 @@ impl BuiltinProfile {
             Self::Balanced => "balanced",
             Self::MaxStream => "max-stream",
             Self::Archival => "archival",
+            Self::RandomDb => "random-db",
         }
     }
 
@@ -104,6 +107,7 @@ impl BuiltinProfile {
             Self::Balanced => 3,
             Self::MaxStream => 15,
             Self::Archival => 19,
+            Self::RandomDb => 1,
         }
     }
 
@@ -113,6 +117,7 @@ impl BuiltinProfile {
             Self::Balanced => None,
             Self::MaxStream => Some(4 * 1024 * 1024),
             Self::Archival => Some(16 * 1024 * 1024),
+            Self::RandomDb => Some(MIN_BLOCK_SIZE),
         }
     }
 }

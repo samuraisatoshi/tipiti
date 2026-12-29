@@ -11,6 +11,7 @@ mod media_stream;
 mod mount_cmd;
 mod profile;
 mod remote_cli;
+mod search_cli;
 mod subcmd_help;
 mod tensor_stream;
 
@@ -244,6 +245,7 @@ fn run_create_streaming(
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
     let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
     let encrypted = cipher.is_some();
+    let idx_cipher = cipher.clone();
     let mut writer = ArchiveWriter::create_with_cipher(&opts.archive, cipher)?;
     let mut total_raw = 0u64;
     let mut dedup_saved = 0u64;
@@ -339,6 +341,9 @@ fn run_create_streaming(
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
             format_size(dedup_saved), prof_tag, enc_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
+    }
+    if opts.build_index {
+        search_cli::build_index_with_cipher(&opts.archive, idx_cipher, cores)?;
     }
     Ok(())
 }
@@ -492,7 +497,7 @@ fn main() -> ExitCode {
             if raw.len() == 1 { print!("{}", usage()); Ok(()) } else { help_docs::cmd_help(&raw[1..]) }
         }
         "help" => help_docs::cmd_help(&raw[1..]),
-        cmd @ ("create" | "inspect" | "list" | "extract" | "verify" | "mount" | "config" | "keygen" | "probe") => {
+        cmd @ ("create" | "inspect" | "list" | "extract" | "verify" | "mount" | "index" | "search" | "config" | "keygen" | "probe") => {
             if subcmd_help::has_help_flag(&raw[1..]) {
                 if let Some(txt) = subcmd_help::subcommand_help(cmd) { print!("{txt}"); }
                 Ok(())
@@ -504,6 +509,8 @@ fn main() -> ExitCode {
                     "extract" => cmd_extract(&raw[1..]),
                     "verify" => cmd_verify(&raw[1..]),
                     "mount" => mount_cmd::cmd_mount(&raw[1..]),
+                    "index" => search_cli::cmd_index(&raw[1..]),
+                    "search" => search_cli::cmd_search(&raw[1..]),
                     "config" => config_yaml::cmd_config(&raw[1..]),
                     "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
                     "probe" => cmd_probe(),

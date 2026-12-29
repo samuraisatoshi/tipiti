@@ -436,3 +436,22 @@ Measured on Apple M5 (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory,
 | `backend_uuid.log` (UUIDv4 + hex spans) | `auto/tpl` | `2.64 MB` | `66.09%` (`896.7 KB`) | `66.24%` (`892.5 KB`) | **`75.46%`** (`648.9 KB`) | OK |
 | `orders_dump.sql` (quoted enums + UUIDs) | `auto/tpl` | `2.22 MB` | `72.40%` (`613.8 KB`) | `72.62%` (`608.8 KB`) | **`76.17%`** (`530.0 KB`) | OK |
 | `iot_telemetry.bin` (64B hdr + 48B structs) | `auto/str` | `2.40 MB` | `36.11%` (`1.53 MB`) | `36.04%` (`1.54 MB`) | **`67.91%`** (`770.2 KB`) | OK |
+
+---
+
+## 11. `v1.10.0` Searchable Sidecar (`.tipiti.idx`) & `random-db` SQLite 3 Benchmarks
+
+Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md).
+
+### 11.1 Phase 1 — `.tipiti.idx` Block-Pruned Search (`46.08 MiB` Mixed Corpus, 48× `1 MiB` Blocks)
+- Archive: `5.50 MiB` (`11.94%`), sidecar `.tipiti.idx`: `1.24 MiB` (`2.69%` of raw), `create` `689.7 ms`, `index build` `255.3 ms` (10 cores, Apple Silicon macOS release).
+- Local queries: **8.6×–16.4× faster** (`1–2 / 48` blocks decoded vs `48 / 48` full scan): Bloom UUID `20.1 ms` vs `172.8 ms`, JSON-LD `@type`+zone `14.4 ms` vs `148.1 ms`, `--since`/`--until`+`status>=500` `13.5 ms` vs `118.3 ms`, SQL dump `sql:table=orders`+ID `11.0 ms` vs `180.4 ms`, Log `level=error`+ID `14.8 ms` vs `155.1 ms`.
+- Loopback HTTP Range (Bloom UUID): **264,506 B** archive fetched vs **5,840,385 B** full scan (**95.5% less archive payload**; total incl. `.idx`: `1,640,274 B`, `21.1 ms` vs `157.4 ms`).
+- `TPQE v1` encrypted (`--passphrase`): `enc_idx=1,301,965 B`, `117.3 ms` total (`7 ms` query post-Argon2id), `2 / 48` blocks decoded, zero plaintext leakage.
+
+### 11.2 Phase 2 — `random-db` SQLite 3 Random Page Reads (`26.51 MiB`, 250k Rows + `idx_cust`)
+| Profile | Block / Level | Archive (Ratio) | Blocks | Encode (ms) | Avg Decoded / 4 KiB | Read Amp | 100 Cold Reads (ms) | p50 / p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 608.5 | 14,993,203 B | 3,660.4× | 943.9 | 9.60 / 12.26 |
+| `fast` | `1 MiB` / zstd-1 | 4.35 MiB (16.40%) | 27 | 76.2 | 1,048,576 B | 256.0× | 119.1 | 1.18 / 1.31 |
+| **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.32%) | 425 | 333.8 | **65,536 B** | **16.0×** | **21.0** | **0.20 / 0.25** |

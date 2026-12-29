@@ -46,6 +46,10 @@ objectives:
       video: { lossy: near }
       image: { lossy: near }
       audio: { level: 3 }
+
+  random-db-mount:          # SQLite / DuckDB / Parquet queried via tipiti mount
+    base: random-db         # level 1, block_size 64K, strictly lossless
+    dedup: false
 ";
 
 #[derive(Debug, Clone, Default)]

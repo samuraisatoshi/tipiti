@@ -23,14 +23,15 @@ pub fn usage() -> &'static str {
        verify <archive.tipiti>                Verify CRC32C and block XXH64 in paged batches\n\
        mount <archive> [mnt] [options]        Mount archive read-only via loopback NFSv3\n\
        config <init|check|hash> ...         Generate, validate, or hash tipiti.yaml\n\
+       index <build|info> ...                 Build or inspect .tipiti.idx search sidecar\n\
+       search <archive|uri> <query...>        Block-pruned search (local & HTTP Range)\n\
        keygen [-o key] [--pub-from key]       Generate or export PQC hybrid identity\n\
-       help [topic|--manifest|--all]          Show SHA-256-verified embedded agent docs\n\
        probe                                  Benchmark CPU multi-core vs GPU zero-copy\n\
      \n\
      Embedded help topics: agent, yaml, profiles, crypto, mount, format\n\
      \n\
      Resource, Profile, Lossy & Safety Flags:\n\
-       --profile NAME         Profile (fast|balanced|max-stream|archival) or YAML objective\n\
+       --profile NAME         Profile (fast|balanced|max-stream|archival|random-db) or YAML objective\n\
        --objective NAME       Alias for --profile\n\
        --level N              Override zstd compression level 1..19\n\
        --block-size SIZE      Override independent block size (64K..128M, clamped to page)\n\
@@ -97,6 +98,7 @@ pub struct CreateOpts {
     pub threads: Option<usize>,
     pub crypto: CryptoCreateArgs,
     pub cli_dedup_explicit: bool,
+    pub build_index: bool,
 }
 
 fn finalize_lossy(
@@ -223,8 +225,8 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
     let (mut profile_name, mut cli_level, mut cli_block, mut config_path) = (None, None, None, None::<PathBuf>);
     let (mut cfg_sha256, mut cfg_md5, mut crypto) = (None, None, CryptoCreateArgs::default());
-    let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu) =
-        (false, false, false, false, false, false);
+    let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu, mut cli_index) =
+        (false, false, false, false, false, false, false);
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -261,6 +263,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
             "--no-dedup" => { cfg.dedup = false; cli_dedup = true; }
             "--gpu" => { cfg.use_gpu = Some(true); cli_gpu = true; }
             "--no-gpu" => { cfg.use_gpu = Some(false); cli_gpu = true; }
+            "--index" => { cli_index = true; }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for create")),
             p => positional.push(PathBuf::from(p)),
         }
@@ -301,7 +304,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup, build_index: cli_index })
 }
 
 pub fn parse_list(args: &[String]) -> Result<(String, CryptoOpenArgs, crate::remote_cli::RemoteOpenArgs), String> {
