@@ -5,6 +5,8 @@
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
 #include <sys/statvfs.h>
+#include <mach/mach.h>
+#include <stdlib.h>
 
 uint64_t tipiti_hw_total_ram_bytes(void) {
     uint64_t mem = 0;
@@ -13,6 +15,25 @@ uint64_t tipiti_hw_total_ram_bytes(void) {
         return mem;
     }
     return 0;
+}
+
+uint64_t tipiti_hw_available_ram_bytes(void) {
+    vm_size_t page_size = 0;
+    mach_port_t host = mach_host_self();
+    if (host_page_size(host, &page_size) == KERN_SUCCESS) {
+        vm_statistics64_data_t vm;
+        mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+        if (host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &count) == KERN_SUCCESS) {
+            uint64_t avail_pages = (uint64_t)vm.free_count + (uint64_t)vm.inactive_count + (uint64_t)vm.speculative_count;
+            return avail_pages * (uint64_t)page_size;
+        }
+    }
+    return tipiti_hw_total_ram_bytes() / 2;
+}
+
+double tipiti_hw_load_avg_1m(void) {
+    double avg[1] = {-1.0};
+    return getloadavg(avg, 1) == 1 ? avg[0] : -1.0;
 }
 
 int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
@@ -25,6 +46,7 @@ int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {
 
 #elif defined(__linux__)
 #include <unistd.h>
+#include <stdlib.h>
 #include <sys/statvfs.h>
 
 uint64_t tipiti_hw_total_ram_bytes(void) {
@@ -34,6 +56,20 @@ uint64_t tipiti_hw_total_ram_bytes(void) {
         return (uint64_t)pages * (uint64_t)psize;
     }
     return 0;
+}
+
+uint64_t tipiti_hw_available_ram_bytes(void) {
+    long pages = sysconf(_SC_AVPHYS_PAGES);
+    long psize = sysconf(_SC_PAGE_SIZE);
+    if (pages > 0 && psize > 0) {
+        return (uint64_t)pages * (uint64_t)psize;
+    }
+    return tipiti_hw_total_ram_bytes() / 2;
+}
+
+double tipiti_hw_load_avg_1m(void) {
+    double avg[1] = {-1.0};
+    return getloadavg(avg, 1) == 1 ? avg[0] : -1.0;
 }
 
 int tipiti_hw_free_disk_bytes(const char *path, uint64_t *out_bytes) {

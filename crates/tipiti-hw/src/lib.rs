@@ -1,4 +1,5 @@
-// Hardware abstraction layer: multi-core pool, OS RAM/disk probes, and Metal 4.
+// Hardware abstraction layer: multi-core pool, OS RAM/disk probes, governor, and Metal 4.
+pub mod governor;
 use std::path::Path;
 use std::thread;
 
@@ -15,13 +16,7 @@ pub struct ProbeReport {
 }
 
 pub fn available_cores() -> usize {
-    if let Ok(v) = std::env::var("TIPITI_THREADS")
-        && let Ok(n) = v.trim().parse::<usize>()
-        && n >= 1
-    {
-        return n;
-    }
-    thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    governor::active_plan(&governor::UserLimits::default()).effective_threads
 }
 
 /// Maps `items` across up to `max_threads` worker threads preserving output order.
@@ -187,6 +182,8 @@ pub fn probe() -> ProbeReport {
 #[cfg(unix)]
 unsafe extern "C" {
     fn tipiti_hw_total_ram_bytes() -> u64;
+    fn tipiti_hw_available_ram_bytes() -> u64;
+    fn tipiti_hw_load_avg_1m() -> f64;
     fn tipiti_hw_free_disk_bytes(path: *const std::ffi::c_char, out_bytes: *mut u64) -> i32;
     fn tipiti_hw_install_stop_handler();
     fn tipiti_hw_stop_requested() -> i32;
@@ -244,6 +241,25 @@ mod win_os {
 
     pub fn stop_requested() -> bool {
         WIN_STOP.load(Ordering::SeqCst)
+    }
+
+    pub fn available_ram_bytes() -> u64 {
+        let mut st = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        if unsafe { GlobalMemoryStatusEx(&mut st) } != 0 && st.ull_avail_phys > 0 {
+            st.ull_avail_phys
+        } else {
+            0
+        }
     }
 
     pub fn total_ram_bytes() -> u64 {
@@ -326,6 +342,46 @@ pub fn total_ram_bytes() -> u64 {
         }
     }
     4u64 * 1024 * 1024 * 1024
+}
+
+/// Returns live available RAM in bytes (prefers Linux /proc/meminfo MemAvailable).
+pub fn available_ram_bytes() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(text) = std::fs::read_to_string("/proc/meminfo")
+            && let Some(bytes) = governor::parse_meminfo_available(&text)
+        {
+            return bytes;
+        }
+    }
+    #[cfg(unix)]
+    {
+        let v = unsafe { tipiti_hw_available_ram_bytes() };
+        if v > 0 {
+            return v;
+        }
+    }
+    #[cfg(windows)]
+    {
+        let v = win_os::available_ram_bytes();
+        if v > 0 {
+            return v;
+        }
+    }
+    total_ram_bytes() / 2
+}
+
+/// Returns 1-minute OS load average when supported by the host OS.
+pub fn load_avg_1m() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let v = unsafe { tipiti_hw_load_avg_1m() };
+        if v >= 0.0 && v.is_finite() { Some(v) } else { None }
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 /// Returns free disk bytes on the filesystem containing `path` (walks up to nearest ancestor).

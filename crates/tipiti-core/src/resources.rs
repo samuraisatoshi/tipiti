@@ -43,6 +43,18 @@ impl ResourceConfig {
         }
     }
 
+    /// Builds streaming defaults constrained by the live hardware governor plan.
+    pub fn from_governor(effective_ram_bytes: u64, ram_budget_bytes: u64, auto_page_size: usize) -> Self {
+        let mut cfg = Self::from_ram(effective_ram_bytes);
+        cfg.page_size = auto_page_size.max(MIN_PAGE_SIZE as usize);
+        if ram_budget_bytes > 0 {
+            cfg.memory_limit = (ram_budget_bytes / 2).max(64 * MIB).min(ram_budget_bytes.max(MIN_MEMORY_LIMIT));
+        } else {
+            cfg.memory_limit = MIN_MEMORY_LIMIT;
+        }
+        cfg
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if (self.page_size as u64) < MIN_PAGE_SIZE {
             return Err(format!("page size must be at least 1M (got {} B)", self.page_size));

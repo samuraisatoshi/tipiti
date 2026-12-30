@@ -153,7 +153,7 @@ fn cmd_index_build(args: &[String]) -> Result<(), String> {
     let archive = pos.remove(0);
     let target = out_path.unwrap_or_else(|| default_sidecar_path(&archive));
     let reader = crate::crypto_cli::open_archive_with_crypto(&archive, &crypto)?;
-    let cores = threads.unwrap_or_else(|| tipiti_hw::probe().cpu_cores.max(1));
+    let cores = threads.unwrap_or_else(|| tipiti_hw::available_cores().max(1));
     let t0 = std::time::Instant::now();
     let idx = build_search_index(&reader, cores)?;
     let bytes = idx.to_bytes(reader.cipher().map(|c| c.as_ref()))?;

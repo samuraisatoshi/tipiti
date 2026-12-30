@@ -9,6 +9,7 @@ mod extract_par;
 mod help_docs;
 mod media_stream;
 mod mount_cmd;
+mod probe_cmd;
 mod profile;
 mod remote_cli;
 mod search_cli;
@@ -205,7 +206,8 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
 }
 
 fn cmd_create(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_create(raw_args, base_cfg)?;
     let mut inputs = Vec::new();
     for p in &opts.inputs {
@@ -398,7 +400,8 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 }
 
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_extract(raw_args, &base_cfg)?;
     let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
@@ -440,7 +443,8 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_verify(raw_args, &base_cfg)?;
     let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
@@ -464,25 +468,8 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_probe() -> Result<(), String> {
-    let r = tipiti_hw::probe();
-    let ram = tipiti_hw::total_ram_bytes();
-    let cfg = ResourceConfig::from_ram(ram);
-    println!("CPU cores:      {}", r.cpu_cores);
-    println!("System RAM:     {} (auto page={}, headroom={})", format_size(ram), format_size(cfg.page_size as u64), format_size(cfg.disk_headroom));
-    match &r.gpu_name {
-        Some(g) => println!("GPU device:     {} (unified_memory={})", g, r.unified_memory),
-        None => println!("GPU device:     none"),
-    }
-    if r.dedup_bytes > 0 {
-        let gb = r.dedup_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-        println!("Dedup 64 MiB:   CPU {:.2} ms ({:.2} GB/s)", r.dedup_cpu_ms, gb / (r.dedup_cpu_ms / 1000.0));
-        if let Some(gm) = r.dedup_gpu_ms {
-            println!("                GPU {:.2} ms ({:.2} GB/s, parity_ok={})", gm, gb / (gm / 1000.0), r.dedup_parity_ok);
-        }
-    }
-    println!("Dispatch:       dedup={} | blocks=cpu-{}c | transpose=cpu-1c | tensor_simd={}", if r.use_gpu_for_dedup { "gpu-zerocopy" } else { "cpu" }, r.cpu_cores, tipiti_core::active_tensor_simd());
-    Ok(())
+fn cmd_probe(args: &[String]) -> Result<(), String> {
+    probe_cmd::cmd_probe(args)
 }
 
 fn main() -> ExitCode {
@@ -513,7 +500,7 @@ fn main() -> ExitCode {
                     "search" => search_cli::cmd_search(&raw[1..]),
                     "config" => config_yaml::cmd_config(&raw[1..]),
                     "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
-                    "probe" => cmd_probe(),
+                    "probe" => cmd_probe(&raw[1..]),
                     other => Err(format!("unknown command '{other}'")),
                 }
             }
