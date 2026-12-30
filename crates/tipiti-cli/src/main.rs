@@ -96,40 +96,35 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
     zstd_level: i32,
     blocks: Vec<Vec<u8>>,
     cores: usize,
-    use_gpu_prefilter: bool,
+    gpu_mem_limit: u64,
     archive_path: &Path,
     headroom: u64,
     first_meta: &mut Option<(u8, u8)>,
     dedup_saved: &mut u64,
     dedup_hits: &mut u64,
 ) -> Result<(), String> {
-    if blocks.is_empty() {
-        return Ok(());
-    }
-    let page_bytes: usize = blocks.iter().map(|b| b.len()).sum();
-    if use_gpu_prefilter && page_bytes >= 16 * 1024 * 1024 {
-        let mut flat = Vec::with_capacity(page_bytes);
-        for b in &blocks {
-            flat.extend_from_slice(b);
-        }
-        let _ = tipiti_hw::gpu_dedup_prefilter(&flat);
-    }
+    if blocks.is_empty() { return Ok(()); }
+    let gpu_keys = if dedup.is_enabled() && gpu_mem_limit > 0 {
+        tipiti_hw::gpu_batch_dedup_keys(&blocks, gpu_mem_limit)
+    } else {
+        None
+    };
 
     // Resolve duplicates against global store and within this page batch.
-    enum Plan {
-        Reuse(u32, DedupRef),
-        Encode(usize),
-    }
+    enum Plan { Reuse(u32, DedupRef), Encode(usize) }
     let mut plans = Vec::with_capacity(blocks.len());
     let mut unique_keys: Vec<DedupKey> = Vec::new();
     let mut unique_raws: Vec<Vec<u8>> = Vec::new();
     let mut batch_seen: HashMap<DedupKey, usize> = HashMap::new();
     let mut intra_refs: Vec<Option<usize>> = Vec::with_capacity(blocks.len());
 
-    for blk in blocks {
+    for (bi, blk) in blocks.into_iter().enumerate() {
         let raw_len = blk.len() as u32;
         if dedup.is_enabled() && raw_len > 0 {
-            let key = DedupKey::from_block(&blk);
+            let key = match gpu_keys.as_ref().and_then(|v| v.get(bi)) {
+                Some(&(h1, h2, rl)) => DedupKey { h1, h2, raw_len: rl },
+                None => DedupKey::from_block(&blk),
+            };
             if let Some(dref) = dedup.get(key)? {
                 plans.push(Plan::Reuse(raw_len, dref));
                 intra_refs.push(None);
@@ -244,8 +239,21 @@ fn run_create_streaming(
     dedup: &mut DedupStore,
     cipher: Option<std::sync::Arc<dyn tipiti_core::ArchiveCipher>>,
 ) -> Result<(), String> {
-    let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
-    let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
+    let gpu_mode = match opts.cfg.use_gpu {
+        Some(true) => tipiti_hw::governor::GpuMode::Force,
+        Some(false) => tipiti_hw::governor::GpuMode::Off,
+        None => tipiti_hw::governor::GpuMode::Auto,
+    };
+    let gplan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits {
+        max_threads: opts.threads,
+        max_ram: Some(opts.cfg.memory_limit),
+        max_gpu_mem: opts.cfg.gpu_mem_limit,
+        gpu_mode,
+        ..Default::default()
+    });
+    let cores = opts.threads.unwrap_or(gplan.effective_threads);
+    let gpu_mem_limit = gplan.effective_gpu_mem;
+    let use_gpu = gplan.gpu_allowed && gpu_mem_limit > 0;
     let encrypted = cipher.is_some();
     let idx_cipher = cipher.clone();
     let mut writer = ArchiveWriter::create_with_cipher(&opts.archive, cipher)?;
@@ -302,7 +310,7 @@ fn run_create_streaming(
                 let rp = opts.policy.resolve(dom);
                 if file_bytes == 0 && is_eof {
                     flush_page_blocks(
-                        &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, gpu_mem_limit,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
@@ -312,7 +320,7 @@ fn run_create_streaming(
                 let (blocks, consumed) = split_blocks(&page, k, tgt, is_eof);
                 if !blocks.is_empty() {
                     flush_page_blocks(
-                        &mut writer, dedup, k, rp.level, blocks, cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, blocks, cores, gpu_mem_limit,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;

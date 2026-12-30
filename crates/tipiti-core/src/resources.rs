@@ -19,6 +19,7 @@ pub struct ResourceConfig {
     pub disk_swap: bool,
     pub dedup: bool,
     pub use_gpu: Option<bool>,
+    pub gpu_mem_limit: Option<u64>,
 }
 
 impl ResourceConfig {
@@ -40,6 +41,7 @@ impl ResourceConfig {
             disk_swap: false,
             dedup: true,
             use_gpu: None,
+            gpu_mem_limit: None,
         }
     }
 
@@ -61,6 +63,9 @@ impl ResourceConfig {
         }
         if self.memory_limit < MIN_MEMORY_LIMIT {
             return Err(format!("memory limit must be at least 16M (got {} B)", self.memory_limit));
+        }
+        if let Some(g) = self.gpu_mem_limit && g > 0 && g < MIN_MEMORY_LIMIT {
+            return Err(format!("gpu-mem-limit must be 0 or at least 16M (got {g} B)"));
         }
         Ok(())
     }

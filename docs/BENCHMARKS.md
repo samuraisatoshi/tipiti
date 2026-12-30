@@ -523,3 +523,19 @@ Release build (`1 MiB` blocks, `page_size=128M`, 1 warmup + median of 3 runs at 
 | `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Broad `service=checkout` (`3,248/3,248`) | `6,960.8` / `6,641.0` | **`2,479.4` / `1,994.5`** | **`2.8×` / `3.3×`** | — | **OK** (`2,000,000`) |
 
 *Note:* Batch admission checks `raw_len + comp_len <= memory_limit` (`InvParallelSearchBoundedMemory`), capping in-flight memory strictly even at `16 MiB` while maintaining **2.7×–3.6×** speedup over `--threads 1`. At `3 GB`, indexed wall time (`324.0 ms`) includes `~299 ms` of one-time `.tipiti.idx` (`115.35 MiB`) loading; core query decode dropped from `126.5 ms` to `25.0 ms` (**5.1×**).
+
+### 12.3 `CD-137` — Expanded Metal 4 GPU Offload & `--gpu-mem-limit` *(Host A: Apple M5)*
+Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` unified RAM, `max_ws=25,559.0 MiB`, macOS release build, `2026-12-30`). Cached `dispatch_once` Metal 4 pipelines execute 4 MSL kernels (`dedup_fp`, `batch_xxh64`, `bf16_split`, `shuffle2_split`) under `check_gpu_budget(needed, max_gpu_mem)`.
+
+| Kernel (`tipiti probe --json`) | Payload | CPU 10c (ms) | Metal 4 GPU (ms) | Speedup / Throughput | Parity | Auto-Dispatch |
+| --- | ---: | ---: | ---: | ---: | :---: | :---: |
+| `dedup_fp` (256 B chunks) | `64 MiB` | `5.47` | **`0.88`** | **`6.2×`** | **OK** | **`gpu-zerocopy`** |
+| `bf16_split` (byte-plane) | `32 MiB` | `2.95` | **`0.71`** | **`4.2×` (`42.98 GB/s`)** | **OK** | **`gpu-zerocopy`** |
+| `batch_xxh64` (64× `1 MiB` blocks) | `64 MiB` | **`5.15`** (`12.17 GB/s`) | `21.49` (`2.82 GB/s`) | `0.24×` (CPU wins) | **OK** | **`cpu`** *(fallback)* |
+
+- **`--gpu-mem-limit 16M` verification:** `tipiti probe --gpu-mem-limit 16M --json` enforced `effective_gpu_mem=16777216` exactly (`budget=12,171,624,448` uncapped).
+- **`256 MiB` semi-repetitive `tipiti create` (`128` unique `1 MiB` blocks ×2, `--level 1 --page-size 256M`, 3 runs median):**
+  - `--no-gpu`: **`200.9 ms`** (`134,227,621 B`, `128 hits / 128.0 MiB saved`, `verify` & `extract -C` SHA-256 **OK**).
+  - `--gpu --gpu-mem-limit 16M`: **`193.5 ms`** (budget guard skips GPU dispatch cleanly before probing, **100% parity OK**).
+  - `--gpu`: **`341.1 ms`** (includes one-time `~140 ms` `OnceLock` probe/benchmark overhead on a short single-shot invocation, then routes `batch_xxh64` to CPU automatically; **100% parity OK**).
+- *Honest takeaway:* Metal 4 zero-copy shines on data-parallel per-element/per-chunk kernels (`dedup_fp` **`6.2×`**, `bf16_split` **`4.2×`**) for long-running or large multi-page streams; 1-thread-per-1 MiB-block `batch_xxh64` loses to 10-core CPU and correctly triggers automatic CPU fallback.

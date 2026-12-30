@@ -391,6 +391,7 @@ pub fn apply_config(
         if !cli_dedup && let Some(dd) = s.dedup { cfg.dedup = dd; }
         if !cli_swap && let Some(sw) = s.disk_swap { cfg.disk_swap = sw; }
         if !cli_gpu && let Some(g) = s.use_gpu { cfg.use_gpu = Some(g); }
+        if cfg.gpu_mem_limit.is_none() && let Some(gm) = s.gpu_mem_limit { cfg.gpu_mem_limit = Some(gm); }
     };
     apply_res(d, cfg, threads);
     if let Some(l) = d.level { policy.base_level = l; policy.is_custom = true; }

@@ -39,7 +39,8 @@ Options:
   --disk-swap                   Persist global dedup index on disk
   --dedup / --no-dedup          Force enable or disable block deduplication
   --disk-headroom SIZE          Free disk reserve required (default: 64M)
-  --gpu / --no-gpu              Force or disable Metal 4 zero-copy pre-filter
+  --gpu / --no-gpu              Force or disable GPU zero-copy offload (Metal 4 / OpenCL)
+  --gpu-mem-limit SIZE          Cap GPU offload memory budget (0 or min 16M)
   -h, --help                    Show this help message
 
 Note: Headered RAW formats (DNG, TIFF, PPM, PGM, EXR, DPX) auto-detect.
@@ -179,12 +180,14 @@ Options:
   -h, --help              Show this help message
 ",
         "probe" => "\
-Usage: tipiti probe [--json]
+Usage: tipiti probe [--json] [--gpu|--no-gpu] [--gpu-mem-limit SIZE]
 
-Benchmark CPU multi-core vs optional Metal 4 GPU zero-copy dispatch and active SIMD kernels.
+Benchmark CPU multi-core vs GPU zero-copy dispatch (Metal 4 / OpenCL) and active SIMD kernels.
 
 Options:
   --json                  Emit machine-readable host, cgroup, governor, and GPU telemetry
+  --gpu / --no-gpu        Force or disable GPU dispatch in the governor plan
+  --gpu-mem-limit SIZE    Cap GPU offload memory budget (0 or min 16M)
   -h, --help              Show this help message
 ",
         _ => return None,

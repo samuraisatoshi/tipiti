@@ -263,6 +263,9 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
             "--no-dedup" => { cfg.dedup = false; cli_dedup = true; }
             "--gpu" => { cfg.use_gpu = Some(true); cli_gpu = true; }
             "--no-gpu" => { cfg.use_gpu = Some(false); cli_gpu = true; }
+            "--gpu-mem-limit" => {
+                cfg.gpu_mem_limit = Some(parse_size(next_val(args, &mut i, "--gpu-mem-limit")?)?);
+            }
             "--index" => { cli_index = true; }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for create")),
             p => positional.push(PathBuf::from(p)),
