@@ -341,7 +341,9 @@ mod metal {
 pub fn probe() -> ProbeReport {
     #[cfg(target_os = "macos")]
     { metal::probe_metal(crate::available_cores()) }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    { crate::gpu_opencl::probe_opencl(crate::available_cores()) }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     { ProbeReport::cpu_only(crate::available_cores()) }
 }
 
@@ -360,12 +362,17 @@ pub fn gpu_dedup_prefilter_capped(data: &[u8], max_gpu_mem: u64) -> Option<Vec<u
         if !cached_probe().dedup_parity_ok { return None; }
         metal::run_dedup(data, 1).map(|(v, _)| v)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        if !cached_probe().use_gpu_for_dedup { return None; }
+        crate::gpu_opencl::run_dedup(data, max_gpu_mem).map(|(v, _)| v)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     { let _ = cached_probe(); None }
 }
 
 /// Budget-guarded GPU batch XXH64 dedup keys `(h1, h2, raw_len)`.
-pub fn gpu_batch_dedup_keys(blocks: &[Vec<u8>], max_gpu_mem: u64) -> Option<Vec<(u64, u64, u32)>> {
+pub fn gpu_batch_dedup_keys(blocks: &[Vec<u8>], max_gpu_mem: u64) -> Option<Vec<DedupKeyTuple>> {
     let total: usize = blocks.iter().map(|b| b.len()).sum();
     let needed = total.saturating_add(blocks.len() * 32);
     if blocks.len() < 4 || total < MIN_GPU_HASH_BYTES || !check_gpu_budget(needed, max_gpu_mem) { return None; }
@@ -374,7 +381,12 @@ pub fn gpu_batch_dedup_keys(blocks: &[Vec<u8>], max_gpu_mem: u64) -> Option<Vec<
         if !cached_probe().use_gpu_for_hash { return None; }
         metal::run_batch_xxh64(blocks, 1).map(|(v, _)| v)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        if !cached_probe().use_gpu_for_hash { return None; }
+        crate::gpu_opencl::run_batch_xxh64(blocks, max_gpu_mem).map(|(v, _)| v)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     { let _ = cached_probe(); None }
 }
 
@@ -386,7 +398,12 @@ pub fn gpu_split_bf16(data: &[u8], max_gpu_mem: u64) -> Option<(Vec<u8>, Vec<u8>
         if !cached_probe().use_gpu_for_transform { return None; }
         metal::run_split2(data, true, 1).map(|(a, b, _)| (a, b))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        if !cached_probe().use_gpu_for_transform { return None; }
+        crate::gpu_opencl::run_bf16_split(data, max_gpu_mem).map(|(a, b, _)| (a, b))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     { let _ = cached_probe(); None }
 }
 

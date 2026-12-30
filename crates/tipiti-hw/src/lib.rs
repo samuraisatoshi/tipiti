@@ -1,6 +1,7 @@
 // Hardware abstraction layer: multi-core pool, OS RAM/disk probes, governor, and GPU offload.
 pub mod governor;
 pub mod gpu;
+pub mod gpu_opencl;
 
 pub use gpu::{
     DEDUP_SEED2, ProbeReport, cpu_dedup, cpu_split_bf16, cpu_split_byte_shuffle_2, cpu_xxh64,

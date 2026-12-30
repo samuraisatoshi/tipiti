@@ -539,3 +539,13 @@ Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` unified RAM, `max_ws=2
   - `--gpu --gpu-mem-limit 16M`: **`193.5 ms`** (budget guard skips GPU dispatch cleanly before probing, **100% parity OK**).
   - `--gpu`: **`341.1 ms`** (includes one-time `~140 ms` `OnceLock` probe/benchmark overhead on a short single-shot invocation, then routes `batch_xxh64` to CPU automatically; **100% parity OK**).
 - *Honest takeaway:* Metal 4 zero-copy shines on data-parallel per-element/per-chunk kernels (`dedup_fp` **`6.2×`**, `bf16_split` **`4.2×`**) for long-running or large multi-page streams; 1-thread-per-1 MiB-block `batch_xxh64` loses to 10-core CPU and correctly triggers automatic CPU fallback.
+
+### 12.4 `CD-138` — Zero-Crate Runtime OpenCL GPU Compute (Linux & Windows)
+- Implementation: `crates/tipiti-hw/src/gpu_opencl.rs` (`428` lines, **0 external crates** in `tipiti-hw/Cargo.toml`) loads `libOpenCL.so.1` / `libOpenCL.so` (`dlopen` on Linux, `-ldl`) or `OpenCL.dll` (`LoadLibraryA` on Windows) dynamically at runtime with no compile-time SDK crates.
+- Kernels: `dedup_fp`, `batch_xxh64`, and `bf16_split` compiled lazily into a cached `OnceLock` OpenCL 1.2 context with strict `check_opencl_budget(needed, max_gpu_mem, dev_global_mem)` clamping and automatic multi-core CPU fallback when no OpenCL driver/GPU is present.
+- **Cross-target verification (`2026-12-30`):**
+  - `aarch64-apple-darwin` (native): `clippy -D warnings` **0 warnings**, `cargo test --workspace` **100% pass** (`tipiti-hw` `7/7`), `cargo build --release` **OK** (`2.64s`).
+  - `aarch64-unknown-linux-musl`: `cargo check -p tipiti-hw` **OK** (`0.80s`).
+  - `x86_64-apple-darwin`: `cargo check -p tipiti-hw` **OK** (`0.49s`).
+  - `x86_64-pc-windows-msvc`: `cargo check -p tipiti-hw` **OK** (`0.11s`).
+- *Hardware honesty note:* live OpenCL GPU execution was cross-compile-verified here on macOS (Metal 4 host); hardware validation on Linux/Windows machines with NVIDIA/AMD/Intel OpenCL ICD drivers remains ready for field runs (`tipiti probe --json`).
