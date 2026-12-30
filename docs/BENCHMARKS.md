@@ -495,3 +495,31 @@ Reproducible script: [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r
 
 - **Linear scaling (`500 MB` → `1 GB` → `3 GB`):** NDJSON ratio stayed locked at `18.31%` (`.idx` `3.55%`: `19.23` → `38.45` → `115.35 MiB`); `Q_inv_zone`/`Q_time_zone` pruned `N-1 / N` blocks at every tier (`1/542`, `1/1,083`, `1/3,248`); SQLite `random-db` read amp stayed locked at `15.8×`–`15.9×`.
 - **Measured limits:** (1) monolithic `3 GB` `.idx` (`115.35 MiB` raw / `121.0 MB` HTTP response) should be kept partitioned at `500 MB–1 GB` for first-fetch S3/GCS latency (`TIDX v1` cap: `256 MiB`); (2) `bench_vfs_external_file` re-opens `VirtualFs` per probe, measuring `~3.5 ms` of one-time `36,663`-block index parsing at `3 GB` (`tipiti mount` pays that once at startup).
+
+---
+
+## 12. `v1.11.0` (R7 — `CD-135` + `CD-136`) Adaptive Hardware Governor & Parallel Search
+
+### 12.1 Live Governor Telemetry (`tipiti probe --json` — Host A: Apple M5)
+Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` unified RAM, macOS release build, `2026-12-30`):
+- `host_cores=10`, `cgroup_cores=null`, `quota_cores=10`, `effective_threads=10`, `load_avg_1m=7.70`, `under_pressure=false`
+- `total_ram_bytes=34359738368` (`32 GiB`), `available_ram_bytes=5735694336` (`5.34 GiB`), `ram_floor_bytes=1073741824` (`1.00 GiB`), `effective_ram_budget=4661952512` (`4.34 GiB`)
+- `auto_page_size=268435456` (`256 MiB`), `auto_mount_cache=1073741824` (`1 GiB`), `effective_gpu_mem=4661952512`
+- `dedup_bytes=67108864` (`64 MiB`): CPU `9.84 ms` vs Metal 4 GPU `1.30 ms` (**7.6× faster**), `dedup_parity_ok=true`, `dispatch_dedup=gpu-zerocopy`, `tensor_simd=neon`
+
+### 12.2 Parallel `tipiti search` Speedup & Order Parity (`500 MB` / `1 GB` / `3 GB` NDJSON — Host A)
+Release build (`1 MiB` blocks, `page_size=128M`, 1 warmup + median of 3 runs at `500 MB`/`1 GB` and 2 runs at `3 GB`; `100%` identical stdout SHA-256 across `--threads 1`, default `10` threads, and `--memory-limit 16M`).
+
+| Tier (`raw` / `arch` / `.idx`) | Query Mode (Decoded Blocks) | `--threads 1` Wall / Core (ms) | Default `10T` Wall / Core (ms) | Speedup (Wall / Core) | `--memory-limit 16M` (`10T`) | SHA-256 Parity |
+| --- | --- | ---: | ---: | ---: | ---: | :---: |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Unindexed `Q_uuid` (`542/542`) | `1,347.9` / `1,342` | **`253.7` / `247`** | **`5.3×` / `5.4×`** | `372.3 ms` (`3.6×`) | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Indexed `Q_uuid` (`14/542`) | `111.1` / `45` | **`70.7` / `9`** | **`1.6×` / `5.0×`** | — | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Broad `service=checkout` (`542/542`) | `1,257.5` / `1,194` | **`307.7` / `240`** | **`4.1×` / `5.0×`** | — | **OK** (`333,333`) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Unindexed `Q_uuid` (`1,083/1,083`) | `2,509.3` / `2,503` | **`563.7` / `556`** | **`4.5×` / `4.5×`** | `799.5 ms` (`3.1×`) | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Indexed `Q_uuid` (`21/1,083`) | `194.8` / `67` | **`129.9` / `13`** | **`1.5×` / `5.2×`** | — | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Broad `service=checkout` (`1,083/1,083`) | `2,365.4` / `2,249` | **`675.5` / `531`** | **`3.5×` / `4.2×`** | — | **OK** (`666,667`) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Unindexed `Q_uuid` (`3,248/3,248`) | `7,318.2` / `7,312.5` | **`1,876.7` / `1,867.5`** | **`3.9×` / `3.9×`** | `2,717.4 ms` (`2.7×`) | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Indexed `Q_uuid` (`44/3,248`) | `475.0` / `126.5` | **`324.0` / `25.0`** | **`1.5×` / `5.1×`** | — | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Broad `service=checkout` (`3,248/3,248`) | `6,960.8` / `6,641.0` | **`2,479.4` / `1,994.5`** | **`2.8×` / `3.3×`** | — | **OK** (`2,000,000`) |
+
+*Note:* Batch admission checks `raw_len + comp_len <= memory_limit` (`InvParallelSearchBoundedMemory`), capping in-flight memory strictly even at `16 MiB` while maintaining **2.7×–3.6×** speedup over `--threads 1`. At `3 GB`, indexed wall time (`324.0 ms`) includes `~299 ms` of one-time `.tipiti.idx` (`115.35 MiB`) loading; core query decode dropped from `126.5 ms` to `25.0 ms` (**5.1×**).

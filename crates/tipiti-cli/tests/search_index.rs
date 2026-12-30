@@ -315,3 +315,33 @@ fn remote_http_range_search_prunes_bytes_transferred() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn parallel_search_deterministic_order_and_memory_limit() {
+    let dir = tmp_dir("par");
+    let log = dir.join("multi.log");
+    let mut text = String::new();
+    for b in 0..8 {
+        for i in 0..2000 {
+            if i == 100 {
+                text.push_str(&format!("2026-12-30T10:0{b}:00Z ERROR par-hit-{b} status=503\n"));
+            } else {
+                text.push_str(&format!("2026-12-30T10:0{b}:00Z INFO ok blk={b} row={i} pad={:032x}\n", b * 100_000 + i));
+            }
+        }
+    }
+    fs::write(&log, &text).unwrap();
+    let arch = dir.join("multi.tipiti");
+    let c = run_tipiti(&["create", "--index", "--block-size", "256K", arch.to_str().unwrap(), log.to_str().unwrap()]);
+    assert!(c.status.success(), "create failed: {}", String::from_utf8_lossy(&c.stderr));
+
+    let s1 = run_tipiti(&["search", arch.to_str().unwrap(), "--no-index", "--threads", "1", "--memory-limit", "2M", "par-hit-", "--stats"]);
+    let s4 = run_tipiti(&["search", arch.to_str().unwrap(), "--no-index", "--threads", "4", "--memory-limit", "2M", "par-hit-", "--stats"]);
+    assert!(s1.status.success(), "s1 failed: {}", String::from_utf8_lossy(&s1.stderr));
+    assert!(s4.status.success(), "s4 failed: {}", String::from_utf8_lossy(&s4.stderr));
+    assert_eq!(s1.stdout, s4.stdout, "parallel search output must match 1-thread order identically");
+    let lines: Vec<_> = String::from_utf8_lossy(&s4.stdout).lines().map(str::to_string).collect();
+    assert_eq!(lines.len(), 8);
+    assert!(String::from_utf8_lossy(&s4.stderr).contains("threads=4"));
+    let _ = fs::remove_dir_all(&dir);
+}

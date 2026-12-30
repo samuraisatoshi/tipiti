@@ -94,6 +94,8 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 | `disk_swap` | — | `BOOL` | runtime default | Spill temporary buffers to disk under memory pressure. |
 | `disk_headroom` | — | `SIZE` | `64M` | Free disk headroom reserve. |
 | `memory_limit` | — | `SIZE` | auto-probed | Explicit RAM ceiling for compression pipeline. |
+| `ram_floor` | — | `SIZE` | `1G` | Reserve free RAM floor before adaptive governor backs off threads/cache. |
+| `gpu_mem_limit` | — | `SIZE` | auto-probed | Explicit GPU memory ceiling for unified/device offload budgets. |
 | `gpu` | — | `BOOL` | auto-probed | Apple Silicon Metal 4 dedup acceleration (no-op when Metal is absent). |
 | `lossy` | — | `near \| high \| balanced \| streaming` | lossless | Media preset: `near=q92`, `high=q82`, `balanced=q68`, `streaming=q52`. **Mutually exclusive with `quality`.** Ignored on non-media domains. |
 | `quality` | — | `INT` `1..=100` | lossless | `1..=99` = lossy, `100` = lossless, `0` or `>100` rejected. **Mutually exclusive with `lossy`.** Ignored on non-media domains. |
@@ -120,7 +122,7 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 | `lossy` | `near \| high \| balanced \| streaming` | Media domains only; cannot combine with `quality`. |
 | `quality` | `INT` `1..=100` | Media domains only; cannot combine with `lossy`. |
 
-*Do **not** place `dedup`, `threads`, `page_size`, `disk_swap`, `disk_headroom`, `memory_limit`, `gpu`, `base`, `objective`, or `lossy_scope` inside `types.<domain>` — they are scope-level keys only.*
+*Do **not** place `dedup`, `threads`, `page_size`, `disk_swap`, `disk_headroom`, `memory_limit`, `ram_floor`, `gpu_mem_limit`, `gpu`, `base`, `objective`, or `lossy_scope` inside `types.<domain>` — they are scope-level keys only.*
 
 ---
 

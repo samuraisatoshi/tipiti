@@ -5,8 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tipiti_core::{
-    ArchiveCipher, ArchiveFingerprint, ArchiveReader, SearchIndex, SearchIndexHeader, SearchQuery,
-    build_search_index, execute_search, format_size, parse_iso8601_millis, parse_query_clauses,
+    ArchiveCipher, ArchiveFingerprint, ArchiveReader, SearchExecOptions, SearchIndex,
+    SearchIndexHeader, SearchQuery, build_search_index, execute_search_with_options, format_size,
+    parse_iso8601_millis, parse_query_clauses,
 };
 
 fn next_val<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -228,6 +229,8 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
     let mut until_ms: Option<i64> = None;
     let mut entry_filter: Option<String> = None;
     let mut limit: Option<usize> = None;
+    let mut threads: Option<usize> = None;
+    let mut mem_limit: Option<u64> = None;
     let (mut count_only, mut json_out, mut show_stats, mut no_index) = (false, false, false, false);
     let mut crypto = CryptoOpenArgs::default();
     let mut remote = RemoteOpenArgs::default();
@@ -242,6 +245,16 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
             "--limit" => {
                 let n: usize = next_val(args, &mut i, "--limit")?.parse().map_err(|_| "invalid --limit")?;
                 limit = Some(n);
+            }
+            "--threads" => {
+                let n: usize = next_val(args, &mut i, "--threads")?.parse().map_err(|_| "invalid --threads")?;
+                if n == 0 { return Err("--threads must be >= 1".into()); }
+                threads = Some(n);
+            }
+            "--memory-limit" => {
+                let m = tipiti_core::parse_size(next_val(args, &mut i, "--memory-limit")?)?;
+                if m < 1024 * 1024 { return Err("--memory-limit must be >= 1M".into()); }
+                mem_limit = Some(m);
             }
             "--count" => count_only = true,
             "--json" => json_out = true,
@@ -258,12 +271,22 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
         i += 1;
     }
     if pos.is_empty() {
-        return Err("usage: tipiti search <archive|uri> [query...] [--since ISO] [--until ISO] [--no-index]".into());
+        return Err("usage: tipiti search <archive|uri> [query...] [--since ISO] [--until ISO] [--threads N] [--memory-limit SIZE] [--no-index]".into());
     }
     let archive_target = pos.remove(0);
     let clauses = parse_query_clauses(&pos)?;
     if clauses.is_empty() && since_ms.is_none() && until_ms.is_none() && entry_filter.is_none() {
         return Err("search requires at least one query token, --since/--until, or --entry".into());
+    }
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits {
+        max_threads: threads,
+        max_ram: mem_limit,
+        ..Default::default()
+    });
+    let eff_threads = plan.effective_threads;
+    let eff_mem = mem_limit.unwrap_or_else(|| (plan.effective_ram_budget / 2).max(16 * 1024 * 1024));
+    if remote.concurrency.is_none() && eff_threads > 1 {
+        remote.concurrency = Some(eff_threads.min(8));
     }
     let query = SearchQuery { clauses, since_ms, until_ms, entry_filter, limit };
     let reader = open_archive_target(&archive_target, &crypto, &remote)?;
@@ -282,7 +305,10 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
         Some(SearchIndex::from_bytes(&raw, &fp, reader.cipher().map(|c| c.as_ref()))?)
     };
 
-    let report = execute_search(&reader, index.as_ref(), &query)?;
+    let report = execute_search_with_options(
+        &reader, index.as_ref(), &query,
+        SearchExecOptions { threads: eff_threads, memory_limit: eff_mem },
+    )?;
     if count_only {
         println!("{}", report.stats.total_matches);
     } else if json_out {
@@ -301,12 +327,12 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
         let s = &report.stats;
         let pruned_total = s.pruned_entry + s.pruned_inverted + s.pruned_zonemap + s.pruned_bloom;
         eprintln!(
-            "stats: target={} index={} sidecar_bytes={} blocks_total={} indexed={} pruned={} (entry={} inv={} zone={} bloom={}) candidates={} decoded={} comp_bytes_read={} raw_bytes_decoded={} matches={} elapsed_ms={}",
+            "stats: target={} index={} sidecar_bytes={} blocks_total={} indexed={} pruned={} (entry={} inv={} zone={} bloom={}) candidates={} decoded={} comp_bytes_read={} raw_bytes_decoded={} matches={} threads={} elapsed_ms={}",
             display_target(&archive_target), s.used_index, sidecar_bytes_fetched,
             s.total_blocks, s.indexed_blocks, pruned_total,
             s.pruned_entry, s.pruned_inverted, s.pruned_zonemap, s.pruned_bloom,
             s.candidate_blocks, s.blocks_decoded, s.compressed_bytes_read, s.raw_bytes_decoded,
-            s.total_matches, s.elapsed_ms
+            s.total_matches, eff_threads, s.elapsed_ms
         );
     }
     let _ = remote_cli::is_remote_target(&archive_target);

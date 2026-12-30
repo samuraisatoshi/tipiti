@@ -80,8 +80,8 @@ pub use search_index::{
     SearchIndexHeader, build_search_index,
 };
 pub use search_query::{
-    CmpOp, PrunePlan, QueryClause, SearchMatch, SearchQuery, SearchReport, SearchStats,
-    execute_search, parse_query_clauses, prune_blocks,
+    CmpOp, PrunePlan, QueryClause, SearchExecOptions, SearchMatch, SearchQuery, SearchReport,
+    SearchStats, execute_search, execute_search_with_options, parse_query_clauses, prune_blocks,
 };
 pub use search_tokenize::{IndexDocKind, parse_iso8601_millis};
 pub use audio_demux::{AudioContainer, AudioSampleFmt, AudioTrackMeta, parse_audio_header_prefix, probe_audio_file};

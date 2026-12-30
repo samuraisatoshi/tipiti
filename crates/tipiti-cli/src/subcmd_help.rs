@@ -165,6 +165,8 @@ Options:
   --json                  Emit NDJSON matches
   --stats                 Print pruning and byte-read telemetry to stderr
   --no-index              Bypass sidecar index and scan all blocks
+  --threads N             Max parallel decode threads (default: adaptive governor / TIPITI_THREADS)
+  --memory-limit SIZE     Cap in-flight decode memory (e.g. 64M, 256M)
   --identity FILE         Unlock TPQE v1 archive and sidecar (or TIPITI_IDENTITY)
   --passphrase-file FILE  Unlock with Argon2id passphrase file
   --passphrase TEXT       Unlock with inline passphrase (or TIPITI_PASSPHRASE)
@@ -177,9 +179,13 @@ Options:
   -h, --help              Show this help message
 ",
         "probe" => "\
-Usage: tipiti probe
+Usage: tipiti probe [--json]
 
 Benchmark CPU multi-core vs optional Metal 4 GPU zero-copy dispatch and active SIMD kernels.
+
+Options:
+  --json                  Emit machine-readable host, cgroup, governor, and GPU telemetry
+  -h, --help              Show this help message
 ",
         _ => return None,
     };

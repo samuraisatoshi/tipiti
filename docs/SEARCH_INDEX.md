@@ -48,6 +48,11 @@ tipiti search logs.tipiti "sql:table=orders" cust_vip_778899
 # Remote S3 / GCS / HTTPS query via HTTP Range (fetches .idx + candidate blocks only)
 tipiti search s3://my-bucket/logs.tipiti "level=error" trace-991 --stats
 tipiti search gs://my-bucket/logs.tipiti "status>=500" --since 2026-12-22T00:00:00Z
+
+# Bounded parallel block decode + memory cap (honors TIPITI_THREADS & adaptive governor)
+# Also propagates eff_threads.min(8) as default remote HTTP Range concurrency.
+tipiti search logs.tipiti deadbeef-1313-4444-8888-needle000777 --threads 4 --memory-limit 64M --stats
+tipiti search s3://my-bucket/logs.tipiti "service=checkout" --count --threads 8 --memory-limit 128M --stats
 ```
 
 ---
@@ -209,3 +214,22 @@ Measured on **Apple Silicon** (10 CPU cores, `32 GiB` RAM, macOS, `duckdb 2.0.1`
 
 - **When Tipiti wins:** uncompressed/legacy JSON/ECS logs (`-81.7%` + indexed pruning without running Elasticsearch), SQLite 3 read-only snapshots (`-63.7%`, `1.43 GiB` saved at `3 GB`, `15.9×` read amp), and re-packing legacy `NONE`/`SNAPPY` Parquet or ORC files (beats native `ZSTD` when starting from `NONE`/`UNCOMPRESSED`, shrinks `SNAPPY` by `40–51%`).
 - **When native formats win:** if data is **already written as `Parquet ZSTD` or `ORC ZSTD`**, keep it native — Tipiti's Zero-Regret MDL leaves it at `98.3–100.1%` (no extra win, no bloat).
+
+### Parallel Search Speedup (`CD-136`, `--threads` & `--memory-limit` — Host A: Apple M5)
+
+Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` RAM, macOS release build, `2026-12-30`; `1 MiB` blocks, `page_size=128M`, 1 warmup + median of 3 runs at `500 MB`/`1 GB` and 2 runs at `3 GB`). Batch admission checks `raw_len + comp_len <= memory_limit` (`InvParallelSearchBoundedMemory`) and emits deterministic block/line order with **100% SHA-256 stdout parity** against `--threads 1`.
+
+| Tier (`raw` / `arch` / `.idx`) | Mode (Decoded Blocks) | `--threads 1` Wall / Core (ms) | Default `10T` Wall / Core (ms) | Speedup (Wall / Core) | `--memory-limit 16M` (`10T`) | SHA-256 Parity |
+| --- | --- | ---: | ---: | ---: | ---: | :---: |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Unindexed `Q_uuid` (`542/542`) | `1,347.9` / `1,342` | **`253.7` / `247`** | **`5.3×` / `5.4×`** | `372.3 ms` (`3.6×`) | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Indexed `Q_uuid` (`14/542`) | `111.1` / `45` | **`70.7` / `9`** | **`1.6×` / `5.0×`** | — | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Broad `service=checkout` (`542/542`) | `1,257.5` / `1,194` | **`307.7` / `240`** | **`4.1×` / `5.0×`** | — | **OK** (`333,333`) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Unindexed `Q_uuid` (`1,083/1,083`) | `2,509.3` / `2,503` | **`563.7` / `556`** | **`4.5×` / `4.5×`** | `799.5 ms` (`3.1×`) | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Indexed `Q_uuid` (`21/1,083`) | `194.8` / `67` | **`129.9` / `13`** | **`1.5×` / `5.2×`** | — | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Broad `service=checkout` (`1,083/1,083`) | `2,365.4` / `2,249` | **`675.5` / `531`** | **`3.5×` / `4.2×`** | — | **OK** (`666,667`) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Unindexed `Q_uuid` (`3,248/3,248`) | `7,318.2` / `7,312.5` | **`1,876.7` / `1,867.5`** | **`3.9×` / `3.9×`** | `2,717.4 ms` (`2.7×`) | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Indexed `Q_uuid` (`44/3,248`) | `475.0` / `126.5` | **`324.0` / `25.0`** | **`1.5×` / `5.1×`** | — | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Broad `service=checkout` (`3,248/3,248`) | `6,960.8` / `6,641.0` | **`2,479.4` / `1,994.5`** | **`2.8×` / `3.3×`** | — | **OK** (`2,000,000`) |
+
+- **Remote HTTP Range concurrency:** when `--remote-concurrency` is omitted, `tipiti search` automatically sets `eff_threads.min(8)` for concurrent range block prefetching.
+- **CLI precedence:** `--threads N` / `--memory-limit SIZE` override `TIPITI_THREADS` and adaptive governor caps (governor still enforces `ram_floor` unless explicitly overridden).

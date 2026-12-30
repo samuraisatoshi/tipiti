@@ -324,12 +324,60 @@ fn line_matches_query(line: &str, query: &SearchQuery) -> bool {
 }
 
 /// Executes a query using the sidecar index when provided, or full scan otherwise.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchExecOptions {
+    pub threads: usize,
+    pub memory_limit: u64,
+}
+
+impl Default for SearchExecOptions {
+    fn default() -> Self {
+        Self { threads: 1, memory_limit: 64 * 1024 * 1024 }
+    }
+}
+
+fn decode_and_match_block(
+    bidx: u32,
+    entry: &str,
+    rec: &BlockRecord,
+    payload: &[u8],
+    query: &SearchQuery,
+) -> (u64, bool, u64, Vec<SearchMatch>) {
+    let comp = payload.len() as u64;
+    let Ok(plain) = decode_block(rec, payload) else {
+        return (comp, false, 0, Vec::new());
+    };
+    let raw = plain.len() as u64;
+    let mut hits = Vec::new();
+    if let Ok(text) = std::str::from_utf8(&plain) {
+        for line in text.lines() {
+            if line_matches_query(line, query) {
+                hits.push(SearchMatch { entry: entry.to_string(), block_idx: bidx, line: line.to_string() });
+            }
+        }
+    }
+    (comp, true, raw, hits)
+}
+
+/// Executes a query using the sidecar index when provided, or full scan otherwise.
 pub fn execute_search(
     reader: &ArchiveReader,
     index: Option<&SearchIndex>,
     query: &SearchQuery,
 ) -> Result<SearchReport, String> {
+    execute_search_with_options(reader, index, query, SearchExecOptions::default())
+}
+
+/// Executes a query with bounded in-flight memory and deterministic parallel block decoding.
+pub fn execute_search_with_options(
+    reader: &ArchiveReader,
+    index: Option<&SearchIndex>,
+    query: &SearchQuery,
+    opts: SearchExecOptions,
+) -> Result<SearchReport, String> {
     let t0 = Instant::now();
+    let eff_threads = opts.threads.max(1);
+    let mem_limit = opts.memory_limit.max(1024 * 1024);
     let mut stats = SearchStats {
         used_index: index.is_some(),
         total_blocks: reader.blocks.len(),
@@ -368,26 +416,59 @@ pub fn execute_search(
         out
     };
     stats.candidate_blocks = targets.len();
+    let max_batch_blocks = (eff_threads * 4).max(16);
     let mut matches = Vec::new();
-    let batch_size = 16usize;
-    'outer: for chunk in targets.chunks(batch_size) {
+    let mut pos = 0usize;
+    'outer: while pos < targets.len() {
+        let mut end = pos;
+        let mut batch_raw = 0u64;
+        while end < targets.len() && (end - pos) < max_batch_blocks {
+            let need = (targets[end].2.raw_len as u64).saturating_add(targets[end].2.comp_len as u64);
+            if end > pos && batch_raw.saturating_add(need) > mem_limit { break; }
+            batch_raw = batch_raw.saturating_add(need);
+            end += 1;
+        }
+        let chunk = &targets[pos..end];
         let recs: Vec<BlockRecord> = chunk.iter().map(|(_, _, r)| r.clone()).collect();
         let payloads = reader.read_raw_blocks_batch(&recs)?;
-        for ((bidx, entry, rec), payload) in chunk.iter().zip(payloads.iter()) {
-            stats.compressed_bytes_read += payload.len() as u64;
-            let Ok(plain) = decode_block(rec, payload) else { continue };
-            stats.blocks_decoded += 1;
-            stats.raw_bytes_decoded += plain.len() as u64;
-            let Ok(text) = std::str::from_utf8(&plain) else { continue };
-            for line in text.lines() {
-                if line_matches_query(line, query) {
-                    stats.total_matches += 1;
-                    matches.push(SearchMatch { entry: entry.clone(), block_idx: *bidx, line: line.to_string() });
-                    if let Some(lim) = query.limit
-                        && matches.len() >= lim { break 'outer; }
+        let results: Vec<(u64, bool, u64, Vec<SearchMatch>)> = if eff_threads > 1 && chunk.len() > 1 {
+            let workers = eff_threads.min(chunk.len());
+            let per = chunk.len().div_ceil(workers);
+            std::thread::scope(|s| {
+                let mut handles = Vec::with_capacity(workers);
+                for wi in 0..workers {
+                    let lo = wi * per;
+                    if lo >= chunk.len() { break; }
+                    let hi = (lo + per).min(chunk.len());
+                    let c_slice = &chunk[lo..hi];
+                    let p_slice = &payloads[lo..hi];
+                    handles.push(s.spawn(move || {
+                        c_slice.iter().zip(p_slice.iter())
+                            .map(|((bidx, entry, rec), p)| decode_and_match_block(*bidx, entry, rec, p, query))
+                            .collect::<Vec<_>>()
+                    }));
                 }
+                let mut flat = Vec::with_capacity(chunk.len());
+                for h in handles {
+                    if let Ok(part) = h.join() { flat.extend(part); }
+                }
+                flat
+            })
+        } else {
+            chunk.iter().zip(payloads.iter())
+                .map(|((bidx, entry, rec), p)| decode_and_match_block(*bidx, entry, rec, p, query))
+                .collect()
+        };
+        for (comp, ok, raw, hits) in results {
+            stats.compressed_bytes_read += comp;
+            if ok { stats.blocks_decoded += 1; stats.raw_bytes_decoded += raw; }
+            for m in hits {
+                stats.total_matches += 1;
+                matches.push(m);
+                if let Some(lim) = query.limit && matches.len() >= lim { break 'outer; }
             }
         }
+        pos = end;
     }
     stats.elapsed_ms = t0.elapsed().as_millis() as u64;
     Ok(SearchReport { matches, stats })
