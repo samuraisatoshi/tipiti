@@ -61,13 +61,12 @@ tipiti --version
 ```
 
 ### Conda (Ambientes Python / Dados / ML)
-Uma receita pronta no padrão `conda-forge` está em [`packaging/conda/`](packaging/conda/) (`linux-64`, `linux-aarch64`, `osx-arm64`, `osx-64`, `win-64`). Compile e instale localmente hoje mesmo:
+A receita v1 do `conda-forge` (`packaging/conda/recipe.yaml`) foi validada com `rattler-build 0.82.0` e submetida em [`conda-forge/staged-recipes#36470`](https://github.com/conda-forge/staged-recipes/pull/36470) (*em revisão*). Assim que aprovada, instale com:
 ```sh
-conda-build packaging/conda -c conda-forge
-conda install --use-local tipiti
+conda install -c conda-forge tipiti
 tipiti --version
 ```
-<sub>Veja [`packaging/conda/README.md`](packaging/conda/README.md) para publicar no seu canal pessoal ou abrir o PR em `conda-forge/staged-recipes`.</sub>
+<sub>Enquanto o PR está em revisão, você pode compilar localmente com `rattler-build` — veja [`packaging/conda/README.md`](packaging/conda/README.md).</sub>
 
 ### Windows (`x86_64` e `ARM64` — `.zip` Standalone, Zero DLLs)
 Baixe `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` ou `tipiti-v<ver>-aarch64-pc-windows-msvc.zip` em [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest), ou use os manifestos em [`packaging/`](packaging/):
