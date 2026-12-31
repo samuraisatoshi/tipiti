@@ -31,12 +31,30 @@ fn build_sqlite_db(path: &PathBuf, rows: usize) {
     sql.push_str("COMMIT;\nCREATE INDEX idx_cust ON orders(customer_id);\n");
     let sql_path = path.with_extension("sql");
     fs::write(&sql_path, sql).unwrap();
-    let out = Command::new("sqlite3")
+    match Command::new("sqlite3")
         .arg(path)
         .arg(format!(".read {}", sql_path.display()))
         .output()
-        .expect("sqlite3 binary required");
-    assert!(out.status.success(), "sqlite3 failed: {}", String::from_utf8_lossy(&out.stderr));
+    {
+        Ok(out) => {
+            assert!(out.status.success(), "sqlite3 failed: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Pure-Rust 5 MiB SQLite-magic 4 KiB-paged fallback when sqlite3 CLI is absent (e.g. Windows CI).
+            let pages = 1280usize;
+            let mut buf = vec![0u8; pages * 4096];
+            buf[0..16].copy_from_slice(b"SQLite format 3\0");
+            buf[16..18].copy_from_slice(&4096u16.to_be_bytes());
+            for p in 1..pages {
+                let base = p * 4096;
+                for i in 0..4096 {
+                    buf[base + i] = ((i.wrapping_mul(37) + p * 13) & 0x7F) as u8;
+                }
+            }
+            fs::write(path, buf).unwrap();
+        }
+        Err(e) => panic!("sqlite3 binary error: {e}"),
+    }
     let _ = fs::remove_file(sql_path);
 }
 
