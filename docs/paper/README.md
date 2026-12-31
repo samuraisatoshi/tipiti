@@ -1,6 +1,6 @@
-# Tipiti arXiv Research Paper (`docs/paper/`)
+# Tipiti Research Paper (`docs/paper/`)
 
-Source package for the arXiv preprint:
+Source and publication package for the Zenodo preprint:
 
 > **Tipiti: Deterministic Content-Ontology Lossless Compression for Humans and LLM Agents**
 >
@@ -8,30 +8,27 @@ Source package for the arXiv preprint:
 
 ## Contents
 
-- `main.tex` — Self-contained LaTeX manuscript (compatible with both `tectonic` and `pdflatex`).
+- `main.tex` — Self-contained editable LaTeX manuscript (compatible with `tectonic` and `pdflatex`).
 - `references.bib` — Complete BibTeX bibliography.
-- `main.bbl` — Pre-compiled bibliography required for zero-error arXiv submission.
-- `main.pdf` — Compiled PDF artifact.
-- `tipiti-arxiv-submission.tar.gz` — Ready-to-upload arXiv source tarball (`main.tex`, `main.bbl`, `references.bib`).
-- `Makefile` — Build and packaging targets (`make pdf`, `make arxiv`, `make clean`).
+- `tipiti-preprint-v1.11.0.pdf` — Compiled 16-page PDF ready for Zenodo upload.
+- `tipiti-preprint-v1.11.0-source.tar.gz` — Reproducible LaTeX source bundle (`main.tex`, `references.bib`).
+- `Makefile` — Build and packaging targets (`make pdf`, `make bundle`, `make clean`).
+- `README.md` — Directory overview and build/upload instructions.
 
-## Uploading to arXiv
+## Uploading to Zenodo
 
-1. Link your ORCID (`0009-0000-3007-5829`) to your arXiv account at [arxiv.org/user](https://arxiv.org/user) (**Link ORCID iD**).
-2. Upload `tipiti-arxiv-submission.tar.gz` to [arXiv Submit](https://arxiv.org/submit).
-3. If you edit `main.tex`, rebuild both the PDF and submission bundle with `make arxiv`.
-
-## Recommended arXiv Categories
-
-- **Primary:** `cs.DC` *(Distributed, Parallel, and Cluster Computing)* or `cs.DS` *(Data Structures and Algorithms)*
-- **Cross-lists:** `cs.PF` *(Performance)*, `cs.OS` *(Operating Systems)*, `cs.LG` *(Machine Learning)*, `cs.CR` *(Cryptography and Security)*
+1. Upload **`tipiti-preprint-v1.11.0.pdf`** (primary PDF shown in Zenodo's preview).
+2. Optionally upload **`tipiti-preprint-v1.11.0-source.tar.gz`** alongside it for reproducibility (already contains `main.tex` and `references.bib`; no need to upload `main.tex` separately).
+3. Recommended license: **`CC BY-NC-ND 4.0`** (Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International).
+4. After editing `main.tex`, regenerate both deliverables with `make bundle`.
 
 ## Local Compilation
 
 Using [Tectonic](https://tectonic-typesetting.github.io/) (recommended):
 ```sh
-brew install tectonic
-make pdf
+make pdf      # Compile tipiti-preprint-v1.11.0.pdf
+make bundle   # Compile PDF + tipiti-preprint-v1.11.0-source.tar.gz
+make clean    # Remove temporary build artifacts
 ```
 
 Using standard TeX Live (`pdflatex` + `bibtex`):
