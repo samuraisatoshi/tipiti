@@ -4,7 +4,7 @@ use crate::image_pix::{
     ImageContainer, ImageMeta, ImagePixFmt, ImagePlanes, f32_to_ord, ord_to_f32, pack_image_body,
     unpack_image_body,
 };
-use crate::raw16_codec::{decode_plane, encode_plane};
+use crate::raw16_codec::{decode_plane, encode_plane_bits};
 use crate::zstd_ffi;
 
 const ENVELOPE_MAGIC: &[u8; 4] = b"IMG2";
@@ -114,7 +114,7 @@ fn enc_alpha_lossless(planes: &ImagePlanes, fmt: ImagePixFmt, zstd_level: i32) -
         out.push(2);
         out.extend_from_slice(&enc_f32_plane(af, zstd_level));
     } else if let Some(a) = &planes.alpha {
-        if let Some(pb) = encode_plane(a, planes.w, planes.h, zstd_level) {
+        if let Some(pb) = encode_plane_bits(a, planes.w, planes.h, fmt.bit_depth(), zstd_level) {
             out.push(1);
             out.extend_from_slice(&pb);
         } else {
@@ -188,14 +188,14 @@ pub fn encode_image_media_block(
         let blobs: Vec<Vec<u8>> = fc.iter().map(|c| enc_f32_plane(c, zstd_level)).collect();
         (pack_blobs(&blobs), None)
     } else {
-        let (pw, ph) = (planes.w, planes.h);
+        let (pw, ph, bits) = (planes.w, planes.h, planes.bits);
         let opts: Vec<Option<Vec<u8>>> = if planes.color.len() > 1 && pw.saturating_mul(ph) >= 65_536 {
             std::thread::scope(|s| {
-                let hs: Vec<_> = planes.color.iter().map(|p| s.spawn(move || encode_plane(p, pw, ph, zstd_level))).collect();
+                let hs: Vec<_> = planes.color.iter().map(|p| s.spawn(move || encode_plane_bits(p, pw, ph, bits, zstd_level))).collect();
                 hs.into_iter().map(|h| h.join().ok().flatten()).collect()
             })
         } else {
-            planes.color.iter().map(|p| encode_plane(p, pw, ph, zstd_level)).collect()
+            planes.color.iter().map(|p| encode_plane_bits(p, pw, ph, bits, zstd_level)).collect()
         };
         let mut blobs = Vec::with_capacity(opts.len());
         for o in opts { match o { Some(b) => blobs.push(b), None => return Ok(None) } }
@@ -364,5 +364,29 @@ mod tests {
             }
             assert!(decode_image_media_block(&ls[..ls.len() - 1], total).is_err());
         }
+    }
+    #[test]
+    fn test_img2_8bit_sharp_edges_improvement_and_compat() {
+        let (w, h) = (128usize, 128usize);
+        let mut plane = vec![0i32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let diag = ((x + y) / 16) % 2 == 0;
+                let base = if (x / 16 + y / 16) % 2 == 0 { 24 } else { 220 };
+                let tex = ((x * 3 + y * 5) & 7) as i32;
+                plane[y * w + x] = (if diag { base } else { (base + 90) % 256 } + tex).min(255);
+            }
+        }
+        let legacy = crate::raw16_codec::encode_plane(&plane, w, h, 3).expect("legacy 8bit");
+        let fixed = encode_plane_bits(&plane, w, h, 8, 3).expect("fixed 8bit");
+        assert!(matches!(legacy[0], 0 | 1), "legacy tag expected");
+        assert!(matches!(fixed[0], 2 | 3), "expected T16 tag 2/3, got {}", fixed[0]);
+        assert!(fixed.len() < legacy.len(), "fixed {} >= legacy {}", fixed.len(), legacy.len());
+        assert_eq!(decode_plane(&legacy, w, h).unwrap(), plane);
+        assert_eq!(decode_plane(&fixed, w, h).unwrap(), plane);
+        let raw_len = w * h;
+        println!("8bit_edge: raw={raw_len}B legacy_t256={}B fixed_t16={}B delta={}B ({:.2}%)",
+            legacy.len(), fixed.len(), fixed.len() as isize - legacy.len() as isize,
+            (fixed.len() as f64 - legacy.len() as f64) * 100.0 / legacy.len() as f64);
     }
 }

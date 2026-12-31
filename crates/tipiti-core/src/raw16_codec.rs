@@ -3,8 +3,11 @@ use crate::zstd_ffi;
 
 const ENVELOPE_VER: u8 = 1;
 const HYBRID_THRESH: i32 = 256;
+const HYBRID_THRESH_8BIT: i32 = 16;
 const PLANE_KSPLIT: u8 = 0;
 const PLANE_RICE: u8 = 1;
+const PLANE_KSPLIT_T16: u8 = 2;
+const PLANE_RICE_T16: u8 = 3;
 const RICE_TILE: usize = 64;
 const RICE_QCAP: u32 = 31;
 const RICE_MAX_K: usize = 10;
@@ -89,12 +92,12 @@ pub fn parse_pnm16_header(raw: &[u8]) -> Option<(Raw16Mode, u32, u32, usize)> {
     if nw >= mx { mn } else if nw <= mn { mx } else { w + n - nw }
 }
 
-#[inline] fn hybrid_pred(plane: &[i32], y: usize, x: usize, w: usize) -> i32 {
+#[inline] fn hybrid_pred(plane: &[i32], y: usize, x: usize, w: usize, thresh: i32) -> i32 {
     if y == 0 && x == 0 { return 0; }
     if y == 0 { return plane[x - 1]; }
     if x == 0 { return plane[(y - 1) * w]; }
     let (wp, np, nw) = (plane[y * w + x - 1], plane[(y - 1) * w + x], plane[(y - 1) * w + x - 1]);
-    if (wp - nw).abs().max((np - nw).abs()) > HYBRID_THRESH {
+    if (wp - nw).abs().max((np - nw).abs()) > thresh {
         return med_pred(wp, np, nw);
     }
     let row = (y - 1) * w;
@@ -109,14 +112,14 @@ pub fn parse_pnm16_header(raw: &[u8]) -> Option<(Raw16Mode, u32, u32, usize)> {
     if (z & 1) == 0 { (z >> 1) as i32 } else { -((z >> 1) as i32) - 1 }
 }
 
-fn hybrid_pred_enc(plane: &[i32], w: usize, h: usize) -> Vec<u32> {
+fn hybrid_pred_enc(plane: &[i32], w: usize, h: usize, thresh: i32) -> Vec<u32> {
     let mut out = vec![0u32; w * h];
-    for y in 0..h { for x in 0..w { out[y * w + x] = zz_enc(plane[y * w + x].wrapping_sub(hybrid_pred(plane, y, x, w))); } }
+    for y in 0..h { for x in 0..w { out[y * w + x] = zz_enc(plane[y * w + x].wrapping_sub(hybrid_pred(plane, y, x, w, thresh))); } }
     out
 }
-fn hybrid_pred_dec(z: &[u32], w: usize, h: usize) -> Vec<i32> {
+fn hybrid_pred_dec(z: &[u32], w: usize, h: usize, thresh: i32) -> Vec<i32> {
     let mut p = vec![0i32; w * h];
-    for y in 0..h { for x in 0..w { p[y * w + x] = hybrid_pred(&p, y, x, w).wrapping_add(zz_dec(z[y * w + x])); } }
+    for y in 0..h { for x in 0..w { p[y * w + x] = hybrid_pred(&p, y, x, w, thresh).wrapping_add(zz_dec(z[y * w + x])); } }
     p
 }
 
@@ -165,7 +168,7 @@ fn maybe_zstd(data: Vec<u8>, level: i32) -> (u8, Vec<u8>) {
     }
 }
 
-fn enc_ksplit(z: &[u32], zstd_level: i32) -> Option<Vec<u8>> {
+fn enc_ksplit(z: &[u32], zstd_level: i32, tag: u8) -> Option<Vec<u8>> {
     let n = z.len() as u64;
     let mut k = KSPLIT_MAX_K;
     for cand in 0..=KSPLIT_MAX_K {
@@ -187,7 +190,7 @@ fn enc_ksplit(z: &[u32], zstd_level: i32) -> Option<Vec<u8>> {
     let (f_e, pe) = maybe_zstd(esc, zstd_level);
     let (lq, le, lr) = (u32::try_from(pq.len()).ok()?, u32::try_from(pe.len()).ok()?, u32::try_from(rem.len()).ok()?);
     let mut out = Vec::with_capacity(17 + pq.len() + pe.len() + rem.len());
-    out.extend_from_slice(&[PLANE_KSPLIT, k, f_q, f_e, 0]);
+    out.extend_from_slice(&[tag, k, f_q, f_e, 0]);
     for len in [lq, le, lr] { out.extend_from_slice(&len.to_le_bytes()); }
     for part in [&pq, &pe, &rem] { out.extend_from_slice(part); }
     Some(out)
@@ -230,7 +233,7 @@ fn dec_ksplit(blob: &[u8], w: usize, h: usize) -> Result<Vec<u32>, String> {
     Ok(z)
 }
 
-fn enc_rice(z: &[u32], w: usize, h: usize) -> Option<Vec<u8>> {
+fn enc_rice(z: &[u32], w: usize, h: usize, tag: u8) -> Option<Vec<u8>> {
     let mut bw = BitW::with_capacity(z.len() * 2 + 64);
     for ty in (0..h).step_by(RICE_TILE) {
         let yend = (ty + RICE_TILE).min(h);
@@ -261,7 +264,7 @@ fn enc_rice(z: &[u32], w: usize, h: usize) -> Option<Vec<u8>> {
     let raw = bw.finish();
     let lr = u32::try_from(raw.len()).ok()?;
     let mut out = Vec::with_capacity(5 + raw.len());
-    out.push(PLANE_RICE); out.extend_from_slice(&lr.to_le_bytes()); out.extend_from_slice(&raw);
+    out.push(tag); out.extend_from_slice(&lr.to_le_bytes()); out.extend_from_slice(&raw);
     Some(out)
 }
 
@@ -288,9 +291,9 @@ fn dec_rice(blob: &[u8], w: usize, h: usize) -> Result<Vec<u32>, String> {
     Ok(z)
 }
 
-pub(crate) fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -> Option<Vec<u8>> {
-    let z = hybrid_pred_enc(plane, w, h);
-    match (enc_ksplit(&z, zstd_level), enc_rice(&z, w, h)) {
+fn encode_plane_t(plane: &[i32], w: usize, h: usize, zstd_level: i32, thresh: i32, ks_tag: u8, ri_tag: u8) -> Option<Vec<u8>> {
+    let z = hybrid_pred_enc(plane, w, h, thresh);
+    match (enc_ksplit(&z, zstd_level, ks_tag), enc_rice(&z, w, h, ri_tag)) {
         (Some(ks), Some(ri)) => Some(if ri.len() < ks.len() { ri } else { ks }),
         (Some(ks), None) => Some(ks),
         (None, Some(ri)) => Some(ri),
@@ -298,13 +301,29 @@ pub(crate) fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -
     }
 }
 
+pub(crate) fn encode_plane_bits(plane: &[i32], w: usize, h: usize, bits: u8, zstd_level: i32) -> Option<Vec<u8>> {
+    let c256 = encode_plane_t(plane, w, h, zstd_level, HYBRID_THRESH, PLANE_KSPLIT, PLANE_RICE);
+    if bits > 8 { return c256; }
+    let c16 = encode_plane_t(plane, w, h, zstd_level, HYBRID_THRESH_8BIT, PLANE_KSPLIT_T16, PLANE_RICE_T16);
+    match (c256, c16) {
+        (Some(a), Some(b)) => Some(if b.len() < a.len() { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+pub(crate) fn encode_plane(plane: &[i32], w: usize, h: usize, zstd_level: i32) -> Option<Vec<u8>> {
+    encode_plane_bits(plane, w, h, 16, zstd_level)
+}
+
 pub(crate) fn decode_plane(blob: &[u8], w: usize, h: usize) -> Result<Vec<i32>, String> {
-    let z = match *blob.first().ok_or("empty plane blob")? {
-        PLANE_KSPLIT => dec_ksplit(blob, w, h)?,
-        PLANE_RICE => dec_rice(blob, w, h)?,
+    let (z, thresh) = match *blob.first().ok_or("empty plane blob")? {
+        PLANE_KSPLIT => (dec_ksplit(blob, w, h)?, HYBRID_THRESH),
+        PLANE_RICE => (dec_rice(blob, w, h)?, HYBRID_THRESH),
+        PLANE_KSPLIT_T16 => (dec_ksplit(blob, w, h)?, HYBRID_THRESH_8BIT),
+        PLANE_RICE_T16 => (dec_rice(blob, w, h)?, HYBRID_THRESH_8BIT),
         m => return Err(format!("unknown plane mode: {m}")),
     };
-    Ok(hybrid_pred_dec(&z, w, h))
+    Ok(hybrid_pred_dec(&z, w, h, thresh))
 }
 
 fn split_planes(mode: Raw16Mode, w: usize, h: usize, px: &[u8]) -> (Vec<Vec<i32>>, usize, usize) {
@@ -466,8 +485,8 @@ mod tests {
         assert!(encode_raw16_frame(Raw16Mode::Bayer16Le, 3, 4, b"", &[0u8; 24], 3).is_none());
         // Direct k-split and Rice escape round-trip checks.
         let z: Vec<u32> = (0..4100u32).map(|i| if i % 19 == 0 { 9000 + i } else { i % 120 }).collect();
-        assert_eq!(dec_ksplit(&enc_ksplit(&z, 3).unwrap(), 100, 41).unwrap(), z);
-        assert_eq!(dec_rice(&enc_rice(&z, 100, 41).unwrap(), 100, 41).unwrap(), z);
+        assert_eq!(dec_ksplit(&enc_ksplit(&z, 3, PLANE_KSPLIT).unwrap(), 100, 41).unwrap(), z);
+        assert_eq!(dec_rice(&enc_rice(&z, 100, 41, PLANE_RICE).unwrap(), 100, 41).unwrap(), z);
     }
 
     #[test]
