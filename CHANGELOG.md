@@ -2,6 +2,16 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.12.0] — 2026-12-31
+
+### Added
+- **Non-NFS `--profile ultra` Cold Archival Mode (`CD-144`, `CD-145`):** Strictly lossless closed archive mode (`FLAG_NON_NFS = 0x0002`) formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, 5,016 distinct states, 7/7 invariants, 0 errors). Adds `ALGO_LF_WT_BWT = 4`, `ALGO_VOL3D_NLMS = 5` (`V3N1`), `ALGO_EC_DAG_REPAIR = 6` (`EDR1`), `TRANSFORM_ULTRA_PP = 18` (`x86_bcj`, `img2d`, `struct_v2`, `wrt_lite`, `fmt1`), and `ZSTD_CCtx` (`L22`, `w27`, `LDM`) — all pure Rust with zero external crates in `tipiti-core` and zero `libz`.
+  - **Silesia corpus (12 files, `211.94 MB`, `12/12 SHA-256 OK`):** **`45.22 MB` (`43.13 MiB`, `21.34%`, `1.7070 bpb`)**, beating `Tipiti v1.11.0 archival` (`52.25 MB`, `-13.45%`), `zstd -22` (`52.36 MB`, `-13.64%`), `xz -9e` (`48.46 MB`, `-6.67%`), and `7z PPMd` (`47.15 MB`, `-4.08%`). Extract runs in `14.88 s` (`14.2 MB/s`, `1.27 GiB` peak RSS).
+  - **NFS mount refusal guard:** `tipiti mount` rejects `FLAG_NON_NFS` archives cleanly (exit `1`), preserving interactive mount guarantees on all other profiles. See [`docs/releases/v1.12.0.md`](docs/releases/v1.12.0.md).
+
+### Fixed
+- **8-Bit `raw16_codec.rs` Edge-Predictor Threshold (`CD-141`):** Parameterized `hybrid_pred` threshold with backward-compatible plane tags `PLANE_KSPLIT_T16 = 2` and `PLANE_RICE_T16 = 3` (`-4.98%` on 8-bit sharp edges).
+
 ## [1.5.0] — 2026-12-25
 
 ### Added

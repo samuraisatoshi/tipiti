@@ -1,8 +1,8 @@
 .PHONY: pdf bundle clean
 
 MAIN := main
-PDF := tipiti-preprint-v1.11.0-rev3.pdf
-BUNDLE := tipiti-preprint-v1.11.0-rev3-source.tar.gz
+PDF := tipiti-preprint-v1.12.0.pdf
+BUNDLE := tipiti-preprint-v1.12.0-source.tar.gz
 TECTONIC ?= $(shell command -v tectonic 2>/dev/null || echo $(HOME)/.local/bin/tectonic)
 
 pdf:

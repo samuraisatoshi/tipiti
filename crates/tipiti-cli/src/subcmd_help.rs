@@ -20,8 +20,8 @@ Usage: tipiti create <archive.tipiti> <path...> [options]
 Create an indexed, streaming Tipiti v1 archive with ontology-aware transforms.
 
 Options:
-  --profile, --objective NAME   fast | balanced (default) | max-stream | archival | random-db | YAML objective
-  --level N                     Override zstd level (1..=19)
+  --profile, --objective NAME   fast | balanced (default) | max-stream | archival | random-db | ultra | YAML objective
+  --level N                     Override zstd level (1..=22)
   --block-size SIZE             Independent block size (64K..=128M, clamped to page)
   --config PATH                 Explicit tipiti.yaml (or TIPITI_CONFIG)
   --config-sha256 HEX           Verify YAML config SHA-256 (or TIPITI_CONFIG_SHA256)

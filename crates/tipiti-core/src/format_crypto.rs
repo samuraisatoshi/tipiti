@@ -1,5 +1,6 @@
 // Zero-dependency encryption hook for Tipiti v1 containers (implemented by tipiti-crypto).
 pub const FLAG_ENCRYPTED: u16 = 0x0001;
+pub const FLAG_NON_NFS: u16 = 0x0002;
 pub const MAX_CRYPTO_HEADER_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

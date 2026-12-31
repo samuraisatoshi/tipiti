@@ -2,6 +2,8 @@
 
 Mounts any `.tipiti` container (plaintext or PQC-encrypted) as a read-only virtual filesystem over loopback NFSv3 with zero disk extraction. Encrypted archives decrypt only the requested block(s) in RAM via authenticated positional `pread`.
 
+> **Note:** Archives created with `--profile ultra` set `FLAG_NON_NFS` (`0x0002`) and cannot be mounted over NFSv3. `tipiti mount` refuses them cleanly and directs you to `tipiti extract` or `tipiti list`.
+
 ## Usage
 ```sh
 tipiti mount <archive.tipiti> <mountpoint> [options]

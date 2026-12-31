@@ -202,7 +202,8 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 
 | Topic | Document |
 | --- | --- |
-| Research paper & source bundle | [docs/paper/tipiti-preprint-v1.11.0-rev3.pdf](docs/paper/tipiti-preprint-v1.11.0-rev3.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
+| Research paper & source bundle | [docs/paper/tipiti-preprint-v1.12.0.pdf](docs/paper/tipiti-preprint-v1.12.0.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
+| Closed cold archival (`--profile ultra`) | [docs/releases/v1.12.0.md](docs/releases/v1.12.0.md) *(beats `xz -9e` & `7z PPMd`, non-NFS)* |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
