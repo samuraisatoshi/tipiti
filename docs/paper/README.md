@@ -4,7 +4,7 @@ Source package for the arXiv preprint:
 
 > **Design-Time Hypothesis Synthesis vs. Run-Time Code Generation: Content-Ontology Lossless Compression and Agent-Native Deterministic Tooling in Tipiti**
 >
-> **Author:** Júlio Fábio Chagas (Independent Researcher) · `samuraisatoshi@cryptoworld.8shield.net` · [ORCID `0009-0000-3007-5829`](https://orcid.org/0009-0000-3007-5829)
+> **Author:** Júlio Fábio Chagas (Independent Researcher) · `contact@juliofabio.com` · [ORCID `0009-0000-3007-5829`](https://orcid.org/0009-0000-3007-5829)
 
 ## Contents
 
