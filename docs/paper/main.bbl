@@ -1,0 +1,111 @@
+\begin{thebibliography}{17}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Alakuijala and Szabadka(2016)]{alakuijala2016brotli}
+Jyrki Alakuijala and Zoltan Szabadka.
+\newblock Brotli compressed data format ({RFC} 7932).
+\newblock IETF RFC 7932, 2016.
+\newblock URL \url{https://datatracker.ietf.org/doc/html/rfc7932}.
+
+\bibitem[Chagas(2026{\natexlab{a}})]{chagas2026parabok}
+J{\'u}lio~F{\'a}bio Chagas.
+\newblock Parabok: Hypothesis graph and {Pareto} frontier outside {Git} for
+  coding agents, 2026{\natexlab{a}}.
+\newblock URL \url{https://github.com/samuraisatoshi/parabok}.
+
+\bibitem[Chagas(2026{\natexlab{b}})]{chagas2026tipiti}
+J{\'u}lio~F{\'a}bio Chagas.
+\newblock Tipiti v1.11.0: Content-aware lossless compression engine in {Rust},
+  2026{\natexlab{b}}.
+\newblock URL \url{https://github.com/samuraisatoshi/tipiti}.
+
+\bibitem[Chagas(2026{\natexlab{c}})]{chagas2026tlcrs}
+J{\'u}lio~F{\'a}bio Chagas.
+\newblock tlc-rs: Standalone zero-{JVM} {Rust} {TLA+} and {PlusCal} model
+  checker, 2026{\natexlab{c}}.
+\newblock URL \url{https://github.com/samuraisatoshi/tlc-rs}.
+
+\bibitem[Chagas(2026{\natexlab{d}})]{chagas2026ukar}
+J{\'u}lio~F{\'a}bio Chagas.
+\newblock {UKAR}: Cross-platform, {LLM}-agnostic control plane for governed
+  agentic software development, 2026{\natexlab{d}}.
+\newblock URL \url{https://github.com/samuraisatoshi/ukar}.
+
+\bibitem[Collet(2016)]{collet2016zstd}
+Yann Collet.
+\newblock Zstandard ({zstd}): Fast real-time compression algorithm, 2016.
+\newblock URL \url{https://facebook.github.io/zstd/}.
+
+\bibitem[Gr{\"u}nwald(2007)]{grunwald2007mdl}
+Peter~D. Gr{\"u}nwald.
+\newblock \emph{The Minimum Description Length Principle}.
+\newblock MIT Press, 2007.
+
+\bibitem[Hershcovitch et~al.(2024)Hershcovitch, Wood, Choshen, Girmonsky,
+  Leibovitz, Ennmouri, Malka, Chin, Sundararaman, and
+  Harnik]{hershcovitch2024zipnn}
+Moshik Hershcovitch, Andrew Wood, Leshem Choshen, Guy Girmonsky, Roy Leibovitz,
+  Ilias Ennmouri, Michal Malka, Peter Chin, Swaminathan Sundararaman, and Danny
+  Harnik.
+\newblock {ZipNN}: Lossless compression for {AI} models.
+\newblock \emph{arXiv preprint arXiv:2411.05239}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2411.05239}.
+
+\bibitem[Knoll(2014)]{knoll2014cmix}
+Byron Knoll.
+\newblock {cmix}: Lossless data compression with context mixing, 2014.
+\newblock URL \url{https://www.byronknoll.com/cmix.html}.
+
+\bibitem[Lamport(2002)]{lamport2002tla}
+Leslie Lamport.
+\newblock \emph{Specifying Systems: The {TLA+} Language and Tools for Hardware
+  and Software Engineers}.
+\newblock Addison-Wesley, 2002.
+
+\bibitem[Leviathan(2026)]{leviathan2026}
+Yaniv Leviathan.
+\newblock Data compression via coding agents.
+\newblock \emph{arXiv preprint arXiv:2612.43157}, December 2026.
+\newblock URL \url{https://arxiv.org/abs/2612.43157}.
+\newblock Google Research, arXiv:2612.43157v1 [cs.LG], Dec 27, 2026.
+
+\bibitem[Mahoney(2005)]{mahoney2005paq8}
+Matthew~V. Mahoney.
+\newblock Adaptive weighing of context models for lossless data compression.
+\newblock Technical Report CS-2005-16, Florida Institute of Technology, 2005.
+
+\bibitem[Pavlov(1999)]{pavlov1999lzma}
+Igor Pavlov.
+\newblock 7-zip and {LZMA} {SDK}, 1999.
+\newblock URL \url{https://www.7-zip.org/}.
+
+\bibitem[Rissanen(1978)]{rissanen1978mdl}
+Jorma Rissanen.
+\newblock Modeling by shortest data description.
+\newblock \emph{Automatica}, 14\penalty0 (5):\penalty0 465--471, 1978.
+
+\bibitem[Shannon(1948)]{shannon1948}
+Claude~E. Shannon.
+\newblock A mathematical theory of communication.
+\newblock \emph{Bell System Technical Journal}, 27\penalty0 (3--4):\penalty0
+  379--423, 623--656, 1948.
+
+\bibitem[van Beurden and Weaver(2024)]{vanbeurden2024flac}
+Martijn van Beurden and Andrew Weaver.
+\newblock Free lossless audio codec ({FLAC}) ({RFC} 9639).
+\newblock IETF RFC 9639, 2024.
+\newblock URL \url{https://datatracker.ietf.org/doc/html/rfc9639}.
+
+\bibitem[Weinberger et~al.(2000)Weinberger, Seroussi, and
+  Sapiro]{weinberger2000locoi}
+Marcelo~J. Weinberger, Gadiel Seroussi, and Guillermo Sapiro.
+\newblock The {LOCO-I} lossless image compression algorithm: Principles and
+  standardization into {JPEG-LS}.
+\newblock \emph{IEEE Transactions on Image Processing}, 9\penalty0
+  (8):\penalty0 1309--1324, 2000.
+
+\end{thebibliography}
