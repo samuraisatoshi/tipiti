@@ -2,7 +2,7 @@
 
 **Tipiti** uses a classic **Dual-Licensing** model (similar to MySQL, Qt, and Ghostscript): 100% OSI-approved open source under **GNU AGPL-3.0-only**, paired with an optional **Commercial License** for proprietary or closed-source deployments.
 
-Contact: **Júlio Fábio Chagas (Samuraisatoshi)** — [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net)
+Contact: **Júlio Fábio Chagas (Samuraisatoshi)** — [contact@juliofabio.com](mailto:contact@juliofabio.com)
 
 ---
 

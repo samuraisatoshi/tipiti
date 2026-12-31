@@ -1,0 +1,605 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=0.95in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\emergencystretch=1.5em
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,multirow,array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage{listings}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{url}
+\def\UrlBreaks{\do\/\do-}
+\usepackage{caption}
+\usepackage{subcaption}
+
+% Print-adapted Tipiti palette
+\definecolor{tipitiIndigo}{HTML}{1B3B6F}
+\definecolor{tipitiCyan}{HTML}{0284C7}
+\definecolor{tipitiEmerald}{HTML}{059669}
+\definecolor{tipitiGold}{HTML}{D97706}
+\definecolor{tipitiPink}{HTML}{DB2777}
+\definecolor{tipitiCrimson}{HTML}{DC2626}
+\definecolor{tipitiSlate}{HTML}{475569}
+\definecolor{tipitiLight}{HTML}{F8FAFC}
+\definecolor{tipitiPanel}{HTML}{F1F5F9}
+\definecolor{tipitiBorder}{HTML}{CBD5E1}
+
+\usepackage[colorlinks=true,linkcolor=tipitiIndigo,citecolor=tipitiEmerald,urlcolor=tipitiCyan,pdftitle={Tipiti: Deterministic Content-Ontology Lossless Compression for Humans and LLM Agents},pdfauthor={J\'ulio F\'abio Chagas}]{hyperref}
+
+\newcommand{\AuthorOrcid}{0009-0000-3007-5829}
+
+\lstdefinelanguage{TipitiYAML}{
+  morekeywords={defaults,objectives,base,objective,page_size,threads,dedup,disk_headroom,ram_floor,gpu_mem_limit,level,block_size,types,logs,ndjson,tensors,binary,video,image,audio,lossy,quality},
+  sensitive=true,
+  morecomment=[l]{\#},
+  morestring=[b]"
+}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{tipitiPanel},
+  frame=single,
+  rulecolor=\color{tipitiBorder},
+  frameround=tttt,
+  breaklines=true,
+  showstringspaces=false,
+  commentstyle=\color{tipitiSlate}\itshape,
+  keywordstyle=\color{tipitiIndigo}\bfseries,
+  stringstyle=\color{tipitiEmerald},
+  numbers=none,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  xleftmargin=0.6em,
+  xrightmargin=0.6em
+}
+
+\captionsetup{font=small,labelfont={bf,color=tipitiIndigo}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{\vspace{-1.0em}\textbf{\color{tipitiIndigo}Tipiti:}\\
+Deterministic Content-Ontology Lossless Compression\\
+for Humans and LLM Agents}
+
+\author{
+  \textbf{J\'ulio F\'abio Chagas}\\
+  Independent Researcher\\
+  \href{mailto:contact@juliofabio.com}{\texttt{contact@juliofabio.com}}\\
+  ORCID: \href{https://orcid.org/\AuthorOrcid}{\texttt{\AuthorOrcid}}\\[0.5em]
+  \small Repository: \href{https://github.com/samuraisatoshi/tipiti}{Tipiti} \quad (built using
+  \href{https://github.com/samuraisatoshi/ukar}{UKAR} $\cdot$
+  \href{https://github.com/samuraisatoshi/parabok}{Parabok} $\cdot$
+  \href{https://github.com/samuraisatoshi/tlc-rs}{tlc-rs})
+}
+
+\date{December 31, 2026 \quad (Revised Manuscript, \texttt{v1.11.0})}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\vspace{-0.8em}
+\begin{tikzpicture}
+  \fill[tipitiIndigo]  (0.00\textwidth, 0) rectangle (0.30\textwidth, 0.10cm);
+  \fill[tipitiCyan]    (0.30\textwidth, 0) rectangle (0.50\textwidth, 0.10cm);
+  \fill[tipitiEmerald] (0.50\textwidth, 0) rectangle (0.68\textwidth, 0.10cm);
+  \fill[tipitiGold]    (0.68\textwidth, 0) rectangle (0.83\textwidth, 0.10cm);
+  \fill[tipitiPink]    (0.83\textwidth, 0) rectangle (0.92\textwidth, 0.10cm);
+  \fill[tipitiCrimson] (0.92\textwidth, 0) rectangle (1.00\textwidth, 0.10cm);
+\end{tikzpicture}
+\vspace{-0.4em}
+\end{center}
+
+\begin{abstract}
+General-purpose lossless compressors treat every input as a flat sequence of bytes. That assumption works well on plain text, but it breaks down on modern artifacts such as neural-network weights, structured JSON logs, 16-bit camera RAW images, broadcast video, and compiled executables, where predictable structural fields are interleaved with high-entropy noise. We present Tipiti (v1.11.0), a standalone, deterministic, cross-platform compression engine and archive format written in Rust with zero external crates in its core and hardware layers. Tipiti inspects raw binary headers to infer data type, splits each block into homogeneous sub-streams across seven domain codecs, bypasses incompressible lanes using a Shannon entropy probe, and enforces a Minimum Description Length (MDL) check that prevents any block from expanding past raw \texttt{zstd} or verbatim storage.
+
+Across reproducible benchmarks on Linux x86\_64, Apple Silicon (M5), and Raspberry Pi~4 (ARM64), Tipiti beats \texttt{zstd -19} and \texttt{xz -6} on structured logs (32.68$\times$), nested NDJSON (up to 21.32$\times$), and multi-gigabyte BF16/MXFP4 AI checkpoints (saving up to 489.43\,MiB beyond \texttt{zstd -3} on a single 20B model), while matching or surpassing dedicated codecs on 16-bit RAW photography, lossless video, audio, and native binaries. The standalone binary also supports read-only virtual mounting over loopback NFSv3, searchable sidecar indexes with HTTP Range pruning, per-block post-quantum hybrid encryption, and a strict CLI/YAML interface for both humans and LLM agents. Finally, we compare our build-time design approach against run-time per-file code synthesis (\texttt{arXiv:2612.43157}), showing that Tipiti (public since December~24, 2026) already implements in production the portable, single-machine, LLM-free domain codecs outlined as future work at the close of that paper.
+\end{abstract}
+
+% ==============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Most widely used lossless compressors, including \texttt{zstd}~\cite{collet2016zstd}, \texttt{brotli}~\cite{alakuijala2016brotli}, \texttt{xz}~\cite{pavlov1999lzma}, \texttt{gzip}, and \texttt{lz4}, model their input as a single one-dimensional stream of bytes. That abstraction keeps the engine fast and format-agnostic, yet it hides structure that is already well understood. Real datasets rarely consist of uniform bytes. A neural-network checkpoint interleaves tightly clustered floating-point exponents with near-random mantissas. A JSON event log repeats field names and timestamps next to unique hashes and IDs. A 16-bit RAW photograph packs correlated color channels alongside sensor noise. When these mixed streams enter a standard LZ77 or finite-state entropy coder verbatim, the noisy bytes break match windows and waste statistical capacity.
+
+At the other end of the spectrum, heavy statistical mixers such as \texttt{paq8px}~\cite{mahoney2005paq8} and \texttt{cmix}~\cite{knoll2014cmix}, as well as recent per-file coding-agent compressors~\cite{leviathan2026}, trade hours of computation per file for higher density on small and medium inputs. Those tools are valuable for studying theoretical limits, but they do not fit routine production workloads that require high throughput, bounded memory, predictable cross-platform output, safe decoding without arbitrary code execution, and direct access to archived data without full extraction.
+
+This paper documents Tipiti (\texttt{v1.11.0}), an open-source lossless compression engine and archive container developed to bridge that gap. Tipiti's public release history begins on December~24, 2026 (\texttt{v1.0.0}) and spans fifteen tagged releases through December~30, 2026 (\texttt{v1.11.0})~\cite{chagas2026tipiti}. Its central premise is simple: separate predictable structure from incompressible noise before entropy coding, do so with deterministic domain transforms audited at build time, and guarantee mathematically that no transform can ever make a block larger than a standard baseline.
+
+\subsection{Why the Name \emph{Tipiti}?}
+The name comes from \emph{tepyt\'i} in Old Tupi, the Indigenous language of Brazil that gave rise to Amazonian Nheengatu. Woven from \emph{arum\~a} palm fibers, a tipiti is a long elastic cylinder used to process cassava root. Pulling a lever stretches the diagonal weave and narrows the cylinder uniformly, squeezing out excess liquid and volatile toxins while leaving the solid starch intact.
+
+That physical process mirrors what the software does. Tipiti strips away structural redundancy (repeated templates, exponent bands, spatial correlations, relative call offsets), preserves every original bit with cryptographic and checksum verification, and braids diverse data types into a single container format. The folkloric \emph{Dan\c{c}a do Tipiti} of Par\'a, Brazil, in which dancers interlace colored ribbons, also inspired the visual identity of the project.
+
+\subsection{Scope and Organization}
+This report serves as the technical record of Tipiti \texttt{v1.11.0}. Section~\ref{sec:architecture} explains the compression pipeline, its mathematical basis, and the seven lossless domain codecs. Section~\ref{sec:capabilities} describes the system features shipped in the current release, including the agent-oriented CLI, virtual mounting, indexed search, encryption, and hardware adaptation. Section~\ref{sec:methodology} records how Tipiti was built and formally verified using build-time tooling that leaves no run-time dependency. Section~\ref{sec:eval} presents reproducible benchmarks across x86\_64, Apple Silicon, and Raspberry Pi~4. Section~\ref{sec:comparison} compares Tipiti with per-file run-time synthesis in \texttt{arXiv:2612.43157v1}~\cite{leviathan2026}, and Section~\ref{sec:conclusion} summarizes limitations and reproducibility details.
+
+% ==============================================================================
+\section{Content-Ontology Compression Architecture}
+\label{sec:architecture}
+
+Entropy coders such as \texttt{zstd} are already close to optimal when given a homogeneous symbol distribution. Tipiti achieves higher ratios without replacing the backend coder because it transforms heterogeneous bytes into homogeneous lanes first. Every input block passes through a deterministic four-stage pipeline, summarized in Figure~\ref{fig:pipeline}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.45cm and 0.45cm,
+  stage/.style={draw=tipitiIndigo, thick, rounded corners=4pt, fill=tipitiLight, align=center, font=\scriptsize, inner sep=5pt, minimum height=1.35cm},
+  lane/.style={draw=tipitiBorder, rounded corners=2pt, fill=white, font=\tiny, inner sep=2.2pt, align=left},
+  gate/.style={draw=tipitiEmerald, thick, rounded corners=4pt, fill=tipitiEmerald!9, align=center, font=\scriptsize, inner sep=5pt, minimum height=1.35cm},
+  bypass/.style={draw=tipitiGold, thick, rounded corners=4pt, fill=tipitiGold!10, align=center, font=\scriptsize, inner sep=4pt},
+  arr/.style={-{Stealth[length=2.1mm]}, thick, color=tipitiIndigo}
+]
+  \node[stage, minimum width=2.05cm] (s1) at (-5.65, 0) {\textbf{Stage 1}\\Binary Ontology\\Classifier\\{\tiny(\texttt{router.rs})}};
+  \node[stage, draw=tipitiCyan, minimum width=2.75cm] (s2) at (-2.35, 0) {\textbf{Stage 2}\\Entropy Decomposition\\by Field / Bit-Plane\\{\tiny(7 lossless domain codecs)}};
+  \node[stage, draw=tipitiGold, minimum width=2.35cm] (s3) at (1.15, 0) {\textbf{Stage 3}\\Shannon Probe\\{\tiny 4\,KiB block / plane}\\{\tiny $H > 7.75$ / $7.85$\,bpb}};
+  \node[gate, minimum width=2.40cm] (s4) at (5.35, 0) {\textbf{Stage 4}\\Zero-Regret MDL\\{\tiny $\min(|T_d|, |\text{zstd}|, |x|)$}\\{\tiny Exact \texttt{CRC32C}/\texttt{XXH64}}};
+
+  \node[bypass, minimum width=2.6cm] (store) at (1.65, -1.65) {\texttt{ALGO\_STORE} Bypass\\(0\% bloat, 0 wasted CPU)};
+
+  \draw[arr] (s1) -- (s2);
+  \draw[arr, color=tipitiCyan] (s2) -- (s3);
+  \draw[arr, color=tipitiGold] (s3) -- node[above=2pt, font=\tiny, inner sep=1pt]{compressible} (s4);
+  \draw[arr, color=tipitiGold] (s3.south) -- node[right, font=\tiny, pos=0.45]{high-$H$} (store.north -| s3.south);
+  \draw[arr, color=tipitiEmerald] (store.east) -| (s4.south);
+
+  \node[lane, align=center] (doms) at (-3.2, -1.65)
+    {AI Tensors (BF16/MXFP4/Q8) $\cdot$ Logs \& NDJSON\\
+     16-bit RAW (YCoCg-R/MED) $\cdot$ Video (V6) $\cdot$ PCM Audio\\
+     Native Binaries (BCJ + homology) $\cdot$ Fixed-Stride Structs};
+  \draw[dotted, thick, color=tipitiCyan] (s2.south) -- (doms.north -| s2.south);
+\end{tikzpicture}
+\caption{Tipiti's four-stage compression pipeline. Structured fields are separated from noise before entropy coding, incompressible lanes skip compression completely, and a per-block MDL gate prevents regression.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Why Splitting Fields Reduces Entropy}
+Consider a data block $x \in \{0,\dots,255\}^n$ belonging to a known data class $d$. A flat byte-level compressor estimates a single entropy $H_{\text{1D}}(x)$ across mixed byte positions. An invertible domain transform $T_d(x) = (s_1, s_2, \dots, s_k)$ splits $x$ into $k$ aligned sub-streams such that $T_d^{-1}(s_1, \dots, s_k) = x$ bit-for-bit. Grouping correlated fields together (exponents with exponents, timestamps with timestamps, color channels with color channels) reduces combined conditional entropy while isolating incompressible noise into dedicated lanes:
+\begin{equation}
+  \sum_{i=1}^{k} H(s_i) \;\le\; H_{\text{1D}}(x)
+  \quad\text{and}\quad
+  \hat{H}_0(s_j) > \tau_{\text{plane}}
+  \;\;\text{for noise lanes } s_j.
+  \label{eq:entropy}
+\end{equation}
+
+In Stage~3, Tipiti estimates empirical 4\,KiB Shannon entropy $\hat{H}_0$~\cite{shannon1948}. Generic blocks above $\tau_{\text{blk}} = 7.75$\,bits/byte and binary or tensor planes above $\tau_{\text{plane}} = 7.85$\,bits/byte skip entropy coding altogether and are written verbatim as stored bytes. Skipping random lanes saves both CPU time and framing overhead.
+
+In Stage~4, following Rissanen's two-part Minimum Description Length principle~\cite{rissanen1978mdl,grunwald2007mdl}, every block (and every sub-plane inside multi-plane codecs) passes through a strict selection gate:
+\begin{equation}
+  B^*(x) \;=\; \arg\min_{c \,\in\, \{T_d(x),\;\mathrm{zstd}(x),\;\mathrm{store}(x)\}} |c|,
+  \label{eq:mdl}
+\end{equation}
+where $|c|$ is the exact serialized byte length including headers and transform metadata. This Zero-Regret MDL rule provides a hard guarantee: Tipiti cannot expand a block past the better of raw \texttt{zstd} and verbatim storage, even on encrypted, random, already-compressed, or unfamiliar inputs.
+
+\subsection{Header-Based Classification (Stage 1)}
+File extensions are unreliable in real pipelines; Ollama model blobs, for instance, often carry no extension at all. Stage~1 inspects magic bytes, container headers, and short statistical stride probes directly from the payload. It distinguishes pre-compressed formats (PNG, JPEG, WebP, ZIP, GZIP, XZ, ZSTD, LZ4, MP4), AI tensor containers (GGUF v2/v3, Safetensors, NumPy), plain-text logs and nested NDJSON, raw imagery (PNM, BMP, TGA, TIFF, DNG, DPX, OpenEXR, or explicit geometry dumps), broadcast video (AVI, Y4M, MOV, MKV), uncompressed PCM audio (WAV, RF64, AIFF, CAF), binary databases (SQLite~3, DuckDB, Parquet), native executables (Mach-O, Fat Mach-O, ELF), and fixed-stride binary records.
+
+\subsection{Seven Specialized Lossless Domain Codecs (Stage 2)}
+All seven codecs live inside \texttt{crates/tipiti-core} with zero external Rust dependencies, linking only system \texttt{libzstd} as the entropy backend. Alongside domain transforms, Tipiti performs cross-file and intra-file block deduplication keyed by two 64-bit \texttt{XXH64} hashes and block length.
+
+\paragraph{AI model tensors.}
+Tipiti parses GGUF, Safetensors, and NumPy tensor layouts dynamically without hardcoding model families. For 16-bit floating-point weights (BF16 and FP16), a 16-bit rotation and byte-plane split separates tightly clustered exponents from high-entropy mantissas, letting the mantissas bypass directly to storage. For quantized superblocks, Tipiti de-interleaves exact block layouts: 34-byte \texttt{Q8\_0} blocks and 17-byte \texttt{MXFP4} blocks (separating delta-coded \texttt{E8M0} scales, magnitude nibbles, and bypassed sign lanes). Standard-library SIMD kernels (\texttt{NEON}, \texttt{SSE2}, and runtime \texttt{AVX2}) accelerate BF16, F32, and MXFP4 transposes by 9.1$\times$ to 13.3$\times$.
+
+\paragraph{Logs, templates, and nested NDJSON.}
+Plain-text logs are parsed into parameterized templates so repeated prose is stored once, while numeric values use ZigZag delta-of-delta varints and IPv4 addresses split into four octet planes. A generalized template coder handles mixed logs containing UUIDs, hex strings, quoted enums, and timestamps across sixteen typed columns. For nested JSON and NDJSON, a zero-DOM line-aligned codec operates on 4\,MiB blocks with inline key factoring, dynamic row templates, binary deduplication for 16/20/32-byte hex values, optional schema-agnostic line clustering, and per-stream MDL selection.
+
+\paragraph{16-bit camera RAW and archival imagery.}
+Color channels are transformed using exact 32-bit reversible \texttt{YCoCg-R} lifting (or \texttt{Haar-G} for Bayer mosaics) to avoid 16-bit wrap-around distortion. Spatial prediction combines a four-tap predictor with MED~\cite{weinberger2000locoi}, followed by per-plane MDL selection between bit-plane \texttt{zstd} and tiled Golomb--Rice coding. Alpha channels, including 32-bit floating-point EXR alpha, stay bit-exact.
+
+\paragraph{Lossless broadcast video.}
+Video streams are grouped into independent GOPs supporting four-slice parallel intra coding and per-macroblock hybrid inter coding. Motion estimation uses SIMD-accelerated half-pel search with border padding, reuses luma motion vectors for chroma planes, and encodes residuals with 64-bit Golomb--Rice LOCO-I coding.
+
+\paragraph{Studio PCM audio.}
+The default fast path uses reversible Mid/Side decorrelation and low-order fixed linear prediction ($k=1\text{..}3$). For archival density, a second mode inspired by RFC~9639 FLAC~\cite{vanbeurden2024flac} uses 4,096-sample frames, four-way stereo decorrelation (\texttt{L/R}, \texttt{L/S}, \texttt{S/R}, \texttt{M/S}), adaptive integer LPC orders up to 12, and partitioned Golomb--Rice residuals, verified per frame group by MDL against the fast mode.
+
+\paragraph{Native executables and fixed-stride binary records.}
+For Mach-O, Fat Mach-O, and ARM64 ELF binaries, Tipiti applies slice-aware ARM64 branch-target filtering paired with a four-stream byte-homology encoder that captures repeated instruction sequences across slices. For tabular or telemetry binary dumps without known headers, a 32\,KiB probe detects record strides between 4 and 96 bytes and tests per-field modular deltas and byte-plane splitting.
+
+\subsection{Independent-Block Container Layout}
+Monolithic stream formats such as \texttt{zstd}, \texttt{xz}, and \texttt{.kolm} achieve slightly better cross-file match context on mixed corpora, but they force sequential decoding from byte zero. Tipiti instead uses an indexed block container (\texttt{TPTI\textbackslash x00\textbackslash x01}) made of a 64-byte \texttt{CRC32C}-checked header, independent blocks of 64\,KiB to 128\,MiB (each verified with \texttt{XXH64}), a central directory for $O(1)$ entry lookup, and a 32-byte footer. Independent blocks enable multi-core parallelism, bounded memory usage, virtual mounting, partial cloud reads, and per-block encryption. Readers remain backward-compatible with legacy \texttt{.tarl}~v1 and POSIX \texttt{ustar} archives while rejecting path traversal and zip-bomb expansion.
+
+% ==============================================================================
+\section{Practical Capabilities in Tipiti \texttt{v1.11.0}}
+\label{sec:capabilities}
+
+Tipiti \texttt{v1.11.0} ships as a single native binary for macOS (\texttt{arm64}), Linux (\texttt{x86\_64} and \texttt{arm64}), and Windows (\texttt{x86\_64} and \texttt{arm64}) via GitHub Releases, Homebrew, and Scoop/Winget. Four system capabilities turn the archive from cold storage into an active data layer.
+
+\subsection{Deterministic CLI and YAML Policies for Humans and LLM Agents}
+When an LLM agent needs to compress or archive a dataset, writing custom compression code on the fly is slow and error-prone. Tipiti instead exposes a predictable command-line interface that an agent or human operator can drive in a few constant-time calls:
+\begin{enumerate}
+  \item \texttt{tipiti inspect <path>} reads binary headers and reports the detected data type and recommended flags (for instance, explicit dimensions for headerless sensor dumps or the \texttt{random-db} profile for SQLite and Parquet).
+  \item \texttt{tipiti probe --json} reports live CPU cores, available memory, container \texttt{cgroup} quotas, SIMD support, and GPU availability in machine-readable JSON.
+  \item \texttt{tipiti help yaml} prints the complete configuration schema compiled directly into the binary and verified at run time with SHA-256, so an agent never relies on outdated documentation.
+  \item \texttt{tipiti config check} validates a strict pure-\texttt{std} YAML policy (Listing~\ref{lst:yaml}) before any archive is written. Policy files are never loaded implicitly, disallow ambiguous YAML constructs such as anchors and unknown keys, and can be pinned by SHA-256. Specifying \texttt{lossy} or \texttt{quality} on non-media types (logs, NDJSON, tensors, binaries, generic files) is rejected at parse time so a hallucinated configuration cannot silently corrupt data.
+\end{enumerate}
+
+The standard workflow moves through four built-in profiles: \texttt{fast} (level~1, 1\,MiB blocks), \texttt{balanced} (level~3), \texttt{max-stream} (level~15, 4\,MiB), and \texttt{archival} (level~19, 16--64\,MiB), plus \texttt{random-db} (level~1, 64\,KiB blocks) for random-access databases. Every profile produces byte-identical archives across architectures, verified between Apple M5 and Raspberry Pi~4.
+
+\begin{lstlisting}[language=TipitiYAML,label={lst:yaml},caption={Example \texttt{tipiti.yaml} policy routing heterogeneous files deterministically. Non-media \texttt{lossy} settings are rejected during parsing.}]
+defaults:
+  objective: cold-archival
+  page_size: auto
+  dedup: false
+
+objectives:
+  cold-archival:            # High lossless density for cold storage
+    base: archival          # Default L19, 16M independent blocks
+    types:
+      ndjson:  { level: 19, block_size: 32M }  # 20.35x on gharchive
+      logs:    { level: 19, block_size: 16M }  # 32.68x on loghub_openssh
+      tensors: { level: 6,  block_size: 8M  }  # Avoid slow L19 on floats
+      binary:  { level: 9,  block_size: 16M }  # ARM64 BCJ + homology
+\end{lstlisting}
+
+\subsection{Zero-Extraction Virtual Mounting and Random-Access Databases}
+Using \texttt{tipiti mount}, an archive is exposed as a read-only local filesystem over loopback NFSv3 with no scratch-disk unpacking and no SMB dependency on Windows. Applications read, scrub, or stream files directly as active blocks decompress inside a bounded RAM cache.
+
+Large blocks penalize random-access databases because reading a single 4\,KiB SQLite page forces decompressing an entire multi-megabyte block. The \texttt{random-db} profile avoids that penalty with 64\,KiB lossless \texttt{zstd -1} blocks, keeping cold SQLite~3 queries close to raw disk speed and keeping Parquet and ORC read amplification minimal (Table~\ref{tab:syscaps}).
+
+\subsection{Searchable Sidecar Indexes and Remote HTTP Range Reads}
+For log and event archives, Tipiti can emit an optional \texttt{.tipiti.idx} sidecar index combining an inverted token index, ISO-8601 and numeric zone maps, and 256-bit Split-Block Bloom filters. The index guarantees zero false negatives and checks an archive fingerprint before every query so stale indexes are rejected automatically.
+
+When querying large local archives, block pruning and bounded-memory parallel decoding skip irrelevant chunks while preserving exact SHA-256 output parity. For archives hosted on HTTP, S3, or Google Cloud Storage, Tipiti fetches only the matching byte ranges rather than downloading the full file (Table~\ref{tab:syscaps}). Live multi-provider cloud bucket testing remains ongoing with community feedback.
+
+\subsection{Post-Quantum Encryption and Hardware Governance}
+Optional per-block encryption (\texttt{TPQE v1}, isolated in \texttt{crates/tipiti-crypto}) combines \texttt{ML-KEM-1024}, \texttt{X25519}, \texttt{ChaCha20-Poly1305}, and \texttt{Argon2id}. It adds minimal framing overhead, protects both the central directory and the \texttt{.tipiti.idx} sidecar against metadata leakage, and supports RAM-only key mounting.
+
+Finally, an adaptive hardware governor probes available RAM, Linux \texttt{cgroup} v1/v2 limits, and load average before allocating worker threads or block buffers, while respecting explicit user ceilings (\texttt{--threads}, \texttt{--memory-limit}, \texttt{--gpu-mem-limit}). Compute kernels dispatch automatically across standard-library SIMD (\texttt{NEON}, \texttt{SSE2}, \texttt{AVX2}), zero-copy Apple Metal~4 GPU shaders, and runtime-loaded OpenCL for Linux and Windows (cross-compiled across four targets, with broader field validation on physical ICD drivers in progress). Table~\ref{tab:syscaps} summarizes the measured system-level results.
+
+\begin{table}[htbp]
+\centering
+\caption{System-level capability benchmarks in Tipiti \texttt{v1.11.0} (all lossless outputs verified with 100\% SHA-256 parity).}
+\label{tab:syscaps}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y l@{}}
+\toprule
+\textbf{Capability} & \textbf{Workload \& Platform} & \textbf{Measured Result} \\
+\midrule
+Virtual mount (video) & \texttt{ducks\_720p50.y4m} (165.89\,MB), NFSv3, Apple M5 & \textbf{243.1\,MB/s} cold; \textbf{2,344.9\,MB/s} cached \\
+Random-access SQLite~3 & \texttt{random-db} (64\,KiB) over NFSv3, RPi~4 & \textbf{2.9--13.2$\times$} faster cold (9.03 vs.\ 6.53\,ms raw) \\
+DB storage \& read amp. & 3\,GB SQLite (\texttt{random-db}); Parquet/ORC & \textbf{$-$63.7\%} size (15.9$\times$ amp.); \textbf{1.0$\times$} (64\,KiB) \\
+Indexed search (\texttt{.idx}) & 3\,GB NDJSON (12M events), pruning + parallel & \textbf{15.4--22.9$\times$} pruning; \textbf{2.8--5.4$\times$} decode \\
+Remote HTTP Range & Indexed query over S3 / GCS / HTTPS & \textbf{$-$98.6\%} transfer (8.54 vs.\ 623.32\,MB) \\
+Post-quantum encryption & \texttt{TPQE v1} on 64\,MB \texttt{gharchive\_ndjson} & \textbf{+1,987\,B (+0.045\%)}; RAM-only mount \\
+Apple Metal~4 GPU & Zero-copy dedup \& BF16 split, Apple M5 & \textbf{6.2$\times$} dedup; \textbf{4.2$\times$} BF16 (42.98\,GB/s) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+\section{Engineering Methodology and Build-Time Governance}
+\label{sec:methodology}
+
+A central lesson from building Tipiti is that AI-assisted algorithm discovery belongs at build time, during software engineering, rather than inside the compression loop of every file. Tipiti was engineered inside the Antigravity agent harness using a two-tier model arrangement: Orchestrator Neon handled architecture, hypothesis framing, specification review, and verification, while Hydrogen and Helium executed bounded coding, testing, and benchmarking tasks from explicit plans.
+
+To prevent the architectural drift common in unconstrained agent sessions, development followed a deterministic workflow enforced by three open-source tools written by the same author under \url{https://github.com/samuraisatoshi}:
+
+\begin{itemize}
+  \item \textbf{UKAR}~\cite{chagas2026ukar} enforced a spec-before-code lifecycle and strict hexagonal crate boundaries: an OS- and GPU-agnostic core (\texttt{tipiti-core}) and hardware adapter (\texttt{tipiti-hw}) with zero external Rust crates, isolated cryptographic (\texttt{tipiti-crypto}) and remote (\texttt{tipiti-remote}) adapters, and a hard ceiling of 540 lines per Rust source file.
+  \item \textbf{Parabok}~\cite{chagas2026parabok} tracked compression hypotheses on a Pareto frontier outside Git. Every candidate transform had to pass 100\% byte-exact SHA-256 round-trip checks on held-out corpora before entering Rust; ideas that lost were recorded as rejected frontiers instead of complicating production code.
+  \item \textbf{tlc-rs}~\cite{chagas2026tlcrs}, a standalone zero-JVM Rust implementation of the TLA+ model checker~\cite{lamport2002tla}, exhaustively verified five formal specifications prior to implementation (V6 video state machine, hardware governor, searchable index, \texttt{random-db} profile, and streaming lossy QA bounds), reporting zero invariant violations across 1,760 to 72,720 explored states per model.
+\end{itemize}
+
+All of these tools (Antigravity, Neon/Hydrogen/Helium, UKAR, Parabok, and \texttt{tlc-rs}) are strictly build-time instruments. Compiling Tipiti from source or running the distributed binary requires none of them, whether invoked by a human user or by another LLM agent.
+
+\begin{table}[htbp]
+\centering
+\caption{Selected Parabok~\cite{chagas2026parabok} design-time ablations run prior to Rust implementation (all variants passed 100\% SHA-256 lossless round-trip parity; full records are stored in the repository).}
+\label{tab:parabok}
+\small
+\begin{tabularx}{\textwidth}{@{}l Y r r l@{}}
+\toprule
+\textbf{Domain / Corpus} & \textbf{Hypothesis Tested} & \textbf{Baseline} & \textbf{Result} & \textbf{Decision} \\
+\midrule
+PT-BR Prose (36.7\,KB) & \texttt{PT\_TRIGRAM\_126} + \texttt{lz4 -1} & 21,622\,B & 19,919\,B ($-$7.9\%) & \textcolor{tipitiGold}{LZ-only} \\
+PT-BR Prose (36.7\,KB) & \texttt{PT\_TRIGRAM\_126} + \texttt{zstd -3} & 14,911\,B & 15,705\,B (\textbf{+5.3\%}) & \textcolor{tipitiCrimson}{\textbf{Rejected}} \\
+PT-BR Prose (36.7\,KB) & 12-bit 3,840-trigram + \texttt{zstd -3} & 14,911\,B & 19,915\,B (\textbf{+33.6\%}) & \textcolor{tipitiCrimson}{\textbf{Rejected}} \\
+PT-BR Prose (36.7\,KB) & Lexical ontology (1\,B flags) + \texttt{zstd -3} & 14,911\,B & 16,959\,B (\textbf{+13.7\%}) & \textcolor{tipitiCrimson}{\textbf{Rejected}} \\
+\midrule
+NDJSON (257.5\,KB) & Columnar ontology + \texttt{zstd -3} & 38,464\,B & \textbf{8,048\,B (4.78$\times$)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+Cloud Logs (4.64\,MB) & Template columns + \texttt{zstd -9} & 639.2\,KB & \textbf{65.7\,KB (9.73$\times$)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+\midrule
+H.264 MP4 (40.8\,KB) & 4\,KiB Shannon probe \texttt{STORE} bypass & 40,821\,B & \textbf{40,808\,B (0 bloat)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+RAW RGB48 (4.72\,MB) & \texttt{YCoCg-R} (\texttt{i32}) + 4-tap/MED + \texttt{k}-split & 4.55\,MB & \textbf{1.95\,MB (2.34$\times$)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+Bayer 14-bit (6.29\,MB) & \texttt{Haar-G}+\texttt{YCoCg-R} + Tile64 Rice & 5.33\,MB & \textbf{2.74\,MB (1.95$\times$)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+\midrule
+GGUF (382.1\,MiB) & ZipNN-style 2-byte shuffle + \texttt{zstd -3} & 378.3\,MB & 377.5\,MB ($-$0.2\%) & \textcolor{tipitiGold}{Superseded} \\
+GGUF (382.1\,MiB) & Exact 34\,B/17\,B block de-interleave & 378.3\,MB & \textbf{370.7\,MB ($-$7.6\,MB)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+\texttt{Q8\_0} (333.6\,MB) & ZigZag sign-bit split vs.\ raw 34\,B split & 308.5\,MB & 309.2\,MB (\textbf{+0.21\,pp}) & \textcolor{tipitiCrimson}{\textbf{Rejected}} \\
+\texttt{MXFP4} (67.1\,MB) & $\Delta$\texttt{E8M0} + \texttt{max7} split + \texttt{STORE} signs & 65.0\,MB & \textbf{61.5\,MB (91.65\%)} & \textcolor{tipitiEmerald}{\textbf{Adopted}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:parabok} shows why systematic ablation matters. Plausible ideas frequently fail against modern entropy coders: static Portuguese trigram tables improved \texttt{lz4} but degraded \texttt{zstd -3} by 5.3\% to 33.6\% because they broke byte alignment and long LZ matches, and ZigZag sign splitting hurt \texttt{Q8\_0} weights by 0.21 percentage points. On the other hand, exact superblock de-interleaving outperformed generic two-byte shuffling~\cite{hershcovitch2024zipnn}, and separating \texttt{MXFP4} scales, magnitudes, and signs came within 0.65 percentage points of the empirical Shannon floor.
+
+% ==============================================================================
+\section{Experimental Evaluation}
+\label{sec:eval}
+
+\subsection{Test Environment}
+All experiments are reproducible via \texttt{./benchmarks/run.sh} (Rust $\ge 1.88$, Edition~2024, \texttt{libzstd 1.5.7}) with 100\% byte-exact SHA-256 verification on every decoded output across the three hardware testbeds listed in Table~\ref{tab:hardware}. For direct comparison with \cite{leviathan2026}, note that the Silesia corpus~\cite{deorowicz2003silesia} is 211.94\,MB decimal (202.14\,MiB binary); binary (MiB/GiB) and decimal (MB/GB) units are labeled explicitly throughout.
+
+\begin{table}[htbp]
+\centering
+\caption{Hardware testbeds used for reproducible evaluation.}
+\label{tab:hardware}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y r l@{}}
+\toprule
+\textbf{Platform} & \textbf{Processor \& SIMD} & \textbf{Memory} & \textbf{OS \& Compiler} \\
+\midrule
+Linux \texttt{x86\_64} & Intel Xeon (8 cores/threads), AVX2 & 16,002\,MiB & Debian~13, \texttt{rustc 1.101.0} \\
+Apple Silicon & Apple M5 (10 cores, Metal~4 GPU), NEON & 32\,GiB & macOS~27.2.1, \texttt{rustc 1.100.1} \\
+Edge ARM64 & Raspberry Pi~4 (4$\times$ Cortex-A72, 1.80\,GHz), NEON & 7,819\,MiB & Debian~6.18, \texttt{rustc 1.100.1} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Public Corpora: Ratio, Throughput, and Determinism}
+Table~\ref{tab:public} and Figure~\ref{fig:bars} summarize six public corpora on the 8-core Linux Xeon host (all 102 SHA-256 checks passed). Tipiti \texttt{archival} achieves the smallest archive on five of the six corpora, leading on logs, nested NDJSON, and all three AI tensor checkpoints, and trailing only monolithic \texttt{xz -6} on generic Silesia because Tipiti keeps blocks independently seekable.
+
+\begin{table}[htbp]
+\centering
+\caption{Lossless compression on six public corpora (Linux \texttt{x86\_64}, Intel Xeon 8T, AVX2). Sizes are in MiB; speeds are encode/decode in MiB/s. Bold marks the smallest size per row.}
+\label{tab:public}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l r r r r r r r@{}}
+\toprule
+\textbf{Corpus (Raw)} & \textbf{\texttt{zstd -3}} & \textbf{\texttt{zstd -19}} & \textbf{\texttt{xz -6}} & \textbf{Tipiti \texttt{bal.}} & \textbf{Tipiti \texttt{max-s.}} & \textbf{Tipiti \texttt{arch.}} & \textbf{\texttt{arch.} Enc/Dec} \\
+\midrule
+\texttt{loghub\_openssh} (70.02)  & 4.88 & 2.86 & 3.30 & 2.91 & 2.42 & \textbf{2.14} (32.68$\times$) & 6.5 / 391.3 \\
+\texttt{gharchive\_ndjson} (63.98)& 5.74 & 3.82 & 3.96 & 4.19 & 3.72 & \textbf{3.37} (19.00$\times$)$^\dagger$ & 10.9 / 430.5 \\
+\texttt{silesia} (202.14)         & 63.15 & 50.40 & \textbf{47.21} & 63.12 & 54.91 & 50.91 (3.97$\times$) & 9.0 / 639.6 \\
+\texttt{smollm2\_bf16} (256.60)   & 200.70 & 194.35 & 182.28 & 180.77 & 177.08 & \textbf{171.20} (1.50$\times$) & 10.8 / 669.7 \\
+\texttt{parakeet\_mxfp4} (356.35) & 341.44 & 341.06 & 343.00 & 334.27 & 333.60 & \textbf{333.55} (1.07$\times$) & 49.5 / 467.5 \\
+\texttt{qwen25\_bf16} (942.32)    & 733.39 & 715.06 & 665.93 & 663.07 & 648.85 & \textbf{628.02} (1.50$\times$) & 16.1 / 706.2 \\
+\bottomrule
+\multicolumn{8}{@{}l}{\tiny $^\dagger$With \texttt{--block-size 64M} (Apple M5 8T): \texttt{gharchive\_ndjson} reaches \textbf{3.00\,MiB} (21.32$\times$, 95.31\% saved, $-$21.5\% vs.\ \texttt{zstd -19}, 787.2\,MiB/s decode).}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar=1.5pt,
+  bar width=6.5pt,
+  width=\textwidth,
+  height=5.6cm,
+  ylabel={Space Saved (\%) $\uparrow$},
+  ylabel style={font=\footnotesize\color{tipitiIndigo}},
+  symbolic x coords={loghub,gharchive,smollm2,qwen25,parakeet,raw16},
+  xticklabels={\texttt{loghub\_openssh},\texttt{gharchive\_ndjson},\texttt{smollm2\_bf16},\texttt{qwen25\_bf16},\texttt{parakeet\_mxfp4},16-bit RAW (15)},
+  xtick=data,
+  xticklabel style={font=\scriptsize, rotate=12, anchor=east},
+  yticklabel style={font=\scriptsize},
+  ymin=0, ymax=108,
+  ymajorgrids=true,
+  grid style={dotted, color=tipitiBorder},
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=5, font=\scriptsize, draw=tipitiBorder, fill=tipitiLight, /tikz/every even column/.append style={column sep=6pt}},
+  enlarge x limits=0.11,
+  nodes near coords style={font=\tiny, rotate=90, anchor=west}
+]
+  \addplot[fill=tipitiSlate!60, draw=tipitiSlate] coordinates
+    {(loghub,93.03) (gharchive,91.03) (smollm2,21.78) (qwen25,22.17) (parakeet,4.19) (raw16,11.94)};
+  \addplot[fill=tipitiIndigo!75, draw=tipitiIndigo] coordinates
+    {(loghub,95.92) (gharchive,94.03) (smollm2,24.26) (qwen25,24.12) (parakeet,4.29)};
+  \addplot[fill=tipitiGold!80, draw=tipitiGold] coordinates
+    {(loghub,95.29) (gharchive,93.82) (smollm2,28.96) (qwen25,29.33) (parakeet,3.75)};
+  \addplot[fill=tipitiCyan!85, draw=tipitiCyan] coordinates
+    {(loghub,95.84) (gharchive,93.45) (smollm2,29.55) (qwen25,29.63) (parakeet,6.20) (raw16,29.75)};
+  \addplot[fill=tipitiEmerald!90, draw=tipitiEmerald] coordinates
+    {(loghub,96.94) (gharchive,94.74) (smollm2,33.28) (qwen25,33.35) (parakeet,6.40)};
+  \legend{\texttt{zstd -3},\texttt{zstd -19},\texttt{xz -6},Tipiti \texttt{balanced},Tipiti \texttt{archival}}
+\end{axis}
+\end{tikzpicture}
+\caption{Space saved (\%) across five public corpora on Linux \texttt{x86\_64} Xeon~8T plus the 15-file 16-bit camera RAW suite (941.2\,MB on Apple M5, comparing \texttt{zstd -3} against Tipiti). Higher is better.}
+\label{fig:bars}
+\end{figure}
+
+The throughput and memory advantages are summarized in Table~\ref{tab:speed}. Even in the default \texttt{balanced} profile, Tipiti reaches smaller sizes than high-effort baselines while encoding tens to over a hundred times faster and using less peak memory on edge ARM64 hardware. All four profiles produce byte-identical archives across Apple Silicon and Raspberry Pi~4.
+
+\begin{table}[htbp]
+\centering
+\caption{Throughput, memory usage, SIMD acceleration, and cross-platform determinism.}
+\label{tab:speed}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y r r@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Workload \& Hardware} & \textbf{Baseline} & \textbf{Tipiti} \\
+\midrule
+Encode throughput & \texttt{qwen25\_bf16}, \texttt{bal.} vs.\ \texttt{xz -6} / \texttt{zstd -19} (Xeon 8T) & 11.4 / 11.2\,MiB/s & \textbf{532.3\,MiB/s} (47--48$\times$) \\
+Size at fast speed & \texttt{qwen25\_bf16}, \texttt{bal.} vs.\ \texttt{xz -6} (Xeon 8T) & 665.93\,MiB & \textbf{663.07\,MiB} \\
+Edge encode speed & \texttt{loghub\_openssh}, \texttt{bal.} vs.\ \texttt{zstd -19} (RPi~4, 4T) & 0.4\,MiB/s & \textbf{48.0\,MiB/s} (120$\times$) \\
+Edge peak RAM & \texttt{loghub\_openssh}, \texttt{bal.} vs.\ \texttt{zstd -19} (RPi~4, 4T) & 319.1\,MiB & \textbf{142.9\,MiB} (2.2$\times$ less) \\
+NEON SIMD kernels & 64\,MiB BF16/F32/MXFP4 transposes (Apple M5) & Scalar & \textbf{9.1--13.3$\times$} (30.61\,GiB/s) \\
+AVX2 tensor suite & Aggregate 36-case throughput (Xeon 8T, byte-exact) & Scalar & \textbf{+16.2\%} enc / \textbf{+16.9\%} dec \\
+Cross-platform parity & \texttt{gharchive\_ndjson} (Apple M5 vs.\ RPi~4, 4 profiles)$^\ast$ & Exact match & \textbf{100\% byte-identical} \\
+\bottomrule
+\multicolumn{4}{@{}l}{\tiny $^\ast$Identical sizes on M5 and RPi~4: \texttt{balanced} 4,394,969\,B; \texttt{max-stream} 3,905,557\,B; \texttt{archival-16M} 3,531,858\,B; \texttt{archival-32M} 3,297,425\,B.}
+\end{tabularx}
+\end{table}
+
+\subsection{Multi-Gigabyte AI Models and SIMD Scaling}
+To evaluate realistic weights well beyond megabyte-scale samples, Table~\ref{tab:llms} tests six local checkpoints up to a 20B quantized model on Apple M5. Tipiti improves on multithreaded \texttt{zstd -3} across every checkpoint while leaving near-random packed NVFP4 weights free of expansion; SIMD acceleration results are reported alongside throughput in Table~\ref{tab:speed}.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-gigabyte AI checkpoints (GGUF v3 and extensionless Ollama Safetensors) on Apple M5 (100\% SHA-256 parity).}
+\label{tab:llms}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l l r r r r@{}}
+\toprule
+\textbf{Model / Blob} & \textbf{Detected Layout} & \textbf{Raw Size} & \textbf{\texttt{zstd -3} Saved} & \textbf{Tipiti Saved} & \textbf{$\Delta$ vs.\ \texttt{zstd -3}} \\
+\midrule
+Ollama \texttt{a2783e01\dots} & Safetensors \texttt{BF16} & 50.6\,MiB & 21.34\% & \textbf{29.78\%} & $-$4.28\,MiB \\
+Ollama \texttt{75cbbf43\dots} & Safetensors \texttt{BF16} & 256.0\,MiB & 23.77\% & \textbf{31.34\%} & $-$19.38\,MiB \\
+Ollama \texttt{fc910f95\dots} & Safetensors \texttt{NVFP4} & 31.6\,MiB & 5.23\% & \textbf{5.26\%} & $-$0.01\,MiB \\
+Ollama \texttt{glm-ocr} & GGUF \texttt{BF16}+\texttt{F16}+\texttt{F32} & 2.07\,GiB & 22.51\% & \textbf{24.70\%} & $-$46.42\,MiB \\
+\texttt{embeddinggemma-300M} & GGUF \texttt{Q8\_0}+\texttt{F32} & 318.1\,MiB & 6.09\% & \textbf{7.51\%} & $-$4.52\,MiB \\
+\texttt{gpt-oss-20b-MXFP4} & GGUF \texttt{MXFP4}+\texttt{Q8\_0}+\texttt{F32} & 11.28\,GiB & 5.33\% & \textbf{9.57\%} & \textbf{$-$489.43\,MiB} \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Total Extra Savings (6 Real Models)}} & \textbf{14.01\,GiB} & --- & --- & \textbf{$-$564.04\,MiB} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Media Suites and Native Executables}
+Table~\ref{tab:domains} compares Tipiti against blind \texttt{zstd -3} and dedicated industry codecs (\texttt{FFV1 L3}~\cite{niedermayer2021ffv1} and \texttt{FLAC -8}~\cite{vanbeurden2024flac}). Tipiti substantially outperforms \texttt{zstd -3} across 16-bit camera RAW, lossless video, and native macOS executables, and edges past \texttt{FFV1 L3} on the Hasselblad photograph and both Xiph.org video suites. On audio, it wins on 52 of 56 CELLAR tracks, though four outlier tracks and the 6-channel surround WAV leave \texttt{FLAC} slightly ahead on aggregate size.
+
+\begin{table}[htbp]
+\centering
+\caption{Domain-specific lossless compression compared with \texttt{zstd -3} and dedicated industry codecs (Apple M5, 100\% SHA-256 parity).}
+\label{tab:domains}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}Y r r r r@{}}
+\toprule
+\textbf{Domain Suite} & \textbf{Raw Size} & \textbf{Blind \texttt{zstd -3}} & \textbf{Domain Standard} & \textbf{Tipiti} \\
+\midrule
+16-bit Camera RAW (15 files, \texttt{rgb16bit.zip}) & 941.2\,MB & 828.8\,MB (11.94\%) & --- & \textbf{661.3\,MB (29.75\%)} \\
+\quad \textit{Hasselblad \texttt{big\_building.ppm}} & 234.3\,MB & 2.94\% saved & \texttt{FFV1~L3}: 26.22\%$^\ast$ & \textbf{27.30\% saved} \\
+Xiph.org Derf Y4M (3 clips, 720p/1080p) & 518.40\,MB & --- & \texttt{FFV1~L3}: 234.38\,MB & \textbf{228.78\,MB ($-$5.58)} \\
+Xiph.org AVI \texttt{I420} + 5.1 24-bit (3 clips) & 525.00\,MB & 360.99\,MB (31.24\%) & \texttt{FFV1+FLAC}: 236.01\,MB & \textbf{225.31\,MB ($-$10.69)} \\
+\texttt{BigBuckBunny-\allowbreak surround.wav} (6-ch 24b) & 515.3\,MB & 386.8\,MB (24.95\%) & \textbf{\texttt{FLAC}}: 231.3\,MB & 246.3\,MB (52.20\%) \\
+IETF CELLAR \texttt{subset} (56 tracks, \texttt{CC0-1.0}) & 255.34\,MiB & --- & \textbf{\texttt{FLAC~-8}}: 114.29\,MiB & 115.33\,MiB$^\dagger$ \\
+24 Real macOS Binaries (\texttt{Mach-O}/\texttt{Fat}) & 108.79\,MB & 43.09\,MB & --- & \textbf{38.76\,MB ($-$10.1\%)} \\
+\quad \textit{Fat Mach-O Universal (3 binaries)} & 9.11\,MB & 3.78\,MB & --- & \textbf{2.77\,MB ($-$26.6\%)} \\
+\bottomrule
+\multicolumn{5}{@{}l}{\tiny $^\ast$\texttt{PNG 16-bit} saved 13.94\% on \texttt{big\_building.ppm}. $^\dagger$Tipiti archival audio beats \texttt{FLAC~-8} on \textbf{52 of 56} tracks.}
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+\section{Comparison with Run-Time Synthesis (\texttt{arXiv:2612.43157})}
+\label{sec:comparison}
+
+Leviathan~\cite{leviathan2026} (Google Research, \texttt{arXiv:2612.43157v1}) explores a different role for coding agents in lossless compression: invoking a frontier LLM (Gemini~4~Neon inside Antigravity) at run time for 10~minutes to 4~hours per file to synthesize a custom decompressor script or C/C++/Ruby program bundled inside a \texttt{.kolm} archive. Because both efforts used the same Antigravity harness and Neon-class models, comparing them isolates a clean architectural question: should algorithmic discovery happen at run time per file, or once at build time? Figure~\ref{fig:paradigms} and Table~\ref{tab:compare} lay out the resulting trade-offs.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.45cm and 0.55cm,
+  box/.style={draw=tipitiBorder, rounded corners=3pt, fill=tipitiPanel, align=center, font=\scriptsize, inner sep=4.5pt, minimum height=0.85cm},
+  agentbox/.style={draw=tipitiCrimson, thick, rounded corners=3pt, fill=tipitiCrimson!7, align=center, font=\scriptsize, inner sep=4.5pt, minimum height=0.85cm},
+  okbox/.style={draw=tipitiEmerald, thick, rounded corners=3pt, fill=tipitiEmerald!8, align=center, font=\scriptsize, inner sep=4.5pt, minimum height=0.85cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, color=tipitiSlate}
+]
+  % Panel (a)
+  \node[font=\footnotesize\bfseries\color{tipitiCrimson}] (titleA) at (0, 2.35) {(a) Run-Time Per-File Code Synthesis (\texttt{arXiv:2612.43157})};
+  \node[box, minimum width=1.6cm] (fA) at (-5.2, 1.4) {Input\\File $x$};
+  \node[agentbox, minimum width=3.1cm] (llmA) at (-2.1, 1.4) {Frontier LLM Agent\\(10\,min--4\,h / $\sim$48\,M tok)};
+  \node[agentbox, minimum width=2.4cm] (kolmA) at (1.5, 1.4) {\texttt{.kolm} Archive\\(code $P$ + payload $D$)};
+  \node[agentbox, minimum width=2.6cm] (bwrapA) at (4.9, 1.4) {Linux \texttt{bwrap} Sandbox\\44.1\,MB + \texttt{gcc} / Py / Rb};
+
+  \draw[arr] (fA) -- (llmA);
+  \draw[arr] (llmA) -- (kolmA);
+  \draw[arr] (kolmA) -- (bwrapA);
+
+  \node[font=\tiny\color{tipitiCrimson}, align=center] at (0, 0.55)
+    {Repeats LLM search for \emph{every} file $\;\cdot\;$ Untrusted executable payload $\;\cdot\;$ Silesia decode: 5.92\,h (9.95\,KB/s) $\;\cdot\;$ OOD blowup (+48\%)};
+
+  \draw[dashed, tipitiBorder, thick] (-6.3, 0.08) -- (6.5, 0.08);
+
+  % Panel (b)
+  \node[font=\footnotesize\bfseries\color{tipitiEmerald}] (titleB) at (0, -0.35) {(b) Tipiti: Build-Time Discovery + Standalone Deterministic Execution};
+
+  \node[font=\tiny\bfseries\color{tipitiIndigo}] at (0, -0.85) {Build-time only (used during engineering; not required at run time)};
+
+  \node[box, draw=tipitiIndigo, fill=tipitiIndigo!6, inner sep=3.2pt, minimum width=2.2cm] (ukar) at (-5.25, -1.50) {\textbf{UKAR} Control Plane\\Ontology \& Invariants};
+  \node[box, draw=tipitiGold, fill=tipitiGold!8, inner sep=3.2pt, minimum width=2.65cm] (para) at (-1.50, -1.50) {\textbf{Parabok} Pareto Graph\\Ablate + Reject Dead Ends};
+  \node[box, draw=tipitiCyan, fill=tipitiCyan!8, inner sep=3.2pt, minimum width=2.15cm] (tlc) at (2.15, -1.50) {\textbf{tlc-rs} (TLA+)\\Zero-Error Proof};
+  \node[okbox, inner sep=3.2pt, minimum width=1.85cm] (bin) at (5.30, -1.50) {Static Rust\\Binary (0 deps)};
+  \draw[arr, color=tipitiIndigo] (ukar) -- (para);
+  \draw[arr, color=tipitiGold] (para) -- (tlc);
+  \draw[arr, color=tipitiCyan] (tlc) -- (bin);
+
+  \node[font=\tiny\bfseries\color{tipitiEmerald}] at (-1.2, -2.30) {Run-time (standalone \texttt{tipiti} binary; zero UKAR / Parabok / \texttt{tlc-rs} dependency)};
+
+  \node[box, minimum width=1.6cm] (fB) at (-5.2, -2.95) {Any File\\$x$ (KB--GB)};
+  \node[box, draw=tipitiCyan, fill=tipitiCyan!7, minimum width=2.8cm] (agentB) at (-2.3, -2.95) {Any LLM Agent / User\\($O(1)$ CLI + YAML)};
+  \node[okbox, minimum width=3.0cm] (pipeB) at (1.3, -2.95) {Tipiti Ontology Pipeline\\+ Shannon + MDL Gate};
+  \node[okbox, minimum width=2.6cm] (outB) at (4.9, -2.95) {\texttt{TPTI} Archive\\(No \texttt{bwrap}, cross-OS)};
+  \draw[arr] (fB) -- (agentB);
+  \draw[arr] (agentB) -- (pipeB);
+  \draw[arr] (pipeB) -- (outB);
+  \draw[arr, dashed, color=tipitiEmerald] (bin.south) |- (pipeB.north east);
+
+  \node[font=\tiny\color{tipitiEmerald}, align=center] at (0, -3.75)
+    {One-time build cost $\;\cdot\;$ 0 LLM tokens per file $\;\cdot\;$ 10--532\,MB/s encode / 391--1,417\,MB/s decode $\;\cdot\;$ Bit-exact ARM64/x86\_64/macOS/Win};
+\end{tikzpicture}
+\caption{Contrast between (a)~per-file run-time synthesis in \texttt{arXiv:2612.43157}~\cite{leviathan2026} and (b)~Tipiti's build-time engineering loop paired with a standalone binary.}
+\label{fig:paradigms}
+\end{figure}
+
+Table~\ref{tab:compare} summarizes the five practical trade-offs reported in \texttt{arXiv:2612.43157v1} (Tables~1--8 and Appendices~B--L). First, per-file synthesis carries substantial latency and token cost on frontier models, and smaller models lose almost every benchmark. Second, sandboxed decoding remains hours-long in absolute terms on Silesia and real-world files, even though it outpaces single-threaded \texttt{paq8px} and \texttt{cmix}.
+
+Third, each \texttt{.kolm} archive embeds executable code (Python, Ruby, Perl, or inline C compiled with \texttt{gcc}), requiring a Linux Bubblewrap sandbox and a pinned \texttt{x86\_64} runtime for bit-exact reproduction. Fourth, reusing synthesized scripts without an LLM proves fragile when file geometry shifts, as seen when \texttt{kodim03.ppm}'s script regressed sharply on \texttt{kodim19.ppm}. Fifth, the published evaluation covers modest file sizes without multi-gigabyte AI weights, broadcast video, 16-bit camera RAW, virtual mounting, indexed search, or ARM64 edge hardware.
+
+\paragraph{Addressing the closing directions of \texttt{arXiv:2612.43157v1}.}
+In Section~5 (p.~8), Leviathan~\cite{leviathan2026} closes by naming three open problems needed to move coding-agent compression into practical use: targeting a portable deterministic runtime beyond Linux \texttt{x86\_64} (Limitation~3), running compression locally on a single machine with zero remote LLM calls (Future Direction~4), and, in the final paragraph, creating reusable LLM-free domain codecs that amortize synthesis cost across unseen files in a domain family (Future Direction~5). Tipiti (\texttt{v1.0.0} on December~24, 2026 through \texttt{v1.11.0} on December~30, 2026) already exists as a working, verified realization of all three goals: a portable Rust runtime producing identical bytes across Apple Silicon, Linux ARM64/x86\_64, and Windows; 100\% local execution with zero LLM calls; and seven reusable domain codecs protected against out-of-distribution blowup by Zero-Regret MDL and Shannon entropy bypass.
+
+\paragraph{Where each approach fits.}
+For small, static, ultra-cold files where hours of remote compute and sandboxed decoding are acceptable to push toward Kolmogorov bounds, \cite{leviathan2026} achieves impressive absolute ratios by recovering synthetic generators such as \texttt{osdb}'s PRNG seeds. The two paradigms complement each other naturally. Offline coding agents are well suited to proposing new domain transforms inside a build-time tool like Parabok~\cite{chagas2026parabok}; transforms that generalize across held-out datasets can then be audited, model-checked in \texttt{tlc-rs}~\cite{chagas2026tlcrs}, compiled into zero-dependency Rust, and guarded permanently by Tipiti's MDL gate.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of Tipiti \texttt{v1.11.0} and run-time coding-agent synthesis (\texttt{arXiv:2612.43157v1}~\cite{leviathan2026}). Bold marks the advantage on each dimension.}
+\label{tab:compare}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.75cm} Y Y@{}}
+\toprule
+\textbf{Dimension} & \textbf{Tipiti \texttt{v1.11.0} (\texttt{TPTI\textbackslash x00\textbackslash x01})} & \textbf{\texttt{arXiv:2612.43157v1} (\texttt{.kolm})} \\
+\midrule
+\textbf{Role of LLM Agent \& Harness} & \textbf{Build-time Antigravity (Neon/Hydrogen/Helium) $\rightarrow$ standalone $O(1)$ CLI (0 harness/framework deps at run time)} & Run-time Antigravity + Neon: writes custom decoder per file \\
+\textbf{Encode Time (Silesia)} & \textbf{0.8\,s (\texttt{bal.}) / 22.5\,s (\texttt{arch.}) on 8c Xeon ($\sim$10$^4$--10$^5\times$ faster)} & 10\,min--4\,h / file ($\sim$48\,h across 12 files, 24c host) \\
+\textbf{LLM Tokens / File} & \textbf{0 synthesis tokens} (100\% local, offline) & Median 212 turns; 48.0\,M in + 0.46\,M out tokens (Flash-Lite: 1/49 wins, +44.3\% bloat) \\
+\textbf{Decode Time (Silesia)} & \textbf{0.30\,s (684.2\,MiB/s \texttt{bal.}, 639.6\,MiB/s \texttt{arch.}, $\sim$6.8$\times$10$^4\times$ faster)} & 21,306.6\,s (5.92\,h, 9.95\,KB/s; \texttt{mozilla} 68.2\,min) \\
+\textbf{Absolute Ratio (Silesia)} & 53.38\,MB dec.\ (50.91\,MiB \texttt{arch.}, seekable blocks) & \textbf{21.89\,MB dec.\ (0.826\,bpb, incl.\ \texttt{osdb} PRNG)} \\
+\textbf{Active Access \& Search} & \textbf{NFSv3 \texttt{mount}, \texttt{random-db}, \texttt{.tipiti.idx}, HTTP Range} & None (monolithic \texttt{stdin}$\rightarrow$\texttt{stdout} stream) \\
+\textbf{Trust / Security Model} & \textbf{Single static Rust binary (0 core crates); no code exec; opt.\ \texttt{TPQE~v1} PQC} & Executes arbitrary Py/Rb/Pl/C; requires \texttt{bwrap} + 44.1\,MB (14 bins) + \texttt{gcc} \\
+\textbf{Cross-Platform Exactness} & \textbf{Byte-identical macOS M5, Linux ARM64/x86\_64, Windows} & Pinned Linux \texttt{x86\_64} container (WASM future work) \\
+\textbf{OOD / Non-Regression} & \textbf{Zero-Regret MDL + Shannon bypass (0\% bloat guaranteed)} & +48.0\% blowup on \texttt{kodim19.ppm} (App.~E); +5.6\% \texttt{webster} \\
+\textbf{Formal Verification} & \textbf{5 TLA+ specs via \texttt{tlc-rs} (0 errors before coding)} & Post-hoc \texttt{SHA-256} + \texttt{strace} audit \\
+\textbf{Eval Scale \& Edge} & \textbf{Up to 11.28\,GiB AI models; 4K/RAW/5.1; runs on RPi~4} & 254.2\,MB total (max 51.2\,MB); 0 AI/video/ARM64 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+\section{Limitations, Conclusion, and Reproducibility}
+\label{sec:conclusion}
+
+\paragraph{Limitations.}
+Three practical limits emerge from our measurements. First, on mixed generic corpora such as Silesia (202.14\,MiB), Tipiti \texttt{archival} (50.91\,MiB) trails monolithic \texttt{xz -6} (47.21\,MiB) by 7.8\% and \texttt{.kolm}~\cite{leviathan2026} (20.88\,MiB) because Tipiti keeps blocks independently seekable and does not reverse-engineer per-file synthetic generators. Second, already-compressed inputs (MP4, JPEG, PNG, ZSTD-encoded Parquet or ORC) stay at 98.3\% to 100.0\% of original size, as expected near the Shannon limit. Third, completely headerless 16-bit sensor dumps require an explicit \texttt{--raw-geom} argument to activate the RAW image codec. Live cloud-bucket testing (AWS S3 and Google Cloud Storage) and physical OpenCL driver testing across vendor ICDs remain ongoing with community feedback.
+
+\paragraph{Conclusion.}
+Tipiti \texttt{v1.11.0} shows that a single deterministic Rust binary with zero external crates in its domain core can consistently outperform general-purpose compressors across logs, NDJSON, multi-gigabyte AI weights, 16-bit photography, broadcast video, studio audio, and native binaries, while also providing virtual mounting, indexed search, remote range reads, post-quantum encryption, and safe CLI/YAML automation for LLM agents. Moving AI-assisted algorithm discovery from run time to a governed build-time process delivers orders-of-magnitude gains in throughput, safety, and portability, and directly realizes the deterministic, reusable, zero-LLM runtime envisioned as future work at the end of \texttt{arXiv:2612.43157v1}~\cite{leviathan2026}.
+
+\paragraph{Provenance and Artifact Availability.}
+Tipiti maintains an open Git history starting December~24, 2026 (\texttt{v1.0.0}) with 15 tagged releases through \texttt{v1.11.0} (December~30, 2026). Source code, binary format specifications, YAML schemas, TLA+ models, Parabok ablation records, and the benchmark runner (\texttt{./benchmarks/run.sh}) are published under \texttt{AGPL-3.0-only} (dual-licensed). Only the \texttt{tipiti} repository or release binary is needed at run time:
+\begin{itemize}
+  \item \textbf{Tipiti (\texttt{v1.11.0}, standalone runtime):} \url{https://github.com/samuraisatoshi/tipiti}
+  \item \textbf{UKAR} \textit{(build-time only):} \url{https://github.com/samuraisatoshi/ukar}
+  \item \textbf{Parabok} \textit{(build-time only):} \url{https://github.com/samuraisatoshi/parabok}
+  \item \textbf{tlc-rs} \textit{(build-time only):} \url{https://github.com/samuraisatoshi/tlc-rs}
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

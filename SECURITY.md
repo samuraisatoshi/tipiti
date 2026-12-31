@@ -16,7 +16,7 @@ Security updates are provided strictly on a **best-effort, AS-IS basis, with no 
 Please report security vulnerabilities **privately** — do **not** open public GitHub issues for undisclosed vulnerabilities.
 
 - **Preferred:** Open a private report via [GitHub Security Advisories](https://github.com/samuraisatoshi/tipiti/security/advisories/new).
-- **Email:** [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net) with `[SECURITY]` in the subject line.
+- **Email:** [contact@juliofabio.com](mailto:contact@juliofabio.com) with `[SECURITY]` in the subject line.
 
 To help us reproduce and resolve the issue quickly, please include:
 1. Tipiti version (`tipiti --version`) and build details.
