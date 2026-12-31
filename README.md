@@ -109,9 +109,9 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
+| Searchable Archives (`.tipiti.idx`) & `random-db` SQLite | [docs/SEARCH_INDEX.md](docs/SEARCH_INDEX.md) |
 | `tipiti.yaml` schema & LLM agent guide | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
 | Brand guidelines, palette & SVG assets | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
-| Release notes & checksums | [docs/releases/](docs/releases/) |
 | Commercial license, support & CLA | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) · [CLA.md](CLA.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---

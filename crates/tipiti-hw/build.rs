@@ -10,6 +10,10 @@ fn main() {
         return;
     }
 
+    if target_os == "linux" {
+        println!("cargo:rustc-link-lib=dl");
+    }
+
     if env::var_os("CARGO_CFG_UNIX").is_some() {
         let obj = format!("{out_dir}/sys_os.o");
         let lib = format!("{out_dir}/libtipiti_sys_os.a");

@@ -287,6 +287,8 @@ pub struct ArchiveReader {
     file_len: u64,
     data_start: u64,
     index_offset: u64,
+    header_crc32c: u32,
+    index_crc32c: u32,
     limits: ReaderLimits,
     cipher: Option<Arc<dyn ArchiveCipher>>,
     pub blocks: Vec<BlockRecord>,
@@ -294,6 +296,18 @@ pub struct ArchiveReader {
 }
 
 impl ArchiveReader {
+    pub fn fingerprint(&self) -> crate::format_crypto::ArchiveFingerprint {
+        crate::format_crypto::ArchiveFingerprint {
+            file_len: self.file_len,
+            header_crc32c: self.header_crc32c,
+            index_crc32c: self.index_crc32c,
+            block_count: self.blocks.len() as u32,
+            entry_count: self.entries.len() as u32,
+            encrypted: self.cipher.is_some(),
+        }
+    }
+    pub fn cipher(&self) -> Option<&Arc<dyn ArchiveCipher>> { self.cipher.as_ref() }
+
     pub fn is_encrypted(&self) -> bool { self.cipher.is_some() }
     pub fn is_remote(&self) -> bool { self.source.is_remote() }
 
@@ -341,7 +355,8 @@ impl ArchiveReader {
         if &hdr[0..6] != HEADER_MAGIC && &hdr[0..6] != LEGACY_HEADER_MAGIC {
             return Err("invalid Tipiti v1 header magic".into());
         }
-        if crc32c(&hdr[0..20]) != rd_u32(&hdr, 20)? { return Err("Tipiti v1 header CRC32C mismatch".into()); }
+        let header_crc32c = rd_u32(&hdr, 20)?;
+        if crc32c(&hdr[0..20]) != header_crc32c { return Err("Tipiti v1 header CRC32C mismatch".into()); }
         let flags = rd_u16(&hdr, 6)?;
         if (flags & !FLAG_ENCRYPTED) != 0 { return Err(format!("unsupported Tipiti header flags 0x{flags:04x}")); }
         let is_enc = (flags & FLAG_ENCRYPTED) != 0;
@@ -433,9 +448,8 @@ impl ArchiveReader {
                 first_block_idx, block_count, transform_id, algo_id,
             });
         }
-        Ok(Self { source, file_len: total, data_start, index_offset, limits, cipher, blocks, entries })
+        Ok(Self { source, file_len: total, data_start, index_offset, header_crc32c, index_crc32c: expected_icrc, limits, cipher, blocks, entries })
     }
-
     /// Validates all 20-byte physical block headers and contiguous layout before payload decode.
     pub fn verify_physical_blocks(&self, unique_recs: &[BlockRecord]) -> Result<(), String> {
         crate::format_verify::verify_physical_blocks(

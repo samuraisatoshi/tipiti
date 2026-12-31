@@ -46,6 +46,10 @@ objectives:
       video: { lossy: near }
       image: { lossy: near }
       audio: { level: 3 }
+
+  random-db-mount:          # SQLite / DuckDB / Parquet queried via tipiti mount
+    base: random-db         # level 1, block_size 64K, strictly lossless
+    dedup: false
 ";
 
 #[derive(Debug, Clone, Default)]
@@ -60,6 +64,8 @@ pub struct ScopeSection {
     pub disk_swap: Option<bool>,
     pub disk_headroom: Option<u64>,
     pub memory_limit: Option<u64>,
+    pub ram_floor: Option<u64>,
+    pub gpu_mem_limit: Option<u64>,
     pub use_gpu: Option<bool>,
     pub lossy_preset: Option<LossyPreset>,
     pub quality: Option<u8>,
@@ -200,6 +206,8 @@ fn set_scope_field(sec: &mut ScopeSection, key: &str, val: &str, lno: usize) -> 
         "disk_swap" => sec.disk_swap = Some(parse_bool(val, lno, key)?),
         "disk_headroom" => sec.disk_headroom = Some(parse_size(uv).map_err(|e| format!("config line {lno}: {e}"))?),
         "memory_limit" => sec.memory_limit = Some(parse_size(uv).map_err(|e| format!("config line {lno}: {e}"))?),
+        "ram_floor" => sec.ram_floor = Some(parse_size(uv).map_err(|e| format!("config line {lno}: {e}"))?),
+        "gpu_mem_limit" => sec.gpu_mem_limit = Some(parse_size(uv).map_err(|e| format!("config line {lno}: {e}"))?),
         "gpu" => sec.use_gpu = Some(parse_bool(val, lno, key)?),
         "lossy" => sec.lossy_preset = Some(LossyPreset::parse(uv).map_err(|e| format!("config line {lno}: {e}"))?),
         "quality" => sec.quality = Some(uv.parse::<u8>().map_err(|_| format!("config line {lno}: invalid quality '{uv}'"))?),
@@ -383,6 +391,7 @@ pub fn apply_config(
         if !cli_dedup && let Some(dd) = s.dedup { cfg.dedup = dd; }
         if !cli_swap && let Some(sw) = s.disk_swap { cfg.disk_swap = sw; }
         if !cli_gpu && let Some(g) = s.use_gpu { cfg.use_gpu = Some(g); }
+        if cfg.gpu_mem_limit.is_none() && let Some(gm) = s.gpu_mem_limit { cfg.gpu_mem_limit = Some(gm); }
     };
     apply_res(d, cfg, threads);
     if let Some(l) = d.level { policy.base_level = l; policy.is_custom = true; }

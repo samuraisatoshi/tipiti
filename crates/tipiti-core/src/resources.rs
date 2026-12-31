@@ -19,6 +19,7 @@ pub struct ResourceConfig {
     pub disk_swap: bool,
     pub dedup: bool,
     pub use_gpu: Option<bool>,
+    pub gpu_mem_limit: Option<u64>,
 }
 
 impl ResourceConfig {
@@ -40,7 +41,20 @@ impl ResourceConfig {
             disk_swap: false,
             dedup: true,
             use_gpu: None,
+            gpu_mem_limit: None,
         }
+    }
+
+    /// Builds streaming defaults constrained by the live hardware governor plan.
+    pub fn from_governor(effective_ram_bytes: u64, ram_budget_bytes: u64, auto_page_size: usize) -> Self {
+        let mut cfg = Self::from_ram(effective_ram_bytes);
+        cfg.page_size = auto_page_size.max(MIN_PAGE_SIZE as usize);
+        if ram_budget_bytes > 0 {
+            cfg.memory_limit = (ram_budget_bytes / 2).max(64 * MIB).min(ram_budget_bytes.max(MIN_MEMORY_LIMIT));
+        } else {
+            cfg.memory_limit = MIN_MEMORY_LIMIT;
+        }
+        cfg
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -49,6 +63,9 @@ impl ResourceConfig {
         }
         if self.memory_limit < MIN_MEMORY_LIMIT {
             return Err(format!("memory limit must be at least 16M (got {} B)", self.memory_limit));
+        }
+        if let Some(g) = self.gpu_mem_limit && g > 0 && g < MIN_MEMORY_LIMIT {
+            return Err(format!("gpu-mem-limit must be 0 or at least 16M (got {g} B)"));
         }
         Ok(())
     }

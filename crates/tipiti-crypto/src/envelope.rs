@@ -42,8 +42,10 @@ pub struct PqcArchiveCipher {
     header_bytes: Vec<u8>,
     block_key: Zeroizing<[u8; 32]>,
     index_key: Zeroizing<[u8; 32]>,
+    sidecar_key: Zeroizing<[u8; 32]>,
     block_nonce_prefix: [u8; 4],
     index_nonce: [u8; 12],
+    sidecar_nonce: [u8; 12],
 }
 
 fn sha256_bytes(parts: &[&[u8]]) -> [u8; 32] {
@@ -150,12 +152,22 @@ fn derive_archive_keys(file_salt: &[u8; 32], dek: &[u8; 32], envelope_bytes: &[u
     info.clear(); info.extend_from_slice(b"tipiti-v1-index-nonce"); info.extend_from_slice(&env_hash);
     hk.expand(&info, &mut index_nonce).map_err(|_| "HKDF index nonce failed")?;
 
+    let mut sidecar_key = Zeroizing::new([0u8; 32]);
+    info.clear(); info.extend_from_slice(b"tipiti-v1-sidecar-index-key"); info.extend_from_slice(&env_hash);
+    hk.expand(&info, sidecar_key.as_mut()).map_err(|_| "HKDF sidecar key failed")?;
+
+    let mut sidecar_nonce = [0u8; 12];
+    info.clear(); info.extend_from_slice(b"tipiti-v1-sidecar-index-nonce"); info.extend_from_slice(&env_hash);
+    hk.expand(&info, &mut sidecar_nonce).map_err(|_| "HKDF sidecar nonce failed")?;
+
     Ok(PqcArchiveCipher {
         header_bytes: envelope_bytes.to_vec(),
         block_key,
         index_key,
+        sidecar_key,
         block_nonce_prefix,
         index_nonce,
+        sidecar_nonce,
     })
 }
 
@@ -367,5 +379,13 @@ impl ArchiveCipher for PqcArchiveCipher {
 
     fn decrypt_index(&self, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
         aead_decrypt(&self.index_key, &self.index_nonce, aad, ciphertext)
+    }
+
+    fn encrypt_sidecar(&self, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        aead_encrypt(&self.sidecar_key, &self.sidecar_nonce, aad, plaintext)
+    }
+
+    fn decrypt_sidecar(&self, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+        aead_decrypt(&self.sidecar_key, &self.sidecar_nonce, aad, ciphertext)
     }
 }

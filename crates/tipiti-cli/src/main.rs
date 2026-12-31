@@ -9,8 +9,10 @@ mod extract_par;
 mod help_docs;
 mod media_stream;
 mod mount_cmd;
+mod probe_cmd;
 mod profile;
 mod remote_cli;
+mod search_cli;
 mod subcmd_help;
 mod tensor_stream;
 
@@ -94,40 +96,35 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
     zstd_level: i32,
     blocks: Vec<Vec<u8>>,
     cores: usize,
-    use_gpu_prefilter: bool,
+    gpu_mem_limit: u64,
     archive_path: &Path,
     headroom: u64,
     first_meta: &mut Option<(u8, u8)>,
     dedup_saved: &mut u64,
     dedup_hits: &mut u64,
 ) -> Result<(), String> {
-    if blocks.is_empty() {
-        return Ok(());
-    }
-    let page_bytes: usize = blocks.iter().map(|b| b.len()).sum();
-    if use_gpu_prefilter && page_bytes >= 16 * 1024 * 1024 {
-        let mut flat = Vec::with_capacity(page_bytes);
-        for b in &blocks {
-            flat.extend_from_slice(b);
-        }
-        let _ = tipiti_hw::gpu_dedup_prefilter(&flat);
-    }
+    if blocks.is_empty() { return Ok(()); }
+    let gpu_keys = if dedup.is_enabled() && gpu_mem_limit > 0 {
+        tipiti_hw::gpu_batch_dedup_keys(&blocks, gpu_mem_limit)
+    } else {
+        None
+    };
 
     // Resolve duplicates against global store and within this page batch.
-    enum Plan {
-        Reuse(u32, DedupRef),
-        Encode(usize),
-    }
+    enum Plan { Reuse(u32, DedupRef), Encode(usize) }
     let mut plans = Vec::with_capacity(blocks.len());
     let mut unique_keys: Vec<DedupKey> = Vec::new();
     let mut unique_raws: Vec<Vec<u8>> = Vec::new();
     let mut batch_seen: HashMap<DedupKey, usize> = HashMap::new();
     let mut intra_refs: Vec<Option<usize>> = Vec::with_capacity(blocks.len());
 
-    for blk in blocks {
+    for (bi, blk) in blocks.into_iter().enumerate() {
         let raw_len = blk.len() as u32;
         if dedup.is_enabled() && raw_len > 0 {
-            let key = DedupKey::from_block(&blk);
+            let key = match gpu_keys.as_ref().and_then(|v| v.get(bi)) {
+                Some(&(h1, h2, rl)) => DedupKey { h1, h2, raw_len: rl },
+                None => DedupKey::from_block(&blk),
+            };
             if let Some(dref) = dedup.get(key)? {
                 plans.push(Plan::Reuse(raw_len, dref));
                 intra_refs.push(None);
@@ -204,7 +201,8 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
 }
 
 fn cmd_create(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_create(raw_args, base_cfg)?;
     let mut inputs = Vec::new();
     for p in &opts.inputs {
@@ -241,9 +239,23 @@ fn run_create_streaming(
     dedup: &mut DedupStore,
     cipher: Option<std::sync::Arc<dyn tipiti_core::ArchiveCipher>>,
 ) -> Result<(), String> {
-    let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
-    let use_gpu = opts.cfg.use_gpu.unwrap_or(false);
+    let gpu_mode = match opts.cfg.use_gpu {
+        Some(true) => tipiti_hw::governor::GpuMode::Force,
+        Some(false) => tipiti_hw::governor::GpuMode::Off,
+        None => tipiti_hw::governor::GpuMode::Auto,
+    };
+    let gplan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits {
+        max_threads: opts.threads,
+        max_ram: Some(opts.cfg.memory_limit),
+        max_gpu_mem: opts.cfg.gpu_mem_limit,
+        gpu_mode,
+        ..Default::default()
+    });
+    let cores = opts.threads.unwrap_or(gplan.effective_threads);
+    let gpu_mem_limit = gplan.effective_gpu_mem;
+    let use_gpu = gplan.gpu_allowed && gpu_mem_limit > 0;
     let encrypted = cipher.is_some();
+    let idx_cipher = cipher.clone();
     let mut writer = ArchiveWriter::create_with_cipher(&opts.archive, cipher)?;
     let mut total_raw = 0u64;
     let mut dedup_saved = 0u64;
@@ -298,7 +310,7 @@ fn run_create_streaming(
                 let rp = opts.policy.resolve(dom);
                 if file_bytes == 0 && is_eof {
                     flush_page_blocks(
-                        &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, gpu_mem_limit,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
@@ -308,7 +320,7 @@ fn run_create_streaming(
                 let (blocks, consumed) = split_blocks(&page, k, tgt, is_eof);
                 if !blocks.is_empty() {
                     flush_page_blocks(
-                        &mut writer, dedup, k, rp.level, blocks, cores, use_gpu,
+                        &mut writer, dedup, k, rp.level, blocks, cores, gpu_mem_limit,
                         &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
@@ -339,6 +351,9 @@ fn run_create_streaming(
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
             format_size(dedup_saved), prof_tag, enc_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
+    }
+    if opts.build_index {
+        search_cli::build_index_with_cipher(&opts.archive, idx_cipher, cores)?;
     }
     Ok(())
 }
@@ -393,7 +408,8 @@ fn list_ustar(path: &Path) -> Result<(), String> {
 }
 
 fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_extract(raw_args, &base_cfg)?;
     let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
@@ -435,7 +451,8 @@ fn cmd_extract(raw_args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
-    let base_cfg = ResourceConfig::from_ram(tipiti_hw::total_ram_bytes());
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let base_cfg = ResourceConfig::from_governor(plan.effective_ram_bytes, plan.effective_ram_budget, plan.effective_page_size);
     let opts = args::parse_verify(raw_args, &base_cfg)?;
     let reader = remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?;
     let cores = opts.threads.unwrap_or_else(tipiti_hw::available_cores);
@@ -459,25 +476,8 @@ fn cmd_verify(raw_args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_probe() -> Result<(), String> {
-    let r = tipiti_hw::probe();
-    let ram = tipiti_hw::total_ram_bytes();
-    let cfg = ResourceConfig::from_ram(ram);
-    println!("CPU cores:      {}", r.cpu_cores);
-    println!("System RAM:     {} (auto page={}, headroom={})", format_size(ram), format_size(cfg.page_size as u64), format_size(cfg.disk_headroom));
-    match &r.gpu_name {
-        Some(g) => println!("GPU device:     {} (unified_memory={})", g, r.unified_memory),
-        None => println!("GPU device:     none"),
-    }
-    if r.dedup_bytes > 0 {
-        let gb = r.dedup_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-        println!("Dedup 64 MiB:   CPU {:.2} ms ({:.2} GB/s)", r.dedup_cpu_ms, gb / (r.dedup_cpu_ms / 1000.0));
-        if let Some(gm) = r.dedup_gpu_ms {
-            println!("                GPU {:.2} ms ({:.2} GB/s, parity_ok={})", gm, gb / (gm / 1000.0), r.dedup_parity_ok);
-        }
-    }
-    println!("Dispatch:       dedup={} | blocks=cpu-{}c | transpose=cpu-1c | tensor_simd={}", if r.use_gpu_for_dedup { "gpu-zerocopy" } else { "cpu" }, r.cpu_cores, tipiti_core::active_tensor_simd());
-    Ok(())
+fn cmd_probe(args: &[String]) -> Result<(), String> {
+    probe_cmd::cmd_probe(args)
 }
 
 fn main() -> ExitCode {
@@ -492,7 +492,7 @@ fn main() -> ExitCode {
             if raw.len() == 1 { print!("{}", usage()); Ok(()) } else { help_docs::cmd_help(&raw[1..]) }
         }
         "help" => help_docs::cmd_help(&raw[1..]),
-        cmd @ ("create" | "inspect" | "list" | "extract" | "verify" | "mount" | "config" | "keygen" | "probe") => {
+        cmd @ ("create" | "inspect" | "list" | "extract" | "verify" | "mount" | "index" | "search" | "config" | "keygen" | "probe") => {
             if subcmd_help::has_help_flag(&raw[1..]) {
                 if let Some(txt) = subcmd_help::subcommand_help(cmd) { print!("{txt}"); }
                 Ok(())
@@ -504,9 +504,11 @@ fn main() -> ExitCode {
                     "extract" => cmd_extract(&raw[1..]),
                     "verify" => cmd_verify(&raw[1..]),
                     "mount" => mount_cmd::cmd_mount(&raw[1..]),
+                    "index" => search_cli::cmd_index(&raw[1..]),
+                    "search" => search_cli::cmd_search(&raw[1..]),
                     "config" => config_yaml::cmd_config(&raw[1..]),
                     "keygen" => crypto_cli::cmd_keygen(&raw[1..]),
-                    "probe" => cmd_probe(),
+                    "probe" => cmd_probe(&raw[1..]),
                     other => Err(format!("unknown command '{other}'")),
                 }
             }

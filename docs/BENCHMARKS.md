@@ -436,3 +436,116 @@ Measured on Apple M5 (10 CPU cores, 10 GPU cores Metal 4, 32 GiB unified memory,
 | `backend_uuid.log` (UUIDv4 + hex spans) | `auto/tpl` | `2.64 MB` | `66.09%` (`896.7 KB`) | `66.24%` (`892.5 KB`) | **`75.46%`** (`648.9 KB`) | OK |
 | `orders_dump.sql` (quoted enums + UUIDs) | `auto/tpl` | `2.22 MB` | `72.40%` (`613.8 KB`) | `72.62%` (`608.8 KB`) | **`76.17%`** (`530.0 KB`) | OK |
 | `iot_telemetry.bin` (64B hdr + 48B structs) | `auto/str` | `2.40 MB` | `36.11%` (`1.53 MB`) | `36.04%` (`1.54 MB`) | **`67.91%`** (`770.2 KB`) | OK |
+
+---
+
+## 11. `v1.10.0` Searchable Sidecar (`.tipiti.idx`) & `random-db` SQLite 3 Benchmarks
+
+Full binary spec, TLA+ verification stats, and CLI recipes live in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md).
+
+| ID | Host / OS / Kernel | CPU / Cores / SIMD | RAM | Storage / FS | Toolchain & `tipiti probe` Dispatch |
+| --- | --- | --- | --- | --- | --- |
+| **Host A** | `Mac17,2`, `macOS 27.2.1` (`26B131`), `Darwin 27.2.0 arm64` | `Apple M5`, `10` cores (`4P + 6E`), GPU `Apple M5` unified memory | `32 GiB` unified | `994.6 GB` SSD (`Apple Fabric`, `APFS`) | `rustc 1.100.1` · `dedup=gpu-zerocopy \| blocks=cpu-10c \| transpose=cpu-1c \| tensor_simd=neon` |
+| **Host B** | `Raspberry Pi 4 Model B Rev 1.5`, Debian, `Linux 6.18.60+rpt-rpi-v8 aarch64` | `4× ARM Cortex-A72` (`1.80 GHz` max) | `7,820 MiB` + `2 GiB zram0` | `477 GB` microSD (`mmcblk0p2`, `ext4`, `3.9 GiB tmpfs` `/tmp`) | `rustc 1.100.1` · `dedup=cpu \| blocks=cpu-4c \| transpose=cpu-1c \| tensor_simd=neon` |
+
+### 11.1 Phase 1 — `.tipiti.idx` Block-Pruned Search *(Host A: Apple M5, `46.08 MiB` Mixed Corpus, 48× `1 MiB` Blocks)*
+- Archive: `5.50 MiB` (`11.94%`), sidecar `.tipiti.idx`: `1.24 MiB` (`2.69%` of raw), `create` `689.7 ms`, `index build` `255.3 ms` (10 cores, Apple Silicon macOS release).
+- Local queries: **8.6×–16.4× faster** (`1–2 / 48` blocks decoded vs `48 / 48` full scan): Bloom UUID `20.1 ms` vs `172.8 ms`, JSON-LD `@type`+zone `14.4 ms` vs `148.1 ms`, `--since`/`--until`+`status>=500` `13.5 ms` vs `118.3 ms`, SQL dump `sql:table=orders`+ID `11.0 ms` vs `180.4 ms`, Log `level=error`+ID `14.8 ms` vs `155.1 ms`.
+- Loopback HTTP Range (Bloom UUID): **264,506 B** archive fetched vs **5,840,385 B** full scan (**95.5% less archive payload**; total incl. `.idx`: `1,640,274 B`, `21.1 ms` vs `157.4 ms`).
+- `TPQE v1` encrypted (`--passphrase`): `enc_idx=1,301,965 B`, `117.3 ms` total (`7 ms` query post-Argon2id), `2 / 48` blocks decoded, zero plaintext leakage.
+
+### 11.2 Phase 2 — `random-db` SQLite 3 Random Page Reads *(Host A: Apple M5, `26.51 MiB`, 250k Rows + `idx_cust`)*
+| Profile | Block / Level | Archive (Ratio) | Blocks | Encode (ms) | Avg Decoded / 4 KiB | Read Amp | 100 Cold Reads (ms) | p50 / p95 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `balanced` | `16 MiB` / zstd-3 | 5.36 MiB (20.20%) | 2 | 608.5 | 14,993,203 B | 3,660.4× | 943.9 | 9.60 / 12.26 |
+| `fast` | `1 MiB` / zstd-1 | 4.35 MiB (16.40%) | 27 | 76.2 | 1,048,576 B | 256.0× | 119.1 | 1.18 / 1.31 |
+| **`random-db`** | **`64 KiB` / zstd-1** | 5.65 MiB (21.32%) | 425 | 333.8 | **65,536 B** | **16.0×** | **21.0** | **0.20 / 0.25** |
+
+### 11.3 Linux ARM64 — Raspberry Pi 4 Cortex-A72 R6 Validation *(Host B)*
+- **Environment:** `Linux 6.18.60+rpt-rpi-v8 aarch64`, Raspberry Pi 4 Model B Rev 1.5 (`7,820 MiB` RAM), `sqlite3 3.55.0`, release build (`2026-12-29T02:09:59Z`). Raw report: [`benchmarks/out/r6_rpi4_live_mount.md`](../benchmarks/out/r6_rpi4_live_mount.md).
+- **Tests:** `cargo build --release -j 4` OK (`3m 25s`), `random_db_profile` `1/1` OK (`10.29s`), `search_index` `4/4` OK (`19.80s`).
+- **Phase 2a — Live Loopback NFSv3 `tipiti mount` + `sqlite3 ?mode=ro&immutable=1` + `drop_caches` (`26.51 MiB`, 250k rows + `idx_cust`, Parity `OK` on all 3 profiles):**
+
+| Profile | Archive (Ratio) | Encode (ms) | Q1 Cold / Warm (ms) | Q2 Cold / Warm (ms) | Q3 Cold / Warm (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| direct *(raw)* | `26 MiB` (`100.00%`) | — | `101.25 / —` | `19.01 / —` | `6.53 / —` |
+| `balanced` (`16M` / zstd-3) | `5.36 MiB` (`20.20%`) | `2,021.0` | `388.89 / 6.77` | `3,428.15 / 19.28` | `118.89 / 6.44` |
+| `fast` (`1M` / zstd-1) | `4.39 MiB` (`16.54%`) | `534.2` | `635.88 / 6.88` | `12,243.65 / 19.64` | `479.07 / 6.49` |
+| **`random-db` (`64K` / zstd-1)** | `5.65 MiB` (`21.31%`) | `2,170.3` | **`136.23 / 6.93`** | **`267.26 / 19.45`** | **`9.03 / 6.59`** |
+
+  - Cold speedups (`random-db`): **2.9×–13.2× faster** than `balanced` and **4.7×–53.1× faster** than `fast` (`Q1` `1.35×`, `Q3` `1.38×` raw uncompressed disk). Warm cache matches direct SQLite within `< 0.7 ms`.
+- **Phase 2b — `VirtualFs` Cold Random Reads (100 probes):** `balanced` `5,990.5 ms` (`p50 66.68 ms`, `3,660.4×` amp), `fast` `1,806.4 ms` (`p50 21.18 ms`, `256.0×` amp), **`random-db` `56.0 ms` (`p50 0.53 ms`, `p95 0.72 ms`, `16.0×` amp — `107.0×` faster total / `125.8×` lower p50 than `balanced`)**.
+- **Phase 1 (`.tipiti.idx`, `15.45 MB` raw -> `2.02 MB` archive `13.10%`, `.idx` `449,340 B` / `2.91%`, 16× `1 MiB` blocks):** **7.8×–19.0× faster** (`15/16` blocks pruned): `bloom_uuid` `33.2` vs `258.5 ms`, `inv_jsonld_zone` `34.6` vs `298.0 ms`, `sql_table_id` `17.4` vs `330.0 ms`, `log_level_req` `39.1` vs `333.9 ms`; `TPQE v1` encrypted sidecar PASS (zero plaintext leak).
+
+### 11.4 Multi-Scale (`500 MB` / `1 GB` / `3 GB`) Cross-Format Benchmark *(Host A: Apple M5 — JSON/ECS, SQLite 3, Parquet, ORC)*
+Reproducible script: [`benchmarks/bench_r6_multiscale.py`](../benchmarks/bench_r6_multiscale.py) (Apple Silicon, 10 cores, `32 GiB` RAM, `duckdb 2.0.1`, `pyarrow 27.0.0`, `sqlite3 3.53.1`). Full tier-by-tier breakdown in [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md) and [`benchmarks/out/r6_multiscale_500m_1g_3g.md`](../benchmarks/out/r6_multiscale_500m_1g_3g.md).
+
+**`3 GB` Tier (`12,000,000` identical events across every format):**
+
+| Format | Raw / Native | Best Tipiti Size | Savings vs Raw / Native | Query / Pruning Highlight |
+| --- | ---: | ---: | ---: | --- |
+| **JSON/ECS NDJSON** *(vs `zstd -3` `788.02 MiB`)* | `3,247.17 MiB` | `594.44 MiB` + `115.35 MiB` `.idx` | **−81.7%** *(−9.9% incl. `.idx` vs `zstd -3`)* | `Q_inv_zone` `275.0 ms` (**22.9×**), HTTP Range `8.54 MB` vs `623.32 MB` (**−98.6%**) |
+| **SQLite 3** *(+ `idx_cust`)* | `2,291.41 MiB` | `831.31 MiB` (`random-db`) | **−63.7%** (`1.43 GiB` saved) | **`15.9×`** read amp vs `254.5×` (`fast`) / `4,063.8×` (`balanced`) |
+| **Parquet `none`** *(vs native `zstd` `702.40 MiB`)* | `1,516.40 MiB` | **`492.94 MiB`** (`random-db`) | **−67.5%** (**−29.8% vs Parquet ZSTD**) | `1.0×` `64 KiB` read amp vs `253.7×` (`balanced`) |
+| **Parquet `snappy`** | `1,311.73 MiB` | `783.29 MiB` (`random-db`) | **−40.3%** | `1.0×` `64 KiB` read amp vs `255.9×` (`balanced`) |
+| **Parquet `zstd`** | `702.40 MiB` | `690.56 MiB` (`random-db`) | `−1.7%` (keep native) | Zero-Regret MDL avoids bloat |
+| **ORC `uncompressed`** *(vs native `zstd` `573.12 MiB`)* | `1,785.34 MiB` | **`566.71 MiB`** (`random-db`) | **−68.3%** (beats ORC ZSTD) | `1.0×` `64 KiB` read amp vs `251.7×` (`balanced`) |
+| **ORC `snappy`** | `1,242.56 MiB` | `604.75 MiB` (`random-db`) | **−51.3%** | `1.0×` `64 KiB` read amp vs `254.3×` (`balanced`) |
+| **ORC `zstd`** | `573.12 MiB` | `573.14 MiB` (`balanced`) | `0.0%` (keep native) | Zero-Regret MDL avoids bloat |
+
+- **Linear scaling (`500 MB` → `1 GB` → `3 GB`):** NDJSON ratio stayed locked at `18.31%` (`.idx` `3.55%`: `19.23` → `38.45` → `115.35 MiB`); `Q_inv_zone`/`Q_time_zone` pruned `N-1 / N` blocks at every tier (`1/542`, `1/1,083`, `1/3,248`); SQLite `random-db` read amp stayed locked at `15.8×`–`15.9×`.
+- **Measured limits:** (1) monolithic `3 GB` `.idx` (`115.35 MiB` raw / `121.0 MB` HTTP response) should be kept partitioned at `500 MB–1 GB` for first-fetch S3/GCS latency (`TIDX v1` cap: `256 MiB`); (2) `bench_vfs_external_file` re-opens `VirtualFs` per probe, measuring `~3.5 ms` of one-time `36,663`-block index parsing at `3 GB` (`tipiti mount` pays that once at startup).
+
+---
+
+## 12. `v1.11.0` (R7 — `CD-135` + `CD-136`) Adaptive Hardware Governor & Parallel Search
+
+### 12.1 Live Governor Telemetry (`tipiti probe --json` — Host A: Apple M5)
+Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` unified RAM, macOS release build, `2026-12-30`):
+- `host_cores=10`, `cgroup_cores=null`, `quota_cores=10`, `effective_threads=10`, `load_avg_1m=7.70`, `under_pressure=false`
+- `total_ram_bytes=34359738368` (`32 GiB`), `available_ram_bytes=5735694336` (`5.34 GiB`), `ram_floor_bytes=1073741824` (`1.00 GiB`), `effective_ram_budget=4661952512` (`4.34 GiB`)
+- `auto_page_size=268435456` (`256 MiB`), `auto_mount_cache=1073741824` (`1 GiB`), `effective_gpu_mem=4661952512`
+- `dedup_bytes=67108864` (`64 MiB`): CPU `9.84 ms` vs Metal 4 GPU `1.30 ms` (**7.6× faster**), `dedup_parity_ok=true`, `dispatch_dedup=gpu-zerocopy`, `tensor_simd=neon`
+
+### 12.2 Parallel `tipiti search` Speedup & Order Parity (`500 MB` / `1 GB` / `3 GB` NDJSON — Host A)
+Release build (`1 MiB` blocks, `page_size=128M`, 1 warmup + median of 3 runs at `500 MB`/`1 GB` and 2 runs at `3 GB`; `100%` identical stdout SHA-256 across `--threads 1`, default `10` threads, and `--memory-limit 16M`).
+
+| Tier (`raw` / `arch` / `.idx`) | Query Mode (Decoded Blocks) | `--threads 1` Wall / Core (ms) | Default `10T` Wall / Core (ms) | Speedup (Wall / Core) | `--memory-limit 16M` (`10T`) | SHA-256 Parity |
+| --- | --- | ---: | ---: | ---: | ---: | :---: |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Unindexed `Q_uuid` (`542/542`) | `1,347.9` / `1,342` | **`253.7` / `247`** | **`5.3×` / `5.4×`** | `372.3 ms` (`3.6×`) | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Indexed `Q_uuid` (`14/542`) | `111.1` / `45` | **`70.7` / `9`** | **`1.6×` / `5.0×`** | — | **OK** (`1` match) |
+| `500MB` (`541.20` / `99.08` / `19.23 MiB`) | Broad `service=checkout` (`542/542`) | `1,257.5` / `1,194` | **`307.7` / `240`** | **`4.1×` / `5.0×`** | — | **OK** (`333,333`) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Unindexed `Q_uuid` (`1,083/1,083`) | `2,509.3` / `2,503` | **`563.7` / `556`** | **`4.5×` / `4.5×`** | `799.5 ms` (`3.1×`) | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Indexed `Q_uuid` (`21/1,083`) | `194.8` / `67` | **`129.9` / `13`** | **`1.5×` / `5.2×`** | — | **OK** (`1` match) |
+| `1GB` (`1,082.39` / `198.14` / `38.45 MiB`) | Broad `service=checkout` (`1,083/1,083`) | `2,365.4` / `2,249` | **`675.5` / `531`** | **`3.5×` / `4.2×`** | — | **OK** (`666,667`) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Unindexed `Q_uuid` (`3,248/3,248`) | `7,318.2` / `7,312.5` | **`1,876.7` / `1,867.5`** | **`3.9×` / `3.9×`** | `2,717.4 ms` (`2.7×`) | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Indexed `Q_uuid` (`44/3,248`) | `475.0` / `126.5` | **`324.0` / `25.0`** | **`1.5×` / `5.1×`** | — | **OK** (`1` match) |
+| `3GB` (`3,247.17` / `594.44` / `115.35 MiB`) | Broad `service=checkout` (`3,248/3,248`) | `6,960.8` / `6,641.0` | **`2,479.4` / `1,994.5`** | **`2.8×` / `3.3×`** | — | **OK** (`2,000,000`) |
+
+*Note:* Batch admission checks `raw_len + comp_len <= memory_limit` (`InvParallelSearchBoundedMemory`), capping in-flight memory strictly even at `16 MiB` while maintaining **2.7×–3.6×** speedup over `--threads 1`. At `3 GB`, indexed wall time (`324.0 ms`) includes `~299 ms` of one-time `.tipiti.idx` (`115.35 MiB`) loading; core query decode dropped from `126.5 ms` to `25.0 ms` (**5.1×**).
+
+### 12.3 `CD-137` — Expanded Metal 4 GPU Offload & `--gpu-mem-limit` *(Host A: Apple M5)*
+Measured on **Host A** (`Mac17,2`, Apple M5 10c, `32 GiB` unified RAM, `max_ws=25,559.0 MiB`, macOS release build, `2026-12-30`). Cached `dispatch_once` Metal 4 pipelines execute 4 MSL kernels (`dedup_fp`, `batch_xxh64`, `bf16_split`, `shuffle2_split`) under `check_gpu_budget(needed, max_gpu_mem)`.
+
+| Kernel (`tipiti probe --json`) | Payload | CPU 10c (ms) | Metal 4 GPU (ms) | Speedup / Throughput | Parity | Auto-Dispatch |
+| --- | ---: | ---: | ---: | ---: | :---: | :---: |
+| `dedup_fp` (256 B chunks) | `64 MiB` | `5.47` | **`0.88`** | **`6.2×`** | **OK** | **`gpu-zerocopy`** |
+| `bf16_split` (byte-plane) | `32 MiB` | `2.95` | **`0.71`** | **`4.2×` (`42.98 GB/s`)** | **OK** | **`gpu-zerocopy`** |
+| `batch_xxh64` (64× `1 MiB` blocks) | `64 MiB` | **`5.15`** (`12.17 GB/s`) | `21.49` (`2.82 GB/s`) | `0.24×` (CPU wins) | **OK** | **`cpu`** *(fallback)* |
+
+- **`--gpu-mem-limit 16M` verification:** `tipiti probe --gpu-mem-limit 16M --json` enforced `effective_gpu_mem=16777216` exactly (`budget=12,171,624,448` uncapped).
+- **`256 MiB` semi-repetitive `tipiti create` (`128` unique `1 MiB` blocks ×2, `--level 1 --page-size 256M`, 3 runs median):**
+  - `--no-gpu`: **`200.9 ms`** (`134,227,621 B`, `128 hits / 128.0 MiB saved`, `verify` & `extract -C` SHA-256 **OK**).
+  - `--gpu --gpu-mem-limit 16M`: **`193.5 ms`** (budget guard skips GPU dispatch cleanly before probing, **100% parity OK**).
+  - `--gpu`: **`341.1 ms`** (includes one-time `~140 ms` `OnceLock` probe/benchmark overhead on a short single-shot invocation, then routes `batch_xxh64` to CPU automatically; **100% parity OK**).
+- *Honest takeaway:* Metal 4 zero-copy shines on data-parallel per-element/per-chunk kernels (`dedup_fp` **`6.2×`**, `bf16_split` **`4.2×`**) for long-running or large multi-page streams; 1-thread-per-1 MiB-block `batch_xxh64` loses to 10-core CPU and correctly triggers automatic CPU fallback.
+
+### 12.4 `CD-138` — Zero-Crate Runtime OpenCL GPU Compute (Linux & Windows)
+- Implementation: `crates/tipiti-hw/src/gpu_opencl.rs` (`428` lines, **0 external crates** in `tipiti-hw/Cargo.toml`) loads `libOpenCL.so.1` / `libOpenCL.so` (`dlopen` on Linux, `-ldl`) or `OpenCL.dll` (`LoadLibraryA` on Windows) dynamically at runtime with no compile-time SDK crates.
+- Kernels: `dedup_fp`, `batch_xxh64`, and `bf16_split` compiled lazily into a cached `OnceLock` OpenCL 1.2 context with strict `check_opencl_budget(needed, max_gpu_mem, dev_global_mem)` clamping and automatic multi-core CPU fallback when no OpenCL driver/GPU is present.
+- **Cross-target verification (`2026-12-30`):**
+  - `aarch64-apple-darwin` (native): `clippy -D warnings` **0 warnings**, `cargo test --workspace` **100% pass** (`tipiti-hw` `7/7`), `cargo build --release` **OK** (`2.64s`).
+  - `aarch64-unknown-linux-musl`: `cargo check -p tipiti-hw` **OK** (`0.80s`).
+  - `x86_64-apple-darwin`: `cargo check -p tipiti-hw` **OK** (`0.49s`).
+  - `x86_64-pc-windows-msvc`: `cargo check -p tipiti-hw` **OK** (`0.11s`).
+- *Hardware honesty note:* live OpenCL GPU execution was cross-compile-verified here on macOS (Metal 4 host); hardware validation on Linux/Windows machines with NVIDIA/AMD/Intel OpenCL ICD drivers remains ready for field runs (`tipiti probe --json`).

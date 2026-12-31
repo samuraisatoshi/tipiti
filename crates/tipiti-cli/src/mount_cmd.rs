@@ -94,8 +94,9 @@ fn unmount_nfs(mnt: &Path) {
 }
 
 pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
-    let default_cache = ResourceConfig::default_mount_cache_bytes(tipiti_hw::total_ram_bytes());
-    let default_workers = tipiti_hw::available_cores().clamp(2, 8);
+    let plan = tipiti_hw::governor::active_plan(&tipiti_hw::governor::UserLimits::default());
+    let default_cache = plan.effective_mount_cache;
+    let default_workers = plan.effective_threads.clamp(1, 8);
     let opts = crate::args::parse_mount(raw_args, default_cache, default_workers)?;
     let vfs_opts = VfsOptions {
         cache_bytes: opts.cache_bytes,

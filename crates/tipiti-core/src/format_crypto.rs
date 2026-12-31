@@ -2,12 +2,28 @@
 pub const FLAG_ENCRYPTED: u16 = 0x0001;
 pub const MAX_CRYPTO_HEADER_BYTES: usize = 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveFingerprint {
+    pub file_len: u64,
+    pub header_crc32c: u32,
+    pub index_crc32c: u32,
+    pub block_count: u32,
+    pub entry_count: u32,
+    pub encrypted: bool,
+}
+
 pub trait ArchiveCipher: Send + Sync {
     fn header_bytes(&self) -> &[u8];
     fn encrypt_block(&self, block_offset: u64, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String>;
     fn decrypt_block(&self, block_offset: u64, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String>;
     fn encrypt_index(&self, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, String>;
     fn decrypt_index(&self, aad: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, String>;
+    fn encrypt_sidecar(&self, _aad: &[u8], _plaintext: &[u8]) -> Result<Vec<u8>, String> {
+        Err("cipher does not support sidecar index encryption".into())
+    }
+    fn decrypt_sidecar(&self, _aad: &[u8], _ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+        Err("cipher does not support sidecar index decryption".into())
+    }
 }
 
 pub fn build_block_aad(offset: u64, raw_len: u32, transform_id: u8, algo_id: u8) -> [u8; 14] {

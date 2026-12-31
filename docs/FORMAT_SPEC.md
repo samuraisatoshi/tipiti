@@ -262,3 +262,9 @@ The canonical Rust reference implementation lives in `crates/tipiti-core/src/` (
 
 - **IETF CELLAR working group — [RFC 9639 (Free Lossless Audio Codec / FLAC)](https://www.rfc-editor.org/rfc/rfc9639):** Design reference for `TRANSFORM_PCM_AUDIO` `FORMAT_VER = 2` (adaptive per-frame quantized LPC, 4-mode stereo decorrelation, and partitioned Golomb-Rice residual coding; Tipiti implements its own container-independent pure-Rust codec with zero external crates).
 - **IETF CELLAR FLAC Decoder Testbench — [`ietf-wg-cellar/flac-test-files`](https://github.com/ietf-wg-cellar/flac-test-files) (Martijn van Beurden, `CC0-1.0` Public Domain):** Used for multichannel `16/24-bit` round-trip validation and conformance benchmarking of `auto/pcm` v1/v2.
+
+---
+
+## 11. Sidecar Search Index (`TIDX\x00\x01`, `v1.10.0`)
+
+Optional sidecar search indexes (`<archive>.tipiti.idx`) leave the outer `TPTI\x00\x01` container untouched while enabling 3-layer block-pruned queries (Inverted Index + Split-Block Bloom Filter + Zone Maps) locally and over HTTP Range. When `FLAG_ENCRYPTED` is set, sidecar indexes **must** be encrypted under HKDF-SHA512 domain-separated `TPQE v1` keys with the first 44 header bytes authenticated as AEAD AAD. See [`docs/SEARCH_INDEX.md`](SEARCH_INDEX.md) for the full `TIDX\x00\x01` layout, `random-db` profile guide, and measured benchmarks.

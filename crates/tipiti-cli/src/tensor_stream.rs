@@ -82,6 +82,17 @@ pub fn cmd_inspect(args: &[String]) -> Result<(), String> {
     }
     let name_str = path.to_string_lossy();
     let mut kind = classify(&name_str, &head);
+    if let Some(db_kind) = tipiti_core::detect_random_db_kind(&head) {
+        println!("File:       {}", path.display());
+        println!("Container:  {db_kind} random-access database");
+        println!("Size:       {} ({} B)", format_size(size), size);
+        println!("Strategy:   lossless binary (auto/raw + zstd)");
+        println!("Tip:        use --profile random-db (64K blocks, zstd-1) for low-latency tipiti mount queries");
+        if db_kind == "sqlite3" {
+            println!("Query:      sqlite3 \"file:<mount>/{}?mode=ro&immutable=1\" \"SELECT ...\"", path.file_name().unwrap_or_default().to_string_lossy());
+        }
+        return Ok(());
+    }
     let img_meta = if kind == ContentKind::RawImage
         || (matches!(kind, ContentKind::Binary | ContentKind::PreCompressed)
             && (head.starts_with(b"II\x2A\x00") || head.starts_with(b"MM\x00\x2A")

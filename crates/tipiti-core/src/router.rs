@@ -131,6 +131,20 @@ pub fn classify(name: &str, data: &[u8]) -> ContentKind {
     ContentKind::Binary
 }
 
+/// Detects random-access binary database containers (`sqlite3`, `duckdb`, `parquet`).
+pub fn detect_random_db_kind(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"SQLite format 3\0") {
+        return Some("sqlite3");
+    }
+    if head.len() >= 12 && &head[8..12] == b"DUCK" {
+        return Some("duckdb");
+    }
+    if head.starts_with(b"PAR1") {
+        return Some("parquet");
+    }
+    None
+}
+
 /// Validates archive entry paths to prevent path traversal and absolute writes.
 pub fn validate_entry_path(raw: &str) -> Result<(), String> {
     if raw.is_empty() || raw.contains('\0') {

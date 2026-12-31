@@ -31,6 +31,10 @@ pub mod range_coder;
 pub mod raw16_codec;
 pub mod resources;
 pub mod router;
+pub mod search_bloom;
+pub mod search_index;
+pub mod search_query;
+pub mod search_tokenize;
 pub mod source;
 pub mod struct_codec;
 pub mod tensor_codec;
@@ -69,7 +73,17 @@ pub use format::{
     encode_image_media_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
     encode_tensor_block_framed, encode_video_media_gop_framed, is_lossy_algo,
 };
-pub use format_crypto::{ArchiveCipher, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES};
+pub use format_crypto::{ArchiveCipher, ArchiveFingerprint, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES};
+pub use search_bloom::SplitBlockBloom;
+pub use search_index::{
+    FLAG_IDX_ENCRYPTED, FLAG_IDX_ZSTD, IDX_HEADER_SIZE, IDX_MAGIC, IndexedBlockMeta, SearchIndex,
+    SearchIndexHeader, build_search_index,
+};
+pub use search_query::{
+    CmpOp, PrunePlan, QueryClause, SearchExecOptions, SearchMatch, SearchQuery, SearchReport,
+    SearchStats, execute_search, execute_search_with_options, parse_query_clauses, prune_blocks,
+};
+pub use search_tokenize::{IndexDocKind, parse_iso8601_millis};
 pub use audio_demux::{AudioContainer, AudioSampleFmt, AudioTrackMeta, parse_audio_header_prefix, probe_audio_file};
 pub use image_demux::{meta_from_raw_geom, parse_image_header_prefix, probe_image_file};
 pub use image_pix::{ImageContainer, ImageMeta, ImagePixFmt};
@@ -79,7 +93,10 @@ pub use video_pix::VideoPixFmt;
 pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};
-pub use router::{ContentKind, classify, is_ustar_archive, shannon_entropy, validate_entry_path};
+pub use router::{
+    ContentKind, classify, detect_random_db_kind, is_ustar_archive, shannon_entropy,
+    validate_entry_path,
+};
 pub use source::{ArchiveSource, FileSource};
 pub use tensor_parse::TensorDtype;
 pub use tensor_simd::active_tensor_simd;
