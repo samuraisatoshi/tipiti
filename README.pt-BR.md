@@ -122,6 +122,6 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 
 - **Open Source (`AGPL-3.0-only`):** gratuito para uso pessoal, profissionais autônomos, pesquisa acadêmica, projetos sem fins lucrativos e open source (modificações em produtos/serviços em rede/SaaS exigem abertura do código sob AGPLv3).
 - **Licença Comercial (Exceção à AGPLv3):** obrigatória para embutir em produtos fechados, distribuir binários proprietários ou operar SaaS sem abrir o código — inclui **avaliação interna de 30 dias** fora de produção.
-- **Suporte Enterprise e Marca:** assinaturas opcionais (modelo Red Hat / Canonical) com SLAs, backports LTS, binários certificados e proteção da marca `"Tipiti"` — contato [samuraisatoshi@cryptoworld.8shield.net](mailto:samuraisatoshi@cryptoworld.8shield.net).
+- **Suporte Enterprise e Marca:** assinaturas opcionais (modelo Red Hat / Canonical) com SLAs, backports LTS, binários certificados e proteção da marca `"Tipiti"` — contato [contact@juliofabio.com](mailto:contact@juliofabio.com).
 - **Contribuições:** PRs (incluindo contribuições independentes assistidas por IA) são bem-vindos sob [CLA.md](CLA.md) e [CONTRIBUTING.md](CONTRIBUTING.md) — você mantém seu copyright.
 
