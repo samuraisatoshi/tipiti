@@ -79,7 +79,7 @@ for Humans and LLM Agents}
   \href{https://github.com/samuraisatoshi/tlc-rs}{tlc-rs})
 }
 
-\date{December 31, 2026 \quad (Revision 2, \texttt{v1.11.0})}
+\date{December 31, 2026 \quad (Revised Manuscript, \texttt{v1.11.0})}
 
 \begin{document}
 \maketitle
@@ -100,7 +100,7 @@ for Humans and LLM Agents}
 \begin{abstract}
 General-purpose lossless compressors treat every input as a flat sequence of bytes. That assumption works well on plain text, but it breaks down on modern artifacts such as neural-network weights, structured JSON logs, 16-bit camera RAW images, broadcast video, and compiled executables, where predictable structural fields are interleaved with high-entropy noise. We present Tipiti (v1.11.0), a standalone, deterministic, cross-platform compression engine and archive format written in Rust with zero external crates in its core and hardware layers. Tipiti inspects raw binary headers to infer data type, splits each block into homogeneous sub-streams across seven domain codecs, bypasses incompressible lanes using a Shannon entropy probe, and enforces a Minimum Description Length (MDL) check that prevents any block from expanding past raw \texttt{zstd} or verbatim storage.
 
-Across reproducible benchmarks on Linux x86\_64, Apple Silicon (M5), and Raspberry Pi~4 (ARM64), Tipiti beats \texttt{zstd -19} and \texttt{xz -6} on structured logs (32.68$\times$ on \texttt{loghub\_openssh}), nested NDJSON (up to 21.32$\times$ on \texttt{gharchive\_ndjson}), and multi-gigabyte BF16/MXFP4 AI checkpoints (saving an extra 489.43\,MiB beyond \texttt{zstd -3} on an 11.28\,GiB model), while matching or surpassing dedicated codecs on 16-bit RAW photography, lossless video, audio, and native binaries. The distributed binary also supports read-only virtual mounting over loopback NFSv3, searchable sidecar indexes with HTTP Range pruning, per-block post-quantum hybrid encryption, and a strict CLI/YAML interface designed for both humans and LLM agents. Finally, we compare our build-time design approach against run-time per-file code synthesis (\texttt{arXiv:2612.43157}), showing that Tipiti (public since December~24, 2026) already implements in production the portable, single-machine, LLM-free domain codecs outlined as future work at the close of that paper.
+Across reproducible benchmarks on Linux x86\_64, Apple Silicon (M5), and Raspberry Pi~4 (ARM64), Tipiti beats \texttt{zstd -19} and \texttt{xz -6} on structured logs (32.68$\times$), nested NDJSON (up to 21.32$\times$), and multi-gigabyte BF16/MXFP4 AI checkpoints (saving up to 489.43\,MiB beyond \texttt{zstd -3} on a single 20B model), while matching or surpassing dedicated codecs on 16-bit RAW photography, lossless video, audio, and native binaries. The standalone binary also supports read-only virtual mounting over loopback NFSv3, searchable sidecar indexes with HTTP Range pruning, per-block post-quantum hybrid encryption, and a strict CLI/YAML interface for both humans and LLM agents. Finally, we compare our build-time design approach against run-time per-file code synthesis (\texttt{arXiv:2612.43157}), showing that Tipiti (public since December~24, 2026) already implements in production the portable, single-machine, LLM-free domain codecs outlined as future work at the close of that paper.
 \end{abstract}
 
 % ==============================================================================
@@ -240,19 +240,40 @@ objectives:
 \end{lstlisting}
 
 \subsection{Zero-Extraction Virtual Mounting and Random-Access Databases}
-Using \texttt{tipiti mount}, an archive is exposed as a read-only local filesystem over loopback NFSv3 with no scratch-disk unpacking and no SMB dependency on Windows. On Apple M5, a 165.89\,MB uncompressed 720p50 video (\texttt{ducks\_720p50.y4m}) streams cold through the mount at 243.1\,MB/s, faster than software \texttt{FFV1 L3} decoding, and cached reads reach 2,344.9\,MB/s.
+Using \texttt{tipiti mount}, an archive is exposed as a read-only local filesystem over loopback NFSv3 with no scratch-disk unpacking and no SMB dependency on Windows. Applications read, scrub, or stream files directly as active blocks decompress inside a bounded RAM cache.
 
-Large blocks hurt random-access databases because reading a 4\,KiB SQLite page forces decompressing an entire multi-megabyte block. The \texttt{random-db} profile solves this by using 64\,KiB lossless \texttt{zstd -1} blocks. On a Raspberry Pi~4 running live read-only SQLite~3 queries over a kernel NFSv3 mount, \texttt{random-db} runs 2.9$\times$ to 13.2$\times$ faster cold than \texttt{balanced} (9.03\,ms cold primary-key lookup versus 6.53\,ms on raw disk), cuts 3\,GB database storage by 63.7\% at 15.9$\times$ read amplification, and keeps Parquet and ORC read amplification at 1.0$\times$ (64\,KiB).
+Large blocks penalize random-access databases because reading a single 4\,KiB SQLite page forces decompressing an entire multi-megabyte block. The \texttt{random-db} profile avoids that penalty with 64\,KiB lossless \texttt{zstd -1} blocks, keeping cold SQLite~3 queries close to raw disk speed and keeping Parquet and ORC read amplification minimal (Table~\ref{tab:syscaps}).
 
 \subsection{Searchable Sidecar Indexes and Remote HTTP Range Reads}
 For log and event archives, Tipiti can emit an optional \texttt{.tipiti.idx} sidecar index combining an inverted token index, ISO-8601 and numeric zone maps, and 256-bit Split-Block Bloom filters. The index guarantees zero false negatives and checks an archive fingerprint before every query so stale indexes are rejected automatically.
 
-On a 3\,GB NDJSON dataset (12~million events), index pruning speeds up queries by 15.4$\times$ to 22.9$\times$, and bounded-memory parallel block decoding adds another 2.8$\times$ to 5.4$\times$ speedup with 100\% SHA-256 output parity. When the archive lives on HTTP, S3, or Google Cloud Storage, Tipiti fetches only the matching byte ranges, reducing network transfer by 98.6\% on tested workloads (8.54\,MB transferred instead of 623.32\,MB). Live multi-provider cloud bucket testing remains ongoing with community feedback.
+When querying large local archives, block pruning and bounded-memory parallel decoding skip irrelevant chunks while preserving exact SHA-256 output parity. For archives hosted on HTTP, S3, or Google Cloud Storage, Tipiti fetches only the matching byte ranges rather than downloading the full file (Table~\ref{tab:syscaps}). Live multi-provider cloud bucket testing remains ongoing with community feedback.
 
 \subsection{Post-Quantum Encryption and Hardware Governance}
-Optional per-block encryption (\texttt{TPQE v1}, isolated in \texttt{crates/tipiti-crypto}) combines \texttt{ML-KEM-1024}, \texttt{X25519}, \texttt{ChaCha20-Poly1305}, and \texttt{Argon2id}. On 64\,MB \texttt{gharchive\_ndjson}, encryption adds 1,987 bytes (+0.045\%), protects both the central directory and the \texttt{.tipiti.idx} sidecar against metadata leakage, and supports RAM-only key mounting.
+Optional per-block encryption (\texttt{TPQE v1}, isolated in \texttt{crates/tipiti-crypto}) combines \texttt{ML-KEM-1024}, \texttt{X25519}, \texttt{ChaCha20-Poly1305}, and \texttt{Argon2id}. It adds minimal framing overhead, protects both the central directory and the \texttt{.tipiti.idx} sidecar against metadata leakage, and supports RAM-only key mounting.
 
-Finally, an adaptive hardware governor probes available RAM, Linux \texttt{cgroup} v1/v2 limits, and load average before allocating worker threads or block buffers, while respecting explicit user ceilings (\texttt{--threads}, \texttt{--memory-limit}, \texttt{--gpu-mem-limit}). Compute kernels dispatch automatically across standard-library SIMD (\texttt{NEON}, \texttt{SSE2}, \texttt{AVX2}), zero-copy Apple Metal~4 GPU shaders (6.2$\times$ faster deduplication and 4.2$\times$ faster BF16 plane splitting at 42.98\,GB/s), and runtime-loaded OpenCL for Linux and Windows (cross-compiled across four targets, with broader field validation on physical ICD drivers in progress).
+Finally, an adaptive hardware governor probes available RAM, Linux \texttt{cgroup} v1/v2 limits, and load average before allocating worker threads or block buffers, while respecting explicit user ceilings (\texttt{--threads}, \texttt{--memory-limit}, \texttt{--gpu-mem-limit}). Compute kernels dispatch automatically across standard-library SIMD (\texttt{NEON}, \texttt{SSE2}, \texttt{AVX2}), zero-copy Apple Metal~4 GPU shaders, and runtime-loaded OpenCL for Linux and Windows (cross-compiled across four targets, with broader field validation on physical ICD drivers in progress). Table~\ref{tab:syscaps} summarizes the measured system-level results.
+
+\begin{table}[htbp]
+\centering
+\caption{System-level capability benchmarks in Tipiti \texttt{v1.11.0} (all lossless outputs verified with 100\% SHA-256 parity).}
+\label{tab:syscaps}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y l@{}}
+\toprule
+\textbf{Capability} & \textbf{Workload \& Platform} & \textbf{Measured Result} \\
+\midrule
+Virtual mount (video) & \texttt{ducks\_720p50.y4m} (165.89\,MB), NFSv3, Apple M5 & \textbf{243.1\,MB/s} cold; \textbf{2,344.9\,MB/s} cached \\
+Random-access SQLite~3 & \texttt{random-db} (64\,KiB) over NFSv3, RPi~4 & \textbf{2.9--13.2$\times$} faster cold (9.03 vs.\ 6.53\,ms raw) \\
+DB storage \& read amp. & 3\,GB SQLite (\texttt{random-db}); Parquet/ORC & \textbf{$-$63.7\%} size (15.9$\times$ amp.); \textbf{1.0$\times$} (64\,KiB) \\
+Indexed search (\texttt{.idx}) & 3\,GB NDJSON (12M events), pruning + parallel & \textbf{15.4--22.9$\times$} pruning; \textbf{2.8--5.4$\times$} decode \\
+Remote HTTP Range & Indexed query over S3 / GCS / HTTPS & \textbf{$-$98.6\%} transfer (8.54 vs.\ 623.32\,MB) \\
+Post-quantum encryption & \texttt{TPQE v1} on 64\,MB \texttt{gharchive\_ndjson} & \textbf{+1,987\,B (+0.045\%)}; RAM-only mount \\
+Apple Metal~4 GPU & Zero-copy dedup \& BF16 split, Apple M5 & \textbf{6.2$\times$} dedup; \textbf{4.2$\times$} BF16 (42.98\,GB/s) \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 % ==============================================================================
 \section{Engineering Methodology and Build-Time Governance}
@@ -265,7 +286,7 @@ To prevent the architectural drift common in unconstrained agent sessions, devel
 \begin{itemize}
   \item \textbf{UKAR}~\cite{chagas2026ukar} enforced a spec-before-code lifecycle and strict hexagonal crate boundaries: an OS- and GPU-agnostic core (\texttt{tipiti-core}) and hardware adapter (\texttt{tipiti-hw}) with zero external Rust crates, isolated cryptographic (\texttt{tipiti-crypto}) and remote (\texttt{tipiti-remote}) adapters, and a hard ceiling of 540 lines per Rust source file.
   \item \textbf{Parabok}~\cite{chagas2026parabok} tracked compression hypotheses on a Pareto frontier outside Git. Every candidate transform had to pass 100\% byte-exact SHA-256 round-trip checks on held-out corpora before entering Rust; ideas that lost were recorded as rejected frontiers instead of complicating production code.
-  \item \textbf{tlc-rs}~\cite{chagas2026tlcrs}, a standalone zero-JVM Rust implementation of the TLA+ model checker~\cite{lamport2002tla}, exhaustively verified five formal specifications prior to implementation: the V6 video state machine (9,952 states generated, 3,648 distinct, 7 invariants, 0 errors), the hardware governor (72,720 states, 8,352 distinct, 6 invariants, 0 errors), the searchable index (3,954 states, 190 distinct, 0 errors), the \texttt{random-db} profile (1,760 states, 608 distinct, 0 errors), and streaming lossy QA bounds.
+  \item \textbf{tlc-rs}~\cite{chagas2026tlcrs}, a standalone zero-JVM Rust implementation of the TLA+ model checker~\cite{lamport2002tla}, exhaustively verified five formal specifications prior to implementation (V6 video state machine, hardware governor, searchable index, \texttt{random-db} profile, and streaming lossy QA bounds), reporting zero invariant violations across 1,760 to 72,720 explored states per model.
 \end{itemize}
 
 All of these tools (Antigravity, Neon/Hydrogen/Helium, UKAR, Parabok, and \texttt{tlc-rs}) are strictly build-time instruments. Compiling Tipiti from source or running the distributed binary requires none of them, whether invoked by a human user or by another LLM agent.
@@ -306,10 +327,27 @@ Table~\ref{tab:parabok} shows why systematic ablation matters. Plausible ideas f
 \label{sec:eval}
 
 \subsection{Test Environment}
-All experiments are reproducible via \texttt{./benchmarks/run.sh} (Rust $\ge 1.88$, Edition~2024, \texttt{libzstd 1.5.7}), with 100\% byte-exact SHA-256 verification on every decoded output. We tested three hardware platforms: an 8-core Intel Xeon Linux host (Debian~13, 16,002\,MiB RAM, AVX2), an Apple Silicon M5 Mac (macOS~27.2.1, 10 cores, Metal~4 GPU, 32\,GiB unified RAM, NEON), and a Raspberry Pi~4 Model~B (Debian~6.18, 4$\times$ Cortex-A72 at 1.80\,GHz, 7,819\,MiB RAM, NEON). For direct comparison with \cite{leviathan2026}, note that the Silesia corpus~\cite{deorowicz2003silesia} is 211.94\,MB decimal, which equals 202.14\,MiB binary; we state binary (MiB/GiB) or decimal (MB/GB) units explicitly throughout.
+All experiments are reproducible via \texttt{./benchmarks/run.sh} (Rust $\ge 1.88$, Edition~2024, \texttt{libzstd 1.5.7}) with 100\% byte-exact SHA-256 verification on every decoded output across the three hardware testbeds listed in Table~\ref{tab:hardware}. For direct comparison with \cite{leviathan2026}, note that the Silesia corpus~\cite{deorowicz2003silesia} is 211.94\,MB decimal (202.14\,MiB binary); binary (MiB/GiB) and decimal (MB/GB) units are labeled explicitly throughout.
+
+\begin{table}[htbp]
+\centering
+\caption{Hardware testbeds used for reproducible evaluation.}
+\label{tab:hardware}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y r l@{}}
+\toprule
+\textbf{Platform} & \textbf{Processor \& SIMD} & \textbf{Memory} & \textbf{OS \& Compiler} \\
+\midrule
+Linux \texttt{x86\_64} & Intel Xeon (8 cores/threads), AVX2 & 16,002\,MiB & Debian~13, \texttt{rustc 1.101.0} \\
+Apple Silicon & Apple M5 (10 cores, Metal~4 GPU), NEON & 32\,GiB & macOS~27.2.1, \texttt{rustc 1.100.1} \\
+Edge ARM64 & Raspberry Pi~4 (4$\times$ Cortex-A72, 1.80\,GHz), NEON & 7,819\,MiB & Debian~6.18, \texttt{rustc 1.100.1} \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Public Corpora: Ratio, Throughput, and Determinism}
-Table~\ref{tab:public} and Figure~\ref{fig:bars} summarize six public corpora on the 8-core Linux Xeon host (102 of 102 SHA-256 checks passed). Tipiti \texttt{archival} produces the smallest file on five of the six corpora. It shrinks \texttt{loghub\_openssh} by 25.2\% relative to \texttt{zstd -19} and 35.2\% relative to \texttt{xz -6}, trims \texttt{gharchive\_ndjson} by 11.8\% versus \texttt{zstd -19} (reaching 21.5\% smaller at 64\,MiB blocks), and cuts all three AI checkpoints by 11.9\% to 12.2\% on BF16 and 2.2\% on MXFP4.
+Table~\ref{tab:public} and Figure~\ref{fig:bars} summarize six public corpora on the 8-core Linux Xeon host (all 102 SHA-256 checks passed). Tipiti \texttt{archival} achieves the smallest archive on five of the six corpora, leading on logs, nested NDJSON, and all three AI tensor checkpoints, and trailing only monolithic \texttt{xz -6} on generic Silesia because Tipiti keeps blocks independently seekable.
 
 \begin{table}[htbp]
 \centering
@@ -371,10 +409,32 @@ Table~\ref{tab:public} and Figure~\ref{fig:bars} summarize six public corpora on
 \label{fig:bars}
 \end{figure}
 
-The speed gap is just as clear as the size gap. Even in the default \texttt{balanced} profile, Tipiti already beats \texttt{xz -6} on \texttt{qwen25\_bf16} (663.07 vs.\ 665.93\,MiB) while encoding at 532.3\,MiB/s, which is 47$\times$ faster than \texttt{xz -6} (11.4\,MiB/s) and 48$\times$ faster than \texttt{zstd -19} (11.2\,MiB/s). On Raspberry Pi~4, \texttt{loghub\_openssh} in \texttt{balanced} mode encodes at 48.0\,MiB/s (120$\times$ faster than \texttt{zstd -19} at 0.4\,MiB/s) while using less than half the peak RAM (142.9 vs.\ 319.1\,MiB). Across all four profiles on \texttt{gharchive\_ndjson}, archives generated on Raspberry Pi~4 and Apple M5 are byte-for-byte identical (4,394,969\,B; 3,905,557\,B; 3,531,858\,B; and 3,297,425\,B).
+The throughput and memory advantages are summarized in Table~\ref{tab:speed}. Even in the default \texttt{balanced} profile, Tipiti reaches smaller sizes than high-effort baselines while encoding tens to over a hundred times faster and using less peak memory on edge ARM64 hardware. All four profiles produce byte-identical archives across Apple Silicon and Raspberry Pi~4.
+
+\begin{table}[htbp]
+\centering
+\caption{Throughput, memory usage, SIMD acceleration, and cross-platform determinism.}
+\label{tab:speed}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}l Y r r@{}}
+\toprule
+\textbf{Benchmark} & \textbf{Workload \& Hardware} & \textbf{Baseline} & \textbf{Tipiti} \\
+\midrule
+Encode throughput & \texttt{qwen25\_bf16}, \texttt{bal.} vs.\ \texttt{xz -6} / \texttt{zstd -19} (Xeon 8T) & 11.4 / 11.2\,MiB/s & \textbf{532.3\,MiB/s} (47--48$\times$) \\
+Size at fast speed & \texttt{qwen25\_bf16}, \texttt{bal.} vs.\ \texttt{xz -6} (Xeon 8T) & 665.93\,MiB & \textbf{663.07\,MiB} \\
+Edge encode speed & \texttt{loghub\_openssh}, \texttt{bal.} vs.\ \texttt{zstd -19} (RPi~4, 4T) & 0.4\,MiB/s & \textbf{48.0\,MiB/s} (120$\times$) \\
+Edge peak RAM & \texttt{loghub\_openssh}, \texttt{bal.} vs.\ \texttt{zstd -19} (RPi~4, 4T) & 319.1\,MiB & \textbf{142.9\,MiB} (2.2$\times$ less) \\
+NEON SIMD kernels & 64\,MiB BF16/F32/MXFP4 transposes (Apple M5) & Scalar & \textbf{9.1--13.3$\times$} (30.61\,GiB/s) \\
+AVX2 tensor suite & Aggregate 36-case throughput (Xeon 8T, byte-exact) & Scalar & \textbf{+16.2\%} enc / \textbf{+16.9\%} dec \\
+Cross-platform parity & \texttt{gharchive\_ndjson} (Apple M5 vs.\ RPi~4, 4 profiles)$^\ast$ & Exact match & \textbf{100\% byte-identical} \\
+\bottomrule
+\multicolumn{4}{@{}l}{\tiny $^\ast$Identical sizes on M5 and RPi~4: \texttt{balanced} 4,394,969\,B; \texttt{max-stream} 3,905,557\,B; \texttt{archival-16M} 3,531,858\,B; \texttt{archival-32M} 3,297,425\,B.}
+\end{tabularx}
+\end{table}
 
 \subsection{Multi-Gigabyte AI Models and SIMD Scaling}
-To test realistic model weights well past megabyte-scale samples, Table~\ref{tab:llms} evaluates six local checkpoints totaling 14.01\,GiB on Apple M5, up to an 11.28\,GiB \texttt{gpt-oss-20b-MXFP4} file. Tipiti saved 564.04\,MiB beyond multithreaded \texttt{zstd -3} across the six files, including 489.43\,MiB on the 20B model alone, while leaving near-random packed NVFP4 weights free of expansion. Standard-library SIMD kernels sped up 64\,MiB tensor transposes by 9.1$\times$ to 13.3$\times$ on NEON (30.61\,GiB/s for BF16 splitting) and lifted aggregate Linux Xeon tensor throughput by 16.2\% on encode and 16.9\% on decode with exact byte parity across all 36 test cases.
+To evaluate realistic weights well beyond megabyte-scale samples, Table~\ref{tab:llms} tests six local checkpoints up to a 20B quantized model on Apple M5. Tipiti improves on multithreaded \texttt{zstd -3} across every checkpoint while leaving near-random packed NVFP4 weights free of expansion; SIMD acceleration results are reported alongside throughput in Table~\ref{tab:speed}.
 
 \begin{table}[htbp]
 \centering
@@ -399,7 +459,7 @@ Ollama \texttt{glm-ocr} & GGUF \texttt{BF16}+\texttt{F16}+\texttt{F32} & 2.07\,G
 \end{table}
 
 \subsection{Media Suites and Native Executables}
-Table~\ref{tab:domains} compares Tipiti against both blind \texttt{zstd -3} and dedicated industry codecs (\texttt{FFV1 L3}~\cite{niedermayer2021ffv1} and \texttt{FLAC -8}~\cite{vanbeurden2024flac}). On the 15-file 16-bit camera RAW suite, Tipiti saves 29.75\% compared with 11.94\% for \texttt{zstd -3}, and beats \texttt{FFV1 L3} on the 234.3\,MB Hasselblad sample. It also beats \texttt{FFV1 L3} on the Xiph.org Y4M clips ($-$5.58\,MB) and the combined \texttt{FFV1+FLAC} baseline on 5.1-channel AVI clips ($-$10.69\,MB). On the 56-track IETF CELLAR audio subset, Tipiti beats \texttt{FLAC -8} on 52 of 56 tracks while trailing the aggregate total by 1.04\,MiB because of four outlier tracks; on the 6-channel surround WAV file, \texttt{FLAC} retains an advantage. On real macOS executables, ARM64 branch filtering and byte-homology coding cut 10.1\% beyond \texttt{zstd -3} (26.6\% on Fat Mach-O universal binaries).
+Table~\ref{tab:domains} compares Tipiti against blind \texttt{zstd -3} and dedicated industry codecs (\texttt{FFV1 L3}~\cite{niedermayer2021ffv1} and \texttt{FLAC -8}~\cite{vanbeurden2024flac}). Tipiti substantially outperforms \texttt{zstd -3} across 16-bit camera RAW, lossless video, and native macOS executables, and edges past \texttt{FFV1 L3} on the Hasselblad photograph and both Xiph.org video suites. On audio, it wins on 52 of 56 CELLAR tracks, though four outlier tracks and the 6-channel surround WAV leave \texttt{FLAC} slightly ahead on aggregate size.
 
 \begin{table}[htbp]
 \centering
@@ -486,15 +546,15 @@ Leviathan~\cite{leviathan2026} (Google Research, \texttt{arXiv:2612.43157v1}) ex
 \label{fig:paradigms}
 \end{figure}
 
-Using only primary numbers reported in \texttt{arXiv:2612.43157v1} (Tables~1--8 and Appendices~B--L), five practical constraints separate run-time synthesis from Tipiti. First, per-file synthesis is expensive in latency and tokens: across the 12 Silesia files, median 4-hour Gemini~4~Neon runs execute 212 turns and consume 48.0\,M input plus 0.46\,M output tokens per file (roughly 48~wall-clock hours on a 24-core, 96\,GB host), while smaller models such as Gemini~3.5~Flash-Lite drop to 1 win in 49 files (+44.3\% aggregate bloat). Second, decoding remains slow in absolute terms: although 5.1$\times$ faster than \texttt{paq8px} and \texttt{cmix}, Bubblewrap decoding takes 8.68~hours across 49 real files (253.90\,MB) and 5.92~hours (9.95\,KB/s) on Silesia, including 68.2~minutes for \texttt{mozilla} and 159.7~seconds for a 450.8\,KB speech clip.
+Table~\ref{tab:compare} summarizes the five practical trade-offs reported in \texttt{arXiv:2612.43157v1} (Tables~1--8 and Appendices~B--L). First, per-file synthesis carries substantial latency and token cost on frontier models, and smaller models lose almost every benchmark. Second, sandboxed decoding remains hours-long in absolute terms on Silesia and real-world files, even though it outpaces single-threaded \texttt{paq8px} and \texttt{cmix}.
 
-Third, every \texttt{.kolm} archive embeds executable code (Python, Ruby, Perl, or inline C compiled with \texttt{gcc}), requiring a Linux Bubblewrap sandbox and a 44.1\,MB external runtime of 14 codec binaries pinned to Linux \texttt{x86\_64} for bit-exactness. Fourth, reusing synthesized scripts without an LLM is fragile: in Appendix~E, running \texttt{kodim03.ppm}'s codec on \texttt{kodim19.ppm} inflated file size by +48.0\% because the orientation changed from landscape to portrait, and \texttt{webster} regressed +5.6\% even with a live 4-hour budget. Fifth, the 50-file benchmark totals 254.2\,MB (largest file 51.2\,MB) and does not cover multi-GB AI models, broadcast video, 16-bit camera RAW, virtual mounting, indexed search, or ARM64 edge devices.
+Third, each \texttt{.kolm} archive embeds executable code (Python, Ruby, Perl, or inline C compiled with \texttt{gcc}), requiring a Linux Bubblewrap sandbox and a pinned \texttt{x86\_64} runtime for bit-exact reproduction. Fourth, reusing synthesized scripts without an LLM proves fragile when file geometry shifts, as seen when \texttt{kodim03.ppm}'s script regressed sharply on \texttt{kodim19.ppm}. Fifth, the published evaluation covers modest file sizes without multi-gigabyte AI weights, broadcast video, 16-bit camera RAW, virtual mounting, indexed search, or ARM64 edge hardware.
 
 \paragraph{Addressing the closing directions of \texttt{arXiv:2612.43157v1}.}
 In Section~5 (p.~8), Leviathan~\cite{leviathan2026} closes by naming three open problems needed to move coding-agent compression into practical use: targeting a portable deterministic runtime beyond Linux \texttt{x86\_64} (Limitation~3), running compression locally on a single machine with zero remote LLM calls (Future Direction~4), and, in the final paragraph, creating reusable LLM-free domain codecs that amortize synthesis cost across unseen files in a domain family (Future Direction~5). Tipiti (\texttt{v1.0.0} on December~24, 2026 through \texttt{v1.11.0} on December~30, 2026) already exists as a working, verified realization of all three goals: a portable Rust runtime producing identical bytes across Apple Silicon, Linux ARM64/x86\_64, and Windows; 100\% local execution with zero LLM calls; and seven reusable domain codecs protected against out-of-distribution blowup by Zero-Regret MDL and Shannon entropy bypass.
 
 \paragraph{Where each approach fits.}
-For small, static, ultra-cold files where hours of remote compute and sandboxed decoding are acceptable to push toward Kolmogorov bounds, \cite{leviathan2026} achieves impressive absolute ratios: Silesia shrinks to 21.89\,MB decimal (0.826\,bpb), including compressing \texttt{osdb} from 10.09\,MB to 584\,bytes by recovering its Park--Miller PRNG seeds. The two paradigms complement each other naturally. Offline coding agents are well suited to proposing new domain transforms inside a build-time tool like Parabok~\cite{chagas2026parabok}; transforms that generalize across held-out datasets can then be audited, model-checked in \texttt{tlc-rs}~\cite{chagas2026tlcrs}, compiled into zero-dependency Rust, and guarded permanently by Tipiti's MDL gate.
+For small, static, ultra-cold files where hours of remote compute and sandboxed decoding are acceptable to push toward Kolmogorov bounds, \cite{leviathan2026} achieves impressive absolute ratios by recovering synthetic generators such as \texttt{osdb}'s PRNG seeds. The two paradigms complement each other naturally. Offline coding agents are well suited to proposing new domain transforms inside a build-time tool like Parabok~\cite{chagas2026parabok}; transforms that generalize across held-out datasets can then be audited, model-checked in \texttt{tlc-rs}~\cite{chagas2026tlcrs}, compiled into zero-dependency Rust, and guarded permanently by Tipiti's MDL gate.
 
 \begin{table}[htbp]
 \centering
@@ -507,7 +567,7 @@ For small, static, ultra-cold files where hours of remote compute and sandboxed 
 \midrule
 \textbf{Role of LLM Agent \& Harness} & \textbf{Build-time Antigravity (Neon/Hydrogen/Helium) $\rightarrow$ standalone $O(1)$ CLI (0 harness/framework deps at run time)} & Run-time Antigravity + Neon: writes custom decoder per file \\
 \textbf{Encode Time (Silesia)} & \textbf{0.8\,s (\texttt{bal.}) / 22.5\,s (\texttt{arch.}) on 8c Xeon ($\sim$10$^4$--10$^5\times$ faster)} & 10\,min--4\,h / file ($\sim$48\,h across 12 files, 24c host) \\
-\textbf{LLM Tokens / File} & \textbf{0 synthesis tokens} (100\% local, offline) & Median 212 turns; 48.0\,M in + 0.46\,M out tokens \\
+\textbf{LLM Tokens / File} & \textbf{0 synthesis tokens} (100\% local, offline) & Median 212 turns; 48.0\,M in + 0.46\,M out tokens (Flash-Lite: 1/49 wins, +44.3\% bloat) \\
 \textbf{Decode Time (Silesia)} & \textbf{0.30\,s (684.2\,MiB/s \texttt{bal.}, 639.6\,MiB/s \texttt{arch.}, $\sim$6.8$\times$10$^4\times$ faster)} & 21,306.6\,s (5.92\,h, 9.95\,KB/s; \texttt{mozilla} 68.2\,min) \\
 \textbf{Absolute Ratio (Silesia)} & 53.38\,MB dec.\ (50.91\,MiB \texttt{arch.}, seekable blocks) & \textbf{21.89\,MB dec.\ (0.826\,bpb, incl.\ \texttt{osdb} PRNG)} \\
 \textbf{Active Access \& Search} & \textbf{NFSv3 \texttt{mount}, \texttt{random-db}, \texttt{.tipiti.idx}, HTTP Range} & None (monolithic \texttt{stdin}$\rightarrow$\texttt{stdout} stream) \\
