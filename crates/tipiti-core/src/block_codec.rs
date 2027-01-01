@@ -9,7 +9,7 @@ use crate::columnar;
 use crate::image_media;
 use crate::image_pix::ImageMeta;
 use crate::format::{
-    ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_VOL3D_NLMS,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_VOL3D_NLMS,
     ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
     TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
     TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
@@ -459,7 +459,7 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
         ALGO_ZSTD if rec.transform_id == TRANSFORM_ULTRA_PP => {
             ultra_codec::decode_ultra_block(rec, payload)
         }
-        ALGO_LF_WT_BWT | ALGO_VOL3D_NLMS | ALGO_EC_DAG_REPAIR => {
+        ALGO_LF_WT_BWT | ALGO_VOL3D_NLMS | ALGO_EC_DAG_REPAIR | ALGO_CM_NEURAL => {
             ultra_codec::decode_ultra_block(rec, payload)
         }
         ALGO_ZSTD => Err(format!("unsupported zstd transform_id {}", rec.transform_id)),

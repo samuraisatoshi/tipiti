@@ -2,6 +2,13 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.13.0] — 2027-01-01
+
+### Added
+- **Pre-Compressed Archive Container Guard (`CD-146`):** Detects `ZIP`, `GZIP`, `XZ`, `ZSTD`, `LZ4`, `BZIP2`, `7Z`, `RAR`, and `TAR` containing embedded ZIP/GZIP/high-entropy streams while keeping compressed media (`PNG`, `JPEG`, `WEBP`, `MP4`) silent `STORE`. `--profile ultra` rejects pre-compressed archives with an actionable unpack hint unless `--allow-precompressed-archives` is passed; standard profiles emit a stderr warning and store verbatim.
+- **Deterministic Integer `Q12` `Tipiti-CM4-Neural` (`ALGO_CM_NEURAL = 7`, `CD-152`) & `WRT3` (`PP_WRT3 = 6`, `CD-151`):** Pure-Rust, zero-crate, zero-float hot-loop, zero-external-weights hybrid Context Mixer (24 experts: checksum-tagged `BH4` `O2..O12`, UTF-8 Word 1..3, Sparse 1..5, Line-Column, Record-Delta, `ICM-2/3`, 4-way Long Match, and integer `Q12` online `HashNeuralLmQ12`) + 6-context mixer + L2 meta-mixer + 4-stage cascaded APM, paired with UTF-8 case-folding `WRT3` under `TRANSFORM_ULTRA_PP = 18`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,492,950` states, `5,336` distinct, 7/7 invariants, 0 errors). See [`docs/releases/v1.13.0.md`](docs/releases/v1.13.0.md).
+- **High-Entropy Container Fast-Skip in `ultra`:** Skips heavy `LF-WT-BWT`/`EDR`/`CM4` passes on `> 4 MiB` blocks with middle entropy `> 7.65 bpb` when `--allow-precompressed-archives` is used.
+
 ## [1.12.0] — 2026-12-31
 
 ### Added

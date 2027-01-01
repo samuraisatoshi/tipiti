@@ -406,6 +406,12 @@ pub fn apply_ultra_pp(tag: u8, data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+pub const PP_WRT3: u8 = 6;
+
+pub fn wrt3_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_wrt3::wrt3_encode(data).map(|v| (PP_WRT3, v))
+}
+
 pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     match tag {
         PP_NONE => (buf.len() <= max_out).then(|| buf.to_vec()).ok_or_else(|| "pp none exceeds budget".into()),
@@ -414,6 +420,7 @@ pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, Str
         PP_STRUCT_V2 => struct_v2_decode(buf, max_out),
         PP_WRT_LITE => wrt_lite_decode(buf, max_out),
         PP_FMT1 => fmt1_decode(buf, max_out),
+        PP_WRT3 => crate::ultra_wrt3::wrt3_decode(buf, max_out),
         _ => Err(format!("unknown ultra pp tag {tag}")),
     }
 }

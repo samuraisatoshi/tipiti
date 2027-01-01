@@ -37,22 +37,64 @@ pub fn shannon_entropy(sample: &[u8]) -> f32 {
 }
 
 pub fn is_precompressed_magic(head: &[u8]) -> bool {
-    if head.len() >= 4 {
-        // PNG, ZIP, GZIP, ZSTD, XZ, LZ4, JPEG, WEBP (not RIFF WAVE), MP4 ftyp
-        if head.starts_with(b"\x89PNG")
-            || head.starts_with(b"PK\x03\x04")
-            || head.starts_with(b"\xFD7zXZ")
-            || head.starts_with(b"\x28\xB5\x2F\xFD")
-            || head.starts_with(b"\x04\x22\x4D\x18")
-            || (head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP")
-        {
-            return true;
-        }
+    if detect_precompressed_archive_kind("", head).is_some() && !is_ustar_archive(head) {
+        return true;
     }
-    if head.len() >= 3 && (head.starts_with(b"\xFF\xD8\xFF") || head.starts_with(b"\x1F\x8B\x08")) {
+    if head.len() >= 4
+        && (head.starts_with(b"\x89PNG")
+            || (head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP"))
+    {
+        return true;
+    }
+    if head.len() >= 3 && head.starts_with(b"\xFF\xD8\xFF") {
         return true;
     }
     head.len() >= 12 && &head[4..8] == b"ftyp"
+}
+
+/// Detects already-compressed archive containers (excludes compressed media formats).
+pub fn detect_precompressed_archive_kind(_name: &str, head: &[u8]) -> Option<&'static str> {
+    if head.len() >= 4 {
+        if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+            return Some("ZIP");
+        }
+        if head.starts_with(b"\xFD7zXZ") {
+            return Some("XZ");
+        }
+        if head.starts_with(b"\x28\xB5\x2F\xFD") {
+            return Some("ZSTD");
+        }
+        if head.starts_with(b"\x04\x22\x4D\x18") {
+            return Some("LZ4");
+        }
+        if head.starts_with(b"BZh") && matches!(head.get(3), Some(b'1'..=b'9')) {
+            return Some("BZIP2");
+        }
+    }
+    if head.len() >= 6 && head.starts_with(b"\x37\x7A\xBC\xAF\x27\x1C") {
+        return Some("7Z");
+    }
+    if head.len() >= 6 && head.starts_with(b"Rar!\x1A\x07") {
+        return Some("RAR");
+    }
+    if head.len() >= 3 && head.starts_with(b"\x1F\x8B\x08") {
+        return Some("GZIP");
+    }
+    if is_ustar_archive(head) {
+        let scan = &head[..head.len().min(65_536)];
+        let mut off = 512usize;
+        while off + 4 <= scan.len() {
+            let chunk = &scan[off..];
+            if chunk.starts_with(b"PK\x03\x04") || chunk.starts_with(b"\x1F\x8B\x08") {
+                return Some("TAR containing pre-compressed ZIP/GZIP streams");
+            }
+            if chunk.len() >= 256 && shannon_entropy(&chunk[..chunk.len().min(4096)]) > 7.80 {
+                return Some("TAR containing pre-compressed ZIP/GZIP streams");
+            }
+            off += 512;
+        }
+    }
+    None
 }
 
 pub fn is_ustar_archive(head: &[u8]) -> bool {

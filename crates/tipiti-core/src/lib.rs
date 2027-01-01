@@ -43,8 +43,11 @@ pub mod tensor_simd;
 mod tensor_safetensors;
 pub mod text_template_v2;
 mod text_tokens;
+pub mod ultra_cm4;
+mod ultra_cm_nn;
 pub mod ultra_codec;
 pub mod ultra_dag_repair;
+pub mod ultra_wrt3;
 mod ultra_dag_tok;
 pub mod ultra_fmt1;
 pub mod ultra_lf_wt;
@@ -72,7 +75,7 @@ pub use avi_codec::{AviInfo, parse_avi_header_prefix};
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
 pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
-    ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_VOL3D_NLMS,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_VOL3D_NLMS,
     ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter, BlockRecord, DEFAULT_BLOCK_SIZE,
     FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC, HEADER_SIZE, PendingEntry,
     ReaderLimits, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
@@ -105,8 +108,8 @@ pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};
 pub use router::{
-    ContentKind, classify, detect_random_db_kind, is_ustar_archive, shannon_entropy,
-    validate_entry_path,
+    ContentKind, classify, detect_precompressed_archive_kind, detect_random_db_kind,
+    is_ustar_archive, shannon_entropy, validate_entry_path,
 };
 pub use source::{ArchiveSource, FileSource};
 pub use tensor_parse::TensorDtype;

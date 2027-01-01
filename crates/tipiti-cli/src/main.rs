@@ -1,5 +1,6 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+mod archive_guard;
 mod args;
 mod bin_stream;
 mod config_hash;
@@ -278,6 +279,7 @@ fn run_create_streaming(
         let mode = extract_par::file_mode(&meta);
         let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_nanos() as i64).unwrap_or(0);
+        archive_guard::check_precompressed_input(&rel, &full_path, opts.policy.is_ultra, opts.allow_precompressed_archives)?;
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
         if let Some((fb, ch, (ft, fa))) = media_stream::try_stream_media(
             &full_path, opts.raw_geom, &opts.policy, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
