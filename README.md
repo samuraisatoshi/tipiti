@@ -79,13 +79,7 @@ Download `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` or `tipiti-v<ver>-aarch64-pc
 ### Prebuilt Binaries (GitHub Releases)
 Download the archive for your platform (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, or `aarch64-pc-windows-msvc`) plus `SHA256SUMS` from [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest).
 
-### Build from Source (Cargo)
-Requires Rust `1.88+` and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Debian/Ubuntu):
-```sh
-cargo build --release
-cargo test --workspace
-```
-*(The compiled binary is written to `./target/release/tipiti`.)*
+> **Need source builds, Docker/container notes, or OS troubleshooting?** See the [**Setup Guide & Platform Fixes**](docs/SETUP_GUIDE.md).
 
 ---
 
@@ -204,14 +198,17 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 
 | Topic | Document |
 | --- | --- |
+| **Setup guide & platform fixes** | [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) *(macOS, Linux, RPi, Windows, Conda/Pixi, Cargo source builds)* |
+| **LLM agent harness guide & isolation** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. project setup, per-harness rules, leak prevention)* |
+| **Best practices & natural-language prompts** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(prompt cookbook using `"tipiti: <request>"`)* |
+| Closed cold archival (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(maximum closed lossless compression, non-NFS)* |
 | Research paper & source bundle | [docs/paper/tipiti-preprint-v1.12.0.pdf](docs/paper/tipiti-preprint-v1.12.0.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
-| Closed cold archival (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(`PicCM16-3D` + `FMT2` + `CM6` + `TGR1` + `WRT3`, TAR guard, non-NFS)* |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
 | Searchable Archives (`.tipiti.idx`) & `random-db` SQLite | [docs/SEARCH_INDEX.md](docs/SEARCH_INDEX.md) |
 | `tipiti.yaml` schema & LLM agent guide | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
-| Conda-Forge recipe & packaging guides | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
+| Conda recipes & packaging guides | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
 | Brand guidelines, palette & SVG assets | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
 | Commercial license, support & CLA | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) · [CLA.md](CLA.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

@@ -79,13 +79,7 @@ Baixe `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` ou `tipiti-v<ver>-aarch64-pc-wi
 ### Binários Prontos (GitHub Releases)
 Baixe o pacote da sua plataforma (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc` ou `aarch64-pc-windows-msvc`) junto com `SHA256SUMS` em [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest).
 
-### Compilar da Fonte (Cargo)
-Requer Rust `1.88+` e `libzstd` do sistema (`brew install zstd` no macOS, `sudo apt-get install libzstd-dev` no Debian/Ubuntu):
-```sh
-cargo build --release
-cargo test --workspace
-```
-*(O binário compilado fica em `./target/release/tipiti`.)*
+> **Precisa compilar da fonte, rodar em Docker/containers ou corrigir problemas do ambiente?** Veja o [**Guia de Instalação e Fixes por Plataforma**](docs/SETUP_GUIDE.md).
 
 ---
 
@@ -204,14 +198,17 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 
 | Assunto | Documento |
 | --- | --- |
+| **Guia de instalação e fixes por plataforma** | [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) *(macOS, Linux, RPi, Windows, Conda/Pixi, build via Cargo)* |
+| **Guia por harness de agentes & isolamento** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. projeto, regras por harness, prevenção de vazamento)* |
+| **Boas práticas e prompts em linguagem natural** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(exemplos usando `"tipiti: <pedido>"`)* |
+| Arquivamento frio máximo (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(compressão máxima fechada sem perdas, não-NFS)* |
 | Artigo científico e código-fonte | [docs/paper/tipiti-preprint-v1.12.0.pdf](docs/paper/tipiti-preprint-v1.12.0.pdf) · [DOI Zenodo](https://doi.org/10.5281/zenodo.25822429) |
-| Arquivamento frio máximo (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(`PicCM16-3D` + `FMT2` + `CM6` + `TGR1` + `WRT3`, guarda TAR, não-NFS)* |
 | Tabelas completas de benchmark e script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Especificação binária (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | HTTP Range Remoto (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
 | Índice de Busca (`.tipiti.idx`) e SQLite `random-db` | [docs/SEARCH_INDEX.md](docs/SEARCH_INDEX.md) |
 | Schema `tipiti.yaml` e guia para agentes LLM | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
-| Receita Conda-Forge e empacotamento | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
+| Receitas Conda e empacotamento | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
 | Manual de marca, paleta e SVGs oficiais | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
 | Licença comercial, suporte e CLA | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) · [CLA.md](CLA.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
