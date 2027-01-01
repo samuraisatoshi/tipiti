@@ -44,9 +44,12 @@ mod tensor_safetensors;
 pub mod text_template_v2;
 mod text_tokens;
 pub mod ultra_cm4;
+pub mod ultra_cm5;
 mod ultra_cm_nn;
 pub mod ultra_codec;
 pub mod ultra_dag_repair;
+pub mod ultra_fmt2;
+pub mod ultra_pic16;
 pub mod ultra_wrt3;
 mod ultra_dag_tok;
 pub mod ultra_fmt1;
@@ -75,7 +78,7 @@ pub use avi_codec::{AviInfo, parse_avi_header_prefix};
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
 pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
-    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_VOL3D_NLMS,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_PIC16_CM, ALGO_STORE, ALGO_VOL3D_NLMS,
     ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter, BlockRecord, DEFAULT_BLOCK_SIZE,
     FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC, HEADER_SIZE, PendingEntry,
     ReaderLimits, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,

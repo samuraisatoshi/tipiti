@@ -2,6 +2,15 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.14.0] — 2027-01-01
+
+### Added
+- **Pure-Integer `PicCM16-3D` (`ALGO_PIC16_CM = 8`, `PC16`, `CD-155`):** Automatic DICOM `7FE0,0010` + LE/BE endianness + row width + 3D Z-slice probe paired with Q12 12-tap NLMS / integer MED / GAP ensemble, 125-state sign-symmetric bias cancellation, and 10-expert bit-plane Context Mixer (zero floats in hot loop). Cuts `mr` to `1.81 MB` (`-128.5 KB` vs `v1.13.0`) and `x-ray` to `3.57 MB` (`-114.4 KB`).
+- **Viterbi Interleaved `FMT2` (`PP_FMT2_INT = 7`, `FM2I`, `CD-155`):** Order-preserving IEEE-754 `phi_fwd` + `{raw, d1, d2}` typed-record deltas under bounded decoding, preserving row adjacency for CM engines (`sao` sub-4 MB).
+- **Pure-Integer `Tipiti-CM5` (`CM5\0` under `ALGO_CM_NEURAL = 7`, `CD-156`):** 28-expert Context Mixer extending `CM4` with integer PPM-D byte mix, x86 `exeModel`, `xmlModel`/nesting, `recDelta2`, and deeper 6/8/12-byte Match tables. Preserves full `CM4\0` (`v1.13.0`) and `v1.11.0` decode compatibility.
+- **TAR Member Guard & `WRT3` Text-TAR Eligibility (`CD-153`):** Walks POSIX `ustar` member magics past 64 KiB (catches `mozilla` without false-positiving GIF media inside `samba`) and enables `WRT3` on text-friendly XML TARs (`xml` now routes to `cm4n/upp`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`):** **`25,990,922 B` (`25.99 MB`, `1.3804 bpb`, `-19.37%` vs `xz -9e`, `-700 KB` vs `v1.13.0`)**, `10/10 SHA-256 OK`, extract peak RSS `404 MiB`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.14.0.md`](docs/releases/v1.14.0.md).
+
 ## [1.13.0] — 2027-01-01
 
 ### Added

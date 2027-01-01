@@ -5,8 +5,8 @@ use crate::crypto_cli::{CryptoCreateArgs, CryptoOpenArgs, parse_create_crypto_fl
 use crate::profile::{BuiltinProfile, CompressionPolicy, validate_block_size, validate_level};
 use std::path::PathBuf;
 use tipiti_core::{
-    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE,
-    ALGO_VOL3D_NLMS,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_PIC16_CM,
+    ALGO_STORE, ALGO_VOL3D_NLMS,
     LossyConfig, LossyPreset, LossyScope, Raw16Mode, ResourceConfig, TRANSFORM_AUDIO_MEDIA,
     TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL,
     TRANSFORM_NDJSON_V2, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
@@ -91,6 +91,7 @@ pub fn algo_label(a: u8) -> &'static str {
         ALGO_VOL3D_NLMS => "v3d",
         ALGO_EC_DAG_REPAIR => "edr",
         ALGO_CM_NEURAL => "cm4n",
+        ALGO_PIC16_CM => "pc16",
         _ => "zstd",
     }
 }
@@ -498,6 +499,7 @@ mod tests {
         assert_eq!(algo_label(ALGO_VOL3D_NLMS), "v3d");
         assert_eq!(algo_label(ALGO_EC_DAG_REPAIR), "edr");
         assert_eq!(algo_label(ALGO_CM_NEURAL), "cm4n");
+        assert_eq!(algo_label(ALGO_PIC16_CM), "pc16");
         assert_eq!(transform_label(TRANSFORM_VIDEO_MEDIA), "vid");
         assert_eq!(transform_label(TRANSFORM_IMAGE_MEDIA), "img");
         assert_eq!(transform_label(TRANSFORM_AUDIO_MEDIA), "aud");

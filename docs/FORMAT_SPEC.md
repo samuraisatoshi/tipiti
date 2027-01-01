@@ -72,9 +72,10 @@ Each stored block is prefixed by a 20-byte block header immediately followed by 
 | `4` | `ALGO_LF_WT_BWT` | Non-NFS `--profile ultra` pure-Rust co-occurrence Wavelet Tree BWT with progressive LF induction and gap geometry (`transform_id` `0` or `18`) |
 | `5` | `ALGO_VOL3D_NLMS` | Pure-Rust 2D/3D raster 6-tap Sign-NLMS + 125-state gradient bias codec (`V3N1`, `transform_id == 0`) |
 | `6` | `ALGO_EC_DAG_REPAIR` | Non-NFS `--profile ultra` stratified canonical DAG RePair grammar + $\pi_{\text{fwd}}$ token `LF-WT-BWT` (`EDR1`, `transform_id` `0` or `18`) |
-| `7` | `ALGO_CM_NEURAL` | Non-NFS `--profile ultra` 24-expert integer `Q12` Context Mixer + online `HashNeuralLmQ12` + `BH4` + 4-way match + 4-stage APM (`CM4\0`, `transform_id` `0` or `18`) |
+| `7` | `ALGO_CM_NEURAL` | Non-NFS `--profile ultra` integer `Q12` Context Mixer + online `HashNeuralLmQ12` (`CM4\0` 24 experts in v1.13; `CM5\0` 28 experts with integer PPM-D/exeModel/xmlModel/recDelta2 in v1.14, `transform_id` `0` or `18`) |
+| `8` | `ALGO_PIC16_CM` | Non-NFS `--profile ultra` pure-integer 16-bit 2D/3D medical/raster codec with DICOM `7FE0,0010` + LE/BE probe, Q12 12-tap NLMS/MED/GAP, 125-state bias, and bit-plane CM (`PC16`, `transform_id == 0`) |
 
-All other `algo_id` values (`8..=255`) are reserved; readers must return an error on unsupported values.
+All other `algo_id` values (`9..=255`) are reserved; readers must return an error on unsupported values.
 
 ### 3.2 `transform_id` Registry
 

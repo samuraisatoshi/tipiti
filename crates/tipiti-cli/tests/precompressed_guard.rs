@@ -107,3 +107,59 @@ fn ultra_rejects_tar_containing_zip_member() {
     let _ = fs::remove_dir_all(&d);
 }
 
+fn write_tar_member(out: &mut Vec<u8>, name: &[u8], body: &[u8]) {
+    let mut hdr = [0u8; 512];
+    hdr[..name.len()].copy_from_slice(name);
+    let sz = format!("{:011o}\0", body.len());
+    hdr[124..136].copy_from_slice(sz.as_bytes());
+    hdr[156] = b'0';
+    hdr[257..263].copy_from_slice(b"ustar\0");
+    out.extend_from_slice(&hdr);
+    out.extend_from_slice(body);
+    let pad = (512 - (body.len() % 512)) % 512;
+    out.extend(std::iter::repeat_n(0u8, pad));
+}
+
+#[test]
+fn ultra_rejects_tar_with_zip_past_64kib() {
+    let d = tmp_dir("ultra_tar_zip_deep");
+    let tar = d.join("deep.tar");
+    let out = d.join("out.tipiti");
+    let mut data = Vec::new();
+    let txt = vec![b'a'; 72 * 1024];
+    write_tar_member(&mut data, b"readme.txt", &txt);
+    let mut zip = b"PK\x03\x04\x14\x00\x00\x00\x08\x00".to_vec();
+    zip.extend(std::iter::repeat_n(0x42u8, 1024));
+    write_tar_member(&mut data, b"mod.jar", &zip);
+    data.extend(std::iter::repeat_n(0u8, 1024));
+    fs::write(&tar, &data).unwrap();
+
+    let st = Command::new(bin()).args(["create", "--profile", "ultra"]).arg(&out).arg(&tar).output().unwrap();
+    assert!(!st.status.success(), "expected ultra to reject tar with deep ZIP");
+    let err = String::from_utf8_lossy(&st.stderr);
+    assert!(err.contains("TAR containing pre-compressed"), "unexpected err: {err}");
+    assert!(err.contains("tar -xf"), "missing tar unpack hint: {err}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn ultra_allows_plain_xml_tar() {
+    let d = tmp_dir("ultra_xml_tar");
+    let tar = d.join("docs.tar");
+    let out = d.join("out.tipiti");
+    let ext = d.join("ext");
+    let mut data = Vec::new();
+    let xml = b"<doc><title>Alpha</title><body id=\"1\">Bravo charlie delta.</body></doc>\n".repeat(40);
+    write_tar_member(&mut data, b"a.xml", &xml);
+    write_tar_member(&mut data, b"b.xml", &xml);
+    data.extend(std::iter::repeat_n(0u8, 1024));
+    fs::write(&tar, &data).unwrap();
+
+    let st = Command::new(bin()).args(["create", "--profile", "ultra"]).arg(&out).arg(&tar).output().unwrap();
+    assert!(st.status.success(), "stderr: {}", String::from_utf8_lossy(&st.stderr));
+    let ex = Command::new(bin()).arg("extract").arg(&out).arg("-C").arg(&ext).output().unwrap();
+    assert!(ex.status.success(), "stderr: {}", String::from_utf8_lossy(&ex.stderr));
+    assert_eq!(fs::read(ext.join("docs.tar")).unwrap(), data);
+    let _ = fs::remove_dir_all(&d);
+}
+

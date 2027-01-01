@@ -76,7 +76,7 @@ pub const ALGO_STORE: u8 = 0;
 pub const ALGO_ZSTD: u8 = 1;
 pub const ALGO_MULTIPLANE: u8 = 2;
 pub const ALGO_LOSSY: u8 = 3;
-pub const ALGO_LF_WT_BWT: u8 = 4; pub const ALGO_VOL3D_NLMS: u8 = 5; pub const ALGO_EC_DAG_REPAIR: u8 = 6; pub const ALGO_CM_NEURAL: u8 = 7;
+pub const ALGO_LF_WT_BWT: u8 = 4; pub const ALGO_VOL3D_NLMS: u8 = 5; pub const ALGO_EC_DAG_REPAIR: u8 = 6; pub const ALGO_CM_NEURAL: u8 = 7; pub const ALGO_PIC16_CM: u8 = 8;
 
 pub const TRANSFORM_NONE: u8 = 0;
 pub const TRANSFORM_ONTOLOGY_COLUMNAR: u8 = 3;
