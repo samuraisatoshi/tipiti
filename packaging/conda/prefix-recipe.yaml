@@ -1,0 +1,43 @@
+context:
+  version: ${{ env.get("TIPITI_VERSION", default="1.15.0") }}
+
+package:
+  name: tipiti
+  version: ${{ version }}
+
+source:
+  path: ../..
+  use_gitignore: true
+
+build:
+  number: 0
+  script: build
+
+requirements:
+  build:
+    - ${{ compiler('rust') }}
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - cargo-bundle-licenses
+    - pkg-config
+  host:
+    - zstd
+
+tests:
+  - package_contents:
+      bin:
+        - tipiti
+  - script:
+      - tipiti --version
+      - tipiti --help
+      - tipiti inspect --help
+
+about:
+  homepage: https://github.com/samuraisatoshi/tipiti
+  repository: https://github.com/samuraisatoshi/tipiti
+  documentation: https://github.com/samuraisatoshi/tipiti/wiki
+  license: AGPL-3.0-only
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  summary: Deterministic content-ontology lossless compression engine and zero-extraction virtual mount

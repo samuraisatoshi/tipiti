@@ -61,12 +61,14 @@ tipiti --version
 ```
 
 ### Conda (Python / Data / ML Environments)
-The v1 `conda-forge` recipe (`packaging/conda/recipe.yaml`) is validated with `rattler-build 0.82.0` and submitted in [`conda-forge/staged-recipes#36470`](https://github.com/conda-forge/staged-recipes/pull/36470) (*under review*). Once merged, install globally with:
+Install immediately from the [`prefix.dev` (`samuraisatoshi/tap`)](https://prefix.dev/channels/@samuraisatoshi/tap) channel (auto-published on each release tag via `rattler-build`):
 ```sh
-conda install -c conda-forge tipiti
+conda install -c https://prefix.dev/samuraisatoshi/tap -c conda-forge tipiti
+# or with pixi
+pixi global install -c https://prefix.dev/samuraisatoshi/tap -c conda-forge tipiti
 tipiti --version
 ```
-<sub>Until the PR merges, build locally via `rattler-build` — see [`packaging/conda/README.md`](packaging/conda/README.md).</sub>
+<sub>`conda-forge` submission is also under review in [`conda-forge/staged-recipes#36470`](https://github.com/conda-forge/staged-recipes/pull/36470) — once merged, `conda install -c conda-forge tipiti` works without specifying the channel URL. See [`packaging/conda/README.md`](packaging/conda/README.md).</sub>
 
 ### Windows (`x86_64` & `ARM64` — Standalone `.zip`, Zero DLLs)
 Download `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` or `tipiti-v<ver>-aarch64-pc-windows-msvc.zip` from [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest), or use the manifests in [`packaging/`](packaging/):
