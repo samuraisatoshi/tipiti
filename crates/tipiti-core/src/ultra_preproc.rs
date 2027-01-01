@@ -408,6 +408,7 @@ pub fn apply_ultra_pp(tag: u8, data: &[u8]) -> Option<Vec<u8>> {
 
 pub const PP_WRT3: u8 = 6;
 pub const PP_FMT2_INT: u8 = 7;
+pub const PP_TGR1: u8 = 8;
 
 pub fn wrt3_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
     crate::ultra_wrt3::wrt3_encode(data).map(|v| (PP_WRT3, v))
@@ -416,6 +417,10 @@ pub fn wrt3_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
 pub fn fmt2_int_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
     let (h, s, f) = crate::ultra_fmt2::fmt2_probe(data)?;
     crate::ultra_fmt2::fmt2_encode_interleaved(data, h, s, &f).map(|v| (PP_FMT2_INT, v))
+}
+
+pub fn tgr1_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_tgr::tar_group_encode(data).map(|v| (PP_TGR1, v))
 }
 
 pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
@@ -428,6 +433,7 @@ pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, Str
         PP_FMT1 => fmt1_decode(buf, max_out),
         PP_WRT3 => crate::ultra_wrt3::wrt3_decode(buf, max_out),
         PP_FMT2_INT => crate::ultra_fmt2::fmt2_decode_interleaved(buf, max_out),
+        PP_TGR1 => crate::ultra_tgr::tar_group_decode(buf, max_out),
         _ => Err(format!("unknown ultra pp tag {tag}")),
     }
 }

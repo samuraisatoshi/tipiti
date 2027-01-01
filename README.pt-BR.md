@@ -203,7 +203,7 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 | Assunto | Documento |
 | --- | --- |
 | Artigo científico e código-fonte | [docs/paper/tipiti-preprint-v1.12.0.pdf](docs/paper/tipiti-preprint-v1.12.0.pdf) · [DOI Zenodo](https://doi.org/10.5281/zenodo.25822429) |
-| Arquivamento frio máximo (`--profile ultra`) | [docs/releases/v1.14.0.md](docs/releases/v1.14.0.md) *(`PicCM16-3D` + `FMT2` + `CM5` + `WRT3`, guarda TAR, não-NFS)* |
+| Arquivamento frio máximo (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(`PicCM16-3D` + `FMT2` + `CM6` + `TGR1` + `WRT3`, guarda TAR, não-NFS)* |
 | Tabelas completas de benchmark e script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Especificação binária (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | HTTP Range Remoto (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |

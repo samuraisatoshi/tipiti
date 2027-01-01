@@ -2,6 +2,13 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.15.0] — 2027-01-01
+
+### Added
+- **Pure-Integer `Tipiti-CM6` (`CM6\0` under `ALGO_CM_NEURAL = 7`):** 33-expert Context Mixer extending `CM5` with `orig_len`-adaptive `20–21`-bit BH4 tables, `WordMatch` (`1 << 21`), `O10`/`O16` rolling contexts, punctuation-anchored word context, and 16-byte 4-way match tables (up to `256 B`). Zero floats in the hot path, zero external crates, full `CM5\0`/`CM4\0` backward-compat decode.
+- **Reversible `TarGroup-raw` (`PP_TGR1 = 8`, `TGR1`):** Strictly bounded bijective POSIX `ustar` TAR type-grouper (source/markup/text/binary, raw `flag=0` only) applied to non-text-friendly TARs (`samba` `-87.3 KB` vs `v1.14.0`) while keeping `WRT3` on XML TARs.
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`25,817,778 B` (`25.82 MB`, `1.3712 bpb`, `-19.91%` vs `xz -9e`, `-173.1 KB` vs `v1.14.0`)**, `10/10 SHA-256 OK`, extract `513.31 s` (`709 MiB` peak RSS). Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors), `cargo test --offline` (`162/162` passed). See [`docs/releases/v1.15.0.md`](docs/releases/v1.15.0.md).
+
 ## [1.14.0] — 2027-01-01
 
 ### Added
