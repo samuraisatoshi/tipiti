@@ -81,7 +81,7 @@ fn main() {
     let topics: &[(&str, &[&str], &str, &str)] = &[
         ("agent", &["overview", "llm"], "LLM agent quickstart, safety contract, and topic index", "help/agent.md"),
         ("yaml", &["config", "spec"], "Strict tipiti.yaml schema, grammar, recipes, and error self-repair", "../../docs/CONFIG_YAML_SPEC.md"),
-        ("profiles", &["compression", "blocks"], "Compression profiles (fast|balanced|max-stream|archival) and block sizing", "help/profiles.md"),
+        ("profiles", &["compression", "blocks"], "Compression profiles (fast|balanced|max-stream|archival|random-db|ultra) and block sizing", "help/profiles.md"),
         ("crypto", &["pqc", "encryption", "security"], "PQC hybrid encryption (ML-KEM-1024+X25519+Argon2id) and YAML digests", "help/crypto.md"),
         ("mount", &["vfs", "nfs", "streaming"], "Zero-extraction read-only NFSv3 mount (plaintext and PQC-encrypted)", "help/mount.md"),
         ("format", &["binary", "tpti"], "Canonical TPTI v1 and TPQE v1 binary container specification", "../../docs/FORMAT_SPEC.md"),

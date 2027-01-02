@@ -9,12 +9,13 @@ use crate::columnar;
 use crate::image_media;
 use crate::image_pix::ImageMeta;
 use crate::format::{
-    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA,
-    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL,
-    TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO,
-    TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
-    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_PIC16_CM, ALGO_STORE, ALGO_VOL3D_NLMS,
+    ALGO_ZSTD, BlockRecord, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
+    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
+    TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_ULTRA_PP, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
 };
+use crate::ultra_codec;
 use crate::log_template;
 use crate::ndjson_codec;
 use crate::pcm_codec;
@@ -454,6 +455,12 @@ pub fn decode_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, String
             }
             let stage = zstd_ffi::decompress(&payload[4..], stage_len)?;
             columnar::decode_ndjson(&stage, expected)
+        }
+        ALGO_ZSTD if rec.transform_id == TRANSFORM_ULTRA_PP => {
+            ultra_codec::decode_ultra_block(rec, payload)
+        }
+        ALGO_LF_WT_BWT | ALGO_VOL3D_NLMS | ALGO_EC_DAG_REPAIR | ALGO_CM_NEURAL | ALGO_PIC16_CM => {
+            ultra_codec::decode_ultra_block(rec, payload)
         }
         ALGO_ZSTD => Err(format!("unsupported zstd transform_id {}", rec.transform_id)),
         other => Err(format!("unsupported block algo_id {other}")),

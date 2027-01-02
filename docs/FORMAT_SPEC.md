@@ -35,7 +35,7 @@ Tipiti v1 is an indexed, random-access compression container designed for both l
 | Offset | Size | Type | Field | Description |
 | ---: | ---: | :--- | :--- | :--- |
 | `0` | `6` | `[u8; 6]` | `magic` | ASCII `TPTI\x00\x01` (`54 50 54 49 00 01`); legacy read-compat: `TARL\x00\x01` |
-| `6` | `2` | `u16` | `flags` | Feature bitmask: `0x0000` (plaintext), `0x0001` (`FLAG_ENCRYPTED` — PQC hybrid `TPQE v1`, Section 8) |
+| `6` | `2` | `u16` | `flags` | Feature bitmask: `0x0000` (plaintext), `0x0001` (`FLAG_ENCRYPTED` — PQC hybrid `TPQE v1`, Section 8), `0x0002` (`FLAG_NON_NFS` — closed `--profile ultra` archive; `tipiti mount` must refuse it) |
 | `8` | `1` | `u8` | `block_size_log2` | Nominal default block size is `2^N` bytes (written as `20` = `1 MiB` = `DEFAULT_BLOCK_SIZE`); domain-segmented blocks (e.g., video GOPs, image strips, and `4 MiB` line-aligned `StructuredNdjson` blocks clamped to `page_size`) record their exact `raw_len` individually |
 | `9` | `1` | `u8` | `algo_id` | Default archive backend (`1` = `ALGO_ZSTD`) |
 | `10` | `2` | `[u8; 2]` | `reserved0` | Must be zero |
@@ -69,8 +69,13 @@ Each stored block is prefixed by a 20-byte block header immediately followed by 
 | `1` | `ALGO_ZSTD` | `libzstd` frame: raw bytes when `transform_id == 0`, or `stage_len: u32 LE` + `zstd(stage)` when `transform_id == 3` |
 | `2` | `ALGO_MULTIPLANE` | Self-describing lossless domain envelope dispatched by `transform_id` |
 | `3` | `ALGO_LOSSY` | Opt-in perceptual lossy media envelope; **restricted exclusively** to media transforms `14`, `15`, and `16` (non-media files are never lossy) |
+| `4` | `ALGO_LF_WT_BWT` | Non-NFS `--profile ultra` pure-Rust co-occurrence Wavelet Tree BWT with progressive LF induction and gap geometry (`transform_id` `0` or `18`) |
+| `5` | `ALGO_VOL3D_NLMS` | Pure-Rust 2D/3D raster 6-tap Sign-NLMS + 125-state gradient bias codec (`V3N1`, `transform_id == 0`) |
+| `6` | `ALGO_EC_DAG_REPAIR` | Non-NFS `--profile ultra` stratified canonical DAG RePair grammar + $\pi_{\text{fwd}}$ token `LF-WT-BWT` (`EDR1`, `transform_id` `0` or `18`) |
+| `7` | `ALGO_CM_NEURAL` | Non-NFS `--profile ultra` integer Context Mixer + online hashed LM (`CM4\0` 24 experts in v1.13; `CM5\0` 28 in v1.14; `CM6\0` 33 Q12 in v1.15; `CM7\0` 33 experts + `Q20-EF` 17b LM in v1.16; `CM8\0` `Q20-EF` 19b LM + `BH22` primary tables in v1.17, `transform_id` `0` or `18`) |
+| `8` | `ALGO_PIC16_CM` | Non-NFS `--profile ultra` pure-integer 16-bit 2D/3D medical/raster codec (`PC16`; `MT16` 2D `NL-PGDL` in v1.16; `MRX3` 2D shifted exact bit-depth & `MRX4` 3D structured `is_zero/sign/unary/mantissa` + 24-tap NLMS + 256K CM12 in v1.17, `transform_id == 0`) |
 
-All other `algo_id` values (`4..=255`) are reserved; readers must return an error on unsupported values.
+All other `algo_id` values (`9..=255`) are reserved; readers must return an error on unsupported values.
 
 ### 3.2 `transform_id` Registry
 
@@ -90,8 +95,9 @@ All other `algo_id` values (`4..=255`) are reserved; readers must return an erro
 | `15` | `TRANSFORM_IMAGE_MEDIA` | `2`, `3` | Magic `IMG2`, `ENVELOPE_VER = 1`, 28-byte header, flags `LOSSY=1`/`ALPHA=2`/`F32_LL=4`/`TOP_DOWN=8` — Unified PNM/BMP/TGA/TIFF/DNG/DPX/OpenEXR/RAW strip codec (alpha and `float32` remain bit-exact) |
 | `16` | `TRANSFORM_AUDIO_MEDIA` | `2`, `3` | Magic `AUD2`, `ENVELOPE_VER = 1`, 20-byte header, flags `LOSSY=1`/`F32_LL=2` — Unified WAV/RF64/AIFF/AIFC/CAF 1–8 ch audio codec (lossless LPC/float or opt-in MDCT-1024 lossy) |
 | `17` | `TRANSFORM_NDJSON_V2` | `2` | Magic `TJ2\x01`, 10-byte header + 9-byte per-stream MDL table (`10` or `11` streams) — Zero-DOM byte-exact nested NDJSON codec with inline keys, dynamic row templates, deduplicated binary hex (`16`/`20`/`32` B), and optional schema-agnostic line clustering (`perm`) |
+| `18` | `TRANSFORM_ULTRA_PP` | `1`, `4`, `6`, `7` | Ultra reversible preprocessor envelope: `[pp_tag:u8 \| stage_len:u32 LE \| codec_payload]` (`pp_tag`: `1=x86_bcj`, `2=img2d`, `3=struct_v2`, `4=wrt_lite`, `5=fmt1`, `6=wrt3`, `7=fmt2_int`, `8=tgr1`, `9=slq2`, `10=goc2`, `11=sgm1`, `12=pil2`, `13=tgr2` `TGR2/GF2`) |
 
-IDs `1`, `2`, `5`, `6`, and `18..=255` are unassigned/reserved. Conformant readers must return an error on any unrecognized `transform_id` or `algo_id`.
+IDs `1`, `2`, `5`, `6`, and `19..=255` are unassigned/reserved. Conformant readers must return an error on any unrecognized `transform_id` or `algo_id`.
 
 ### 3.3 Zero-Byte Block Deduplication
 

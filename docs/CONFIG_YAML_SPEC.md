@@ -84,9 +84,9 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 ### Scope Keys (Valid in `defaults` and `objectives.<name>`)
 | Key | Alias | Type / Allowed Values | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `base` | — | `fast \| balanced \| max-stream \| archival` (aliases: `max_stream`, `max`) | `balanced` | Sets baseline `level` and `block_size` (see §4). |
+| `base` | — | `fast \| balanced \| max-stream \| archival \| random-db \| ultra` (aliases: `max_stream`, `max`, `db`) | `balanced` | Sets baseline `level` and `block_size` (see §4). |
 | `objective` | `profile` | `STR` | unset | Name of an objective in `objectives:` or a built-in profile. Used in `defaults` when CLI omits `--objective`/`--profile`. |
-| `level` | — | `INT` `1..=19` | from `base` | `libzstd` compression level. |
+| `level` | — | `INT` `1..=22` | from `base` | Compression level (`20..=22` via `ZSTD_CCtx` ultra controls). |
 | `block_size` | — | `SIZE` `64K..=128M` | from `base` | Independent block size; clamped at runtime to `max(page_size, 1M)` (see §4). |
 | `page_size` | — | `auto` or `SIZE` | `auto` | Memory page budget (use `>= block_size` when specifying `32M`/`64M`; runtime enforces floor). |
 | `threads` | — | `INT` `>= 1` | auto-probed | Worker threads; `0` is rejected. |
@@ -117,7 +117,7 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 ### Keys Allowed Inside `types.<domain>` (ONLY)
 | Key | Type / Allowed Values | Constraint |
 | --- | --- | --- |
-| `level` | `INT` `1..=19` | Allowed on all domains. |
+| `level` | `INT` `1..=22` | Allowed on all domains (`20..=22` use `ZSTD_CCtx` ultra controls). |
 | `block_size` | `SIZE` `64K..=128M` | Allowed on all domains. |
 | `lossy` | `near \| high \| balanced \| streaming` | Media domains only; cannot combine with `quality`. |
 | `quality` | `INT` `1..=100` | Media domains only; cannot combine with `lossy`. |
@@ -136,7 +136,7 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 5. **`defaults`** (scope-level keys)
 6. **`base` built-in profile** (`objectives.<selected>.base`, else `defaults.base`, else `balanced`)
 
-*Note on `objective` selection:* `selected = cli_objective_or_profile.or(defaults.objective)`. If `selected` matches a key in `objectives:`, that objective is loaded; else if it matches a built-in profile name (`fast`, `balanced`, `max-stream`, `archival`, `max_stream`, `max`), that built-in profile is used; else hard error.
+*Note on `objective` selection:* `selected = cli_objective_or_profile.or(defaults.objective)`. If `selected` matches a key in `objectives:`, that objective is loaded; else if it matches a built-in profile name (`fast`, `balanced`, `max-stream`, `archival`, `random-db`, `ultra`, `max_stream`, `max`, `db`), that built-in profile is used; else hard error.
 
 ### Built-In `base` Profiles
 | `base` | `default_level` | `default_block_size` |
@@ -146,6 +146,7 @@ Tipiti parses YAML with a zero-dependency pure-`std` parser (`parse_yaml` in `cr
 | `max-stream` | `15` | `4M` |
 | `archival` | `19` | `16M` |
 | `random-db` *(alias `db`)* | `1` | `64K` *(lossless SQLite/DuckDB/Parquet over `tipiti mount`)* |
+| `ultra` | `22` | `64M` *(strictly lossless closed cold archival; sets `FLAG_NON_NFS`, cannot mount)* |
 
 ### Effective Block-Size Clamping Formula
 raw_block = resolved.block_size
@@ -372,7 +373,8 @@ tipiti create proxy.tipiti /media/y4m --config vault.yaml --objective proxy-prev
 | `unknown file type '...'` | Invalid domain name under `types:` | Use `logs`, `ndjson`, `tensors`, `video`, `image`, `audio`, `binary`, or `generic`. |
 | `lossy is forbidden on non-media type` / `quality is forbidden on non-media type` | `lossy` or `quality` set on `logs`, `ndjson`, `tensors`, `binary`, or `generic` | Remove `lossy`/`quality` from that domain; non-media is strictly lossless. |
 | `cannot set both lossy and quality` / `cannot combine lossy and quality` | Both keys set on the same scope or domain rule | Keep exactly one (`lossy` preset OR numeric `quality`). |
-| `compression level ... out of range` | `level` not in `1..=19` | Clamp integer to `1..=19`. |
+| `compression level ... out of range` | `level` not in `1..=22` | Clamp integer to `1..=22`. |
+| `cannot enable lossy mode with --profile ultra` | `lossy`/`quality` combined with `ultra` | Remove `lossy`/`quality` (`ultra` is strictly lossless). |
 | `block size out of range` | `block_size` not in `64K..=128M` | Use a size between `64K` and `128M`. |
 | `invalid --quality ...` | `quality` is `0` or `> 100` | Use `1..=99` (lossy) or `100` (lossless). |
 | `invalid integer ... for 'threads'` / `'threads' must be >= 1` | Non-integer or `0` threads | Set integer `>= 1` or omit key for auto-probe. |
@@ -380,7 +382,7 @@ tipiti create proxy.tipiti /media/y4m --config vault.yaml --objective proxy-prev
 | `unknown size suffix` / `invalid integer in size` | Decimal (`1.5G`), negative, or bad unit | Convert to integer with `b`/`K`/`M`/`G`/`T` (e.g., `1536M`). |
 | `expected inline map '{...}'` | Value after `types.<domain>:` is not `{ ... }` | Wrap inline keys in `{ level: 15, block_size: 4M }` or indent on next lines. |
 | `duplicate objective '...'` | Objective name defined twice | Rename or merge into a single objective block. |
-| `objective/profile '...' not found` | `--objective` / `defaults.objective` mismatch | Match an exact key under `objectives:` or a built-in profile (`fast`, `balanced`, `max-stream`, `archival`). |
+| `objective/profile '...' not found` | `--objective` / `defaults.objective` mismatch | Match an exact key under `objectives:` or a built-in profile (`fast`, `balanced`, `max-stream`, `archival`, `random-db`, `ultra`). |
 | `read config ...: No such file or directory` | Wrong path in `--config` or `TIPITI_CONFIG` | Pass the exact existing file path. |
 | `config SHA-256 mismatch` / `config MD5 mismatch` | File content changed or wrong pinned digest | Re-verify file provenance; regenerate pin with `tipiti config hash <path>` only for trusted updates. |
 | `invalid SHA-256 digest length` / `invalid MD5 digest length` / `invalid hex character` | Malformed digest string | Pass 64 hex chars (SHA-256) or 32 hex chars (MD5), optional `sha256:`/`md5:` prefix. |

@@ -2,6 +2,54 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.17.0] — 2027-01-02
+
+### Added
+- **Pure-Integer `Tipiti-CM8` (`CM8\0` under `ALGO_CM_NEURAL = 7`):** Scales `Q20-EF` online hashed LM from `17` to `19` bits (`512K` slots) and primary `BH4` tables to `21/22` bits (adaptive downshift for small blocks). Full `CM7\0`/`CM6\0`/`CM5\0`/`CM4\0` backward-compat decode.
+- **`TGR2/GF2` (`PP_TGR2 = 13`, `ultra_tgr2.rs`):** Columnar TAR headers, `xxh64` + byte-equality duplicate member dedup, 6-group sort, `SGM1` on HTML/SGML, CRLF norm on codepages, and bit-exact verified `GF2` GIF LZW lift (`3`-neighbor 2D palette rank + zero-RLE). `samba`: `3.26 -> 2.95 MB` (`-306.5 KB`).
+- **`MRX3` & `MRX4` (`ALGO_PIC16_CM = 8`, `ultra_mrx.rs` + `ultra_mrx_cm.rs`):** Exact shifted bit-depth medical codecs (`MRX3` 2D 12-bit, `x-ray` `-13.9 KB`; `MRX4` 3D 10-bit structured `is_zero/sign/unary/mantissa` + 24-tap NLMS + 256K CM12, `mr` `-56.0 KB`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`22,536,639 B` (`22.54 MB`, `1.1969 bpb`, `-30.09%` vs `xz -9e`, `-460.2 KB` vs `v1.16.0`)**, **10/10 files smaller, 0 regressions**, encode `630.59 s` (`3.44 GiB` RSS), `10/10 SHA-256 OK`. Verified `EP-024` hybrid causal `TxXL` lab milestone: **`21.70 MB` (`-193.7 KB` below Google Research `arXiv:2612.43157` `21.89 MB`)**. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.17.0.md`](docs/releases/v1.17.0.md).
+
+## [1.16.0] — 2027-01-02
+
+### Added
+- **Pure-Integer `Tipiti-CM7` (`CM7\0` under `ALGO_CM_NEURAL = 7`):** Upgrades `CM6`'s online hashed neural LM to `Q20-EF` (`i8` sigma-delta error feedback + 257-entry linearly interpolated Q24 `exp2` LUT + lossless zero-gradient skip). Preserves full `CM6\0`/`CM5\0`/`CM4\0` backward-compat decode.
+- **5 New Zero-Crate Bounded Domain Codecs (`crates/tipiti-core`):** `SLQ2` (`PP_SLQ2 = 9`, `sao` `-1.84 MB`), `GOC2` (`PP_GOC2 = 10`, `nci` `-495.6 KB`), `SGM1` (`PP_SGM1 = 11`, `webster` `-350.9 KB`), `PIL2` (`PP_PIL2 = 12`, `ooffice` `-26.6 KB`), and `MT16` (`ALGO_PIC16_CM = 8`, 2D `NL-PGDL` Anscombe, `x-ray` `-49.6 KB`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`22,996,848 B` (`23.00 MB`, `1.2214 bpb`, `-28.66%` vs `xz -9e`, `-2.82 MB` vs `v1.15.0`)**, **9/10 files smaller, 0 regressions**, encode `650.51 s` (`3.00 GiB` RSS), extract `487.17 s` (`693 MiB` RSS), `10/10 SHA-256 OK`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.16.0.md`](docs/releases/v1.16.0.md).
+
+## [1.15.0] — 2027-01-01
+
+### Added
+- **Pure-Integer `Tipiti-CM6` (`CM6\0` under `ALGO_CM_NEURAL = 7`):** 33-expert Context Mixer extending `CM5` with `orig_len`-adaptive `20–21`-bit BH4 tables, `WordMatch` (`1 << 21`), `O10`/`O16` rolling contexts, punctuation-anchored word context, and 16-byte 4-way match tables (up to `256 B`). Zero floats in the hot path, zero external crates, full `CM5\0`/`CM4\0` backward-compat decode.
+- **Reversible `TarGroup-raw` (`PP_TGR1 = 8`, `TGR1`):** Strictly bounded bijective POSIX `ustar` TAR type-grouper (source/markup/text/binary, raw `flag=0` only) applied to non-text-friendly TARs (`samba` `-87.3 KB` vs `v1.14.0`) while keeping `WRT3` on XML TARs.
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`25,817,778 B` (`25.82 MB`, `1.3712 bpb`, `-19.91%` vs `xz -9e`, `-173.1 KB` vs `v1.14.0`)**, `10/10 SHA-256 OK`, extract `513.31 s` (`709 MiB` peak RSS). Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors), `cargo test --offline` (`162/162` passed). See [`docs/releases/v1.15.0.md`](docs/releases/v1.15.0.md).
+
+## [1.14.0] — 2027-01-01
+
+### Added
+- **Pure-Integer `PicCM16-3D` (`ALGO_PIC16_CM = 8`, `PC16`, `CD-155`):** Automatic DICOM `7FE0,0010` + LE/BE endianness + row width + 3D Z-slice probe paired with Q12 12-tap NLMS / integer MED / GAP ensemble, 125-state sign-symmetric bias cancellation, and 10-expert bit-plane Context Mixer (zero floats in hot loop). Cuts `mr` to `1.81 MB` (`-128.5 KB` vs `v1.13.0`) and `x-ray` to `3.57 MB` (`-114.4 KB`).
+- **Viterbi Interleaved `FMT2` (`PP_FMT2_INT = 7`, `FM2I`, `CD-155`):** Order-preserving IEEE-754 `phi_fwd` + `{raw, d1, d2}` typed-record deltas under bounded decoding, preserving row adjacency for CM engines (`sao` sub-4 MB).
+- **Pure-Integer `Tipiti-CM5` (`CM5\0` under `ALGO_CM_NEURAL = 7`, `CD-156`):** 28-expert Context Mixer extending `CM4` with integer PPM-D byte mix, x86 `exeModel`, `xmlModel`/nesting, `recDelta2`, and deeper 6/8/12-byte Match tables. Preserves full `CM4\0` (`v1.13.0`) and `v1.11.0` decode compatibility.
+- **TAR Member Guard & `WRT3` Text-TAR Eligibility (`CD-153`):** Walks POSIX `ustar` member magics past 64 KiB (catches `mozilla` without false-positiving GIF media inside `samba`) and enables `WRT3` on text-friendly XML TARs (`xml` now routes to `cm4n/upp`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`):** **`25,990,922 B` (`25.99 MB`, `1.3804 bpb`, `-19.37%` vs `xz -9e`, `-700 KB` vs `v1.13.0`)**, `10/10 SHA-256 OK`, extract peak RSS `404 MiB`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.14.0.md`](docs/releases/v1.14.0.md).
+
+## [1.13.0] — 2027-01-01
+
+### Added
+- **Pre-Compressed Archive Container Guard (`CD-146`):** Detects `ZIP`, `GZIP`, `XZ`, `ZSTD`, `LZ4`, `BZIP2`, `7Z`, `RAR`, and `TAR` containing embedded ZIP/GZIP/high-entropy streams while keeping compressed media (`PNG`, `JPEG`, `WEBP`, `MP4`) silent `STORE`. `--profile ultra` rejects pre-compressed archives with an actionable unpack hint unless `--allow-precompressed-archives` is passed; standard profiles emit a stderr warning and store verbatim.
+- **Deterministic Integer `Q12` `Tipiti-CM4-Neural` (`ALGO_CM_NEURAL = 7`, `CD-152`) & `WRT3` (`PP_WRT3 = 6`, `CD-151`):** Pure-Rust, zero-crate, zero-float hot-loop, zero-external-weights hybrid Context Mixer (24 experts: checksum-tagged `BH4` `O2..O12`, UTF-8 Word 1..3, Sparse 1..5, Line-Column, Record-Delta, `ICM-2/3`, 4-way Long Match, and integer `Q12` online `HashNeuralLmQ12`) + 6-context mixer + L2 meta-mixer + 4-stage cascaded APM, paired with UTF-8 case-folding `WRT3` under `TRANSFORM_ULTRA_PP = 18`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,492,950` states, `5,336` distinct, 7/7 invariants, 0 errors). See [`docs/releases/v1.13.0.md`](docs/releases/v1.13.0.md).
+- **High-Entropy Container Fast-Skip in `ultra`:** Skips heavy `LF-WT-BWT`/`EDR`/`CM4` passes on `> 4 MiB` blocks with middle entropy `> 7.65 bpb` when `--allow-precompressed-archives` is used.
+
+## [1.12.0] — 2026-12-31
+
+### Added
+- **Non-NFS `--profile ultra` Cold Archival Mode (`CD-144`, `CD-145`):** Strictly lossless closed archive mode (`FLAG_NON_NFS = 0x0002`) formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, 5,016 distinct states, 7/7 invariants, 0 errors). Adds `ALGO_LF_WT_BWT = 4`, `ALGO_VOL3D_NLMS = 5` (`V3N1`), `ALGO_EC_DAG_REPAIR = 6` (`EDR1`), `TRANSFORM_ULTRA_PP = 18` (`x86_bcj`, `img2d`, `struct_v2`, `wrt_lite`, `fmt1`), and `ZSTD_CCtx` (`L22`, `w27`, `LDM`) — all pure Rust with zero external crates in `tipiti-core` and zero `libz`.
+  - **Silesia corpus (12 files, `211.94 MB`, `12/12 SHA-256 OK`):** **`45.22 MB` (`43.13 MiB`, `21.34%`, `1.7070 bpb`)**, beating `Tipiti v1.11.0 archival` (`52.25 MB`, `-13.45%`), `zstd -22` (`52.36 MB`, `-13.64%`), `xz -9e` (`48.46 MB`, `-6.67%`), and `7z PPMd` (`47.15 MB`, `-4.08%`). Extract runs in `14.88 s` (`14.2 MB/s`, `1.27 GiB` peak RSS).
+  - **NFS mount refusal guard:** `tipiti mount` rejects `FLAG_NON_NFS` archives cleanly (exit `1`), preserving interactive mount guarantees on all other profiles. See [`docs/releases/v1.12.0.md`](docs/releases/v1.12.0.md).
+
+### Fixed
+- **8-Bit `raw16_codec.rs` Edge-Predictor Threshold (`CD-141`):** Parameterized `hybrid_pred` threshold with backward-compatible plane tags `PLANE_KSPLIT_T16 = 2` and `PLANE_RICE_T16 = 3` (`-4.98%` on 8-bit sharp edges).
+
 ## [1.5.0] — 2026-12-25
 
 ### Added

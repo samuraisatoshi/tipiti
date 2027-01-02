@@ -113,6 +113,9 @@ pub fn cmd_mount(raw_args: &[String]) -> Result<(), String> {
         None => format!("auto(<={})", format_size(eff_buf as u64)),
     };
     let reader = Arc::new(crate::remote_cli::open_archive_target(&opts.archive, &opts.crypto, &opts.remote)?);
+    if reader.is_non_nfs() {
+        return Err("archive was created with --profile ultra (FLAG_NON_NFS) and cannot be mounted over NFSv3; use 'tipiti extract' or 'tipiti list' instead".into());
+    }
     let shown = crate::remote_cli::display_target(&opts.archive);
     let enc_label = if reader.is_encrypted() { ", encrypted=pqc-hybrid" } else { "" };
     let vfs = VirtualFs::open_with_reader(reader, vfs_opts)?;

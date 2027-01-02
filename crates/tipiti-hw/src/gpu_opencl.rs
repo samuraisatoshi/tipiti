@@ -232,9 +232,9 @@ mod runtime {
             let prog = f_prog(ctx, 1, &src_ptr, &src_len, &mut err);
             if prog.is_null() || err != CL_SUCCESS { return None; }
             if f_bld(prog, 1, &dev, std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) != CL_SUCCESS { return None; }
-            let k_dedup = f_kern(prog, b"dedup_fp\0".as_ptr() as *const c_char, &mut err);
-            let k_xxh64 = f_kern(prog, b"batch_xxh64\0".as_ptr() as *const c_char, &mut err);
-            let k_bf16 = f_kern(prog, b"bf16_split\0".as_ptr() as *const c_char, &mut err);
+            let k_dedup = f_kern(prog, c"dedup_fp".as_ptr(), &mut err);
+            let k_xxh64 = f_kern(prog, c"batch_xxh64".as_ptr(), &mut err);
+            let k_bf16 = f_kern(prog, c"bf16_split".as_ptr(), &mut err);
             if k_dedup.is_null() || k_xxh64.is_null() || k_bf16.is_null() { return None; }
             Some(ClCtx {
                 dev_name, unified_mem: unified != 0, global_mem, ctx, queue,

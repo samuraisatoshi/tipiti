@@ -43,6 +43,31 @@ pub mod tensor_simd;
 mod tensor_safetensors;
 pub mod text_template_v2;
 mod text_tokens;
+pub mod ultra_cm4;
+pub mod ultra_cm5;
+pub mod ultra_cm6;
+mod ultra_cm_nn;
+pub mod ultra_codec;
+pub mod ultra_tgr;
+pub mod ultra_dag_repair;
+pub mod ultra_fmt2;
+pub mod ultra_pic16;
+pub mod ultra_wrt3;
+mod ultra_dag_tok;
+pub mod ultra_fmt1;
+pub mod ultra_lf_wt;
+pub mod ultra_preproc;
+mod ultra_rc;
+mod ultra_sais;
+pub mod ultra_goc;
+pub mod ultra_mrx;
+mod ultra_mrx_cm;
+pub mod ultra_mt16;
+pub mod ultra_pil;
+pub mod ultra_sgm;
+pub mod ultra_slq;
+pub mod ultra_tgr2;
+pub mod ultra_vol3d;
 pub mod vfs;
 mod vfs_cache;
 mod vfs_stream;
@@ -63,17 +88,19 @@ pub use avi_codec::{AviInfo, parse_avi_header_prefix};
 pub use checksum::{Xxh64Hasher, crc32c, xxh64};
 pub use dedup::{DedupKey, DedupRef, DedupStore};
 pub use format::{
-    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter,
-    BlockRecord, DEFAULT_BLOCK_SIZE, FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC,
-    HEADER_SIZE, PendingEntry, ReaderLimits, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY,
-    TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_PIC16_CM, ALGO_STORE, ALGO_VOL3D_NLMS,
+    ALGO_ZSTD, ArchiveEntry, ArchiveReader, ArchiveWriter, BlockRecord, DEFAULT_BLOCK_SIZE,
+    FOOTER_MAGIC, FOOTER_SIZE, FORMAT_VERSION, HEADER_MAGIC, HEADER_SIZE, PendingEntry,
+    ReaderLimits, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
+    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NDJSON_V2, TRANSFORM_NONE, TRANSFORM_ONTOLOGY_COLUMNAR,
     TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
-    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
+    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_ULTRA_PP, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA,
     encode_audio_media_block_framed, encode_avi_gop_block_framed, encode_bin_block_framed,
     encode_image_media_block_framed, encode_pcm_block_framed, encode_raw16_block_framed,
     encode_tensor_block_framed, encode_video_media_gop_framed, is_lossy_algo,
 };
-pub use format_crypto::{ArchiveCipher, ArchiveFingerprint, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES};
+pub use ultra_codec::encode_ultra_block_framed;
+pub use format_crypto::{ArchiveCipher, ArchiveFingerprint, FLAG_ENCRYPTED, FLAG_NON_NFS, MAX_CRYPTO_HEADER_BYTES};
 pub use search_bloom::SplitBlockBloom;
 pub use search_index::{
     FLAG_IDX_ENCRYPTED, FLAG_IDX_ZSTD, IDX_HEADER_SIZE, IDX_MAGIC, IndexedBlockMeta, SearchIndex,
@@ -94,8 +121,8 @@ pub use pcm_codec::{WavPcmInfo, parse_wav_pcm_header};
 pub use raw16_codec::{Raw16Mode, parse_pnm16_header};
 pub use resources::{ResourceConfig, format_size, parse_size};
 pub use router::{
-    ContentKind, classify, detect_random_db_kind, is_ustar_archive, shannon_entropy,
-    validate_entry_path,
+    ContentKind, classify, detect_precompressed_archive_kind, detect_random_db_kind,
+    is_ustar_archive, shannon_entropy, validate_entry_path,
 };
 pub use source::{ArchiveSource, FileSource};
 pub use tensor_parse::TensorDtype;

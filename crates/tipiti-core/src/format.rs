@@ -8,7 +8,7 @@ pub use crate::block_codec::{
 use crate::checksum::{Xxh64Hasher, crc32c};
 use crate::dedup::DedupRef;
 use crate::format_crypto::{
-    ArchiveCipher, FLAG_ENCRYPTED, MAX_CRYPTO_HEADER_BYTES, build_block_aad, build_index_aad,
+    ArchiveCipher, FLAG_ENCRYPTED, FLAG_NON_NFS, MAX_CRYPTO_HEADER_BYTES, build_block_aad, build_index_aad,
     rd_i64, rd_u16, rd_u32, rd_u64,
 };
 use crate::router;
@@ -76,6 +76,7 @@ pub const ALGO_STORE: u8 = 0;
 pub const ALGO_ZSTD: u8 = 1;
 pub const ALGO_MULTIPLANE: u8 = 2;
 pub const ALGO_LOSSY: u8 = 3;
+pub const ALGO_LF_WT_BWT: u8 = 4; pub const ALGO_VOL3D_NLMS: u8 = 5; pub const ALGO_EC_DAG_REPAIR: u8 = 6; pub const ALGO_CM_NEURAL: u8 = 7; pub const ALGO_PIC16_CM: u8 = 8;
 
 pub const TRANSFORM_NONE: u8 = 0;
 pub const TRANSFORM_ONTOLOGY_COLUMNAR: u8 = 3;
@@ -91,6 +92,7 @@ pub const TRANSFORM_VIDEO_MEDIA: u8 = 14;
 pub const TRANSFORM_IMAGE_MEDIA: u8 = 15;
 pub const TRANSFORM_AUDIO_MEDIA: u8 = 16;
 pub const TRANSFORM_NDJSON_V2: u8 = 17;
+pub const TRANSFORM_ULTRA_PP: u8 = 18;
 
 pub fn is_lossy_algo(algo_id: u8) -> bool {
     algo_id == ALGO_LOSSY
@@ -135,21 +137,21 @@ pub struct ArchiveWriter {
 }
 
 impl ArchiveWriter {
-    pub fn create(path: &Path) -> Result<Self, String> {
-        Self::create_with_cipher(path, None)
-    }
-
-    pub fn create_with_cipher(path: &Path, cipher: Option<Arc<dyn ArchiveCipher>>) -> Result<Self, String> {
+    pub fn create(path: &Path) -> Result<Self, String> { Self::create_with_options(path, None, false) }
+    pub fn create_with_cipher(path: &Path, cipher: Option<Arc<dyn ArchiveCipher>>) -> Result<Self, String> { Self::create_with_options(path, cipher, false) }
+    pub fn create_with_options(path: &Path, cipher: Option<Arc<dyn ArchiveCipher>>, non_nfs: bool) -> Result<Self, String> {
         let mut file = File::create(path).map_err(|e| format!("create archive: {e}"))?;
         let mut hdr = [0u8; HEADER_SIZE];
         hdr[0..6].copy_from_slice(HEADER_MAGIC);
+        let mut flags = if non_nfs { FLAG_NON_NFS } else { 0 };
         let crypto_len = if let Some(ref c) = cipher {
             let len = c.header_bytes().len();
             if len == 0 || len > MAX_CRYPTO_HEADER_BYTES { return Err("invalid crypto header length".into()); }
-            hdr[6..8].copy_from_slice(&FLAG_ENCRYPTED.to_le_bytes());
+            flags |= FLAG_ENCRYPTED;
             hdr[24..28].copy_from_slice(&(len as u32).to_le_bytes());
             len
         } else { 0 };
+        hdr[6..8].copy_from_slice(&flags.to_le_bytes());
         hdr[8] = 20; hdr[9] = ALGO_ZSTD;
         let now_ns = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
         hdr[12..20].copy_from_slice(&now_ns.to_le_bytes());
@@ -290,7 +292,7 @@ pub struct ArchiveReader {
     header_crc32c: u32,
     index_crc32c: u32,
     limits: ReaderLimits,
-    cipher: Option<Arc<dyn ArchiveCipher>>,
+    cipher: Option<Arc<dyn ArchiveCipher>>, non_nfs: bool,
     pub blocks: Vec<BlockRecord>,
     pub entries: Vec<ArchiveEntry>,
 }
@@ -309,6 +311,7 @@ impl ArchiveReader {
     pub fn cipher(&self) -> Option<&Arc<dyn ArchiveCipher>> { self.cipher.as_ref() }
 
     pub fn is_encrypted(&self) -> bool { self.cipher.is_some() }
+    pub fn is_non_nfs(&self) -> bool { self.non_nfs }
     pub fn is_remote(&self) -> bool { self.source.is_remote() }
 
     /// Opens a Tipiti v1 (or legacy TARL v1) archive using default safety limits.
@@ -358,8 +361,8 @@ impl ArchiveReader {
         let header_crc32c = rd_u32(&hdr, 20)?;
         if crc32c(&hdr[0..20]) != header_crc32c { return Err("Tipiti v1 header CRC32C mismatch".into()); }
         let flags = rd_u16(&hdr, 6)?;
-        if (flags & !FLAG_ENCRYPTED) != 0 { return Err(format!("unsupported Tipiti header flags 0x{flags:04x}")); }
-        let is_enc = (flags & FLAG_ENCRYPTED) != 0;
+        if (flags & !(FLAG_ENCRYPTED | FLAG_NON_NFS)) != 0 { return Err(format!("unsupported Tipiti header flags 0x{flags:04x}")); }
+        let (is_enc, non_nfs) = ((flags & FLAG_ENCRYPTED) != 0, (flags & FLAG_NON_NFS) != 0);
         crate::format_verify::validate_header_reserved(&hdr, is_enc)?;
         let (data_start, cipher) = if is_enc {
             let clen = rd_u32(&hdr, 24)? as usize;
@@ -448,7 +451,7 @@ impl ArchiveReader {
                 first_block_idx, block_count, transform_id, algo_id,
             });
         }
-        Ok(Self { source, file_len: total, data_start, index_offset, header_crc32c, index_crc32c: expected_icrc, limits, cipher, blocks, entries })
+        Ok(Self { source, file_len: total, data_start, index_offset, header_crc32c, index_crc32c: expected_icrc, limits, cipher, non_nfs, blocks, entries })
     }
     /// Validates all 20-byte physical block headers and contiguous layout before payload decode.
     pub fn verify_physical_blocks(&self, unique_recs: &[BlockRecord]) -> Result<(), String> {

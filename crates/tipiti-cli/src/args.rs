@@ -5,11 +5,13 @@ use crate::crypto_cli::{CryptoCreateArgs, CryptoOpenArgs, parse_create_crypto_fl
 use crate::profile::{BuiltinProfile, CompressionPolicy, validate_block_size, validate_level};
 use std::path::PathBuf;
 use tipiti_core::{
-    ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_STORE, LossyConfig, LossyPreset, LossyScope, Raw16Mode,
-    ResourceConfig, TRANSFORM_AUDIO_MEDIA, TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA,
-    TRANSFORM_LOG_TEMPLATE_COL, TRANSFORM_NDJSON_V2, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO,
-    TRANSFORM_RAW16_MEDIA, TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO,
-    TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA, format_size, parse_size,
+    ALGO_CM_NEURAL, ALGO_EC_DAG_REPAIR, ALGO_LF_WT_BWT, ALGO_LOSSY, ALGO_MULTIPLANE, ALGO_PIC16_CM,
+    ALGO_STORE, ALGO_VOL3D_NLMS,
+    LossyConfig, LossyPreset, LossyScope, Raw16Mode, ResourceConfig, TRANSFORM_AUDIO_MEDIA,
+    TRANSFORM_BIN_HOMOLOGY, TRANSFORM_IMAGE_MEDIA, TRANSFORM_LOG_TEMPLATE_COL,
+    TRANSFORM_NDJSON_V2, TRANSFORM_ONTOLOGY_COLUMNAR, TRANSFORM_PCM_AUDIO, TRANSFORM_RAW16_MEDIA,
+    TRANSFORM_STRUCT_AUTO, TRANSFORM_TENSOR_AUTO, TRANSFORM_TEXT_TEMPLATE_V2, TRANSFORM_ULTRA_PP,
+    TRANSFORM_VIDEO_AVI, TRANSFORM_VIDEO_MEDIA, format_size, parse_size,
 };
 
 pub fn usage() -> &'static str {
@@ -31,9 +33,9 @@ pub fn usage() -> &'static str {
      Embedded help topics: agent, yaml, profiles, crypto, mount, format\n\
      \n\
      Resource, Profile, Lossy & Safety Flags:\n\
-       --profile NAME         Profile (fast|balanced|max-stream|archival|random-db) or YAML objective\n\
+       --profile NAME         Profile (fast|balanced|max-stream|archival|random-db|ultra) or YAML objective\n\
        --objective NAME       Alias for --profile\n\
-       --level N              Override zstd compression level 1..19\n\
+       --level N              Override zstd compression level 1..22\n\
        --block-size SIZE      Override independent block size (64K..128M, clamped to page)\n\
        --config PATH          Explicit YAML config file (or set TIPITI_CONFIG env var)\n\
        --config-sha256 HEX    Verify YAML config SHA-256 (or TIPITI_CONFIG_SHA256)\n\
@@ -56,6 +58,7 @@ pub fn usage() -> &'static str {
        --lossy-scope SCOPE    Limit lossy mode (all|video|image|audio; media only)\n\
        --raw-geom WxH:MODE    16-bit raw mode (rgb16/bayer16/gray16) for headerless .raw\n\
        --gpu / --no-gpu       Force or disable Metal 4 zero-copy chunk pre-filter\n\
+       --allow-precompressed-archives  Store ZIP/GZ/XZ/ZST/7Z/RAR verbatim without error/warning\n\
        -V, --version          Show version information\n\
        -h, --help             Show this help message\n"
 }
@@ -74,6 +77,7 @@ pub fn transform_label(t: u8) -> &'static str {
         TRANSFORM_AUDIO_MEDIA => "aud",
         TRANSFORM_BIN_HOMOLOGY => "bin",
         TRANSFORM_NDJSON_V2 => "jsn",
+        TRANSFORM_ULTRA_PP => "upp",
         _ => "raw",
     }
 }
@@ -83,6 +87,11 @@ pub fn algo_label(a: u8) -> &'static str {
         ALGO_STORE => "store",
         ALGO_MULTIPLANE => "auto",
         ALGO_LOSSY => "lossy",
+        ALGO_LF_WT_BWT => "lfwt",
+        ALGO_VOL3D_NLMS => "v3d",
+        ALGO_EC_DAG_REPAIR => "edr",
+        ALGO_CM_NEURAL => "cm4n",
+        ALGO_PIC16_CM => "pc16",
         _ => "zstd",
     }
 }
@@ -99,6 +108,7 @@ pub struct CreateOpts {
     pub crypto: CryptoCreateArgs,
     pub cli_dedup_explicit: bool,
     pub build_index: bool,
+    pub allow_precompressed_archives: bool,
 }
 
 fn finalize_lossy(
@@ -225,8 +235,8 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     let (mut raw_geom, mut preset, mut quality, mut scope, mut threads) = (None, None, None, None, None);
     let (mut profile_name, mut cli_level, mut cli_block, mut config_path) = (None, None, None, None::<PathBuf>);
     let (mut cfg_sha256, mut cfg_md5, mut crypto) = (None, None, CryptoCreateArgs::default());
-    let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu, mut cli_index) =
-        (false, false, false, false, false, false, false);
+    let (mut cli_page, mut cli_mem, mut cli_hdr, mut cli_dedup, mut cli_swap, mut cli_gpu, mut cli_index, mut cli_allow_pc) =
+        (false, false, false, false, false, false, false, false);
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -267,6 +277,7 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
                 cfg.gpu_mem_limit = Some(parse_size(next_val(args, &mut i, "--gpu-mem-limit")?)?);
             }
             "--index" => { cli_index = true; }
+            "--allow-precompressed-archives" => { cli_allow_pc = true; }
             f if f.starts_with('-') => return Err(format!("unknown flag '{f}' for create")),
             p => positional.push(PathBuf::from(p)),
         }
@@ -302,12 +313,15 @@ pub fn parse_create(args: &[String], mut cfg: ResourceConfig) -> Result<CreateOp
     let lossy = finalize_lossy(preset, quality, scope)?;
     policy.cli_level = cli_level;
     policy.cli_block_size = cli_block;
+    if policy.is_ultra && cli_lossy_set && lossy.is_enabled() {
+        return Err("cannot enable lossy mode with --profile ultra (ultra is strictly lossless)".into());
+    }
     if cli_lossy_set { policy.cli_lossy = Some(lossy); }
     if positional.len() < 2 {
         return Err("usage: tipiti create <archive.tipiti> <path...> [options]".into());
     }
     let archive = positional.remove(0);
-    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup, build_index: cli_index })
+    Ok(CreateOpts { archive, inputs: positional, cfg, raw_geom, policy, threads, crypto, cli_dedup_explicit: cli_dedup, build_index: cli_index, allow_precompressed_archives: cli_allow_pc })
 }
 
 pub fn parse_list(args: &[String]) -> Result<(String, CryptoOpenArgs, crate::remote_cli::RemoteOpenArgs), String> {
@@ -464,7 +478,10 @@ mod tests {
         assert_eq!(cp.policy.resolve(crate::profile::DomainType::Logs).level, 12);
         assert_eq!(cp.policy.resolve(crate::profile::DomainType::Logs).block_size, Some(2 * 1024 * 1024));
         assert!(parse_create(&sv(&["a.tipiti", "in.log", "--profile", "bogus"]), base.clone()).is_err());
-        assert!(parse_create(&sv(&["a.tipiti", "in.log", "--level", "20"]), base.clone()).is_err());
+        assert!(parse_create(&sv(&["a.tipiti", "in.log", "--level", "23"]), base.clone()).is_err());
+        let up = parse_create(&sv(&["u.tipiti", "in.txt", "--profile", "ultra"]), base.clone()).unwrap();
+        assert!(up.policy.is_ultra && up.policy.resolve(crate::profile::DomainType::Generic).level == 22);
+        assert!(parse_create(&sv(&["u.tipiti", "in.avi", "--profile", "ultra", "--quality", "80"]), base.clone()).is_err());
         assert!(parse_create(&sv(&["a.tipiti", "in.log", "--block-size", "16K"]), base.clone()).is_err());
         assert_eq!(parse_create(&sv(&["a.tipiti", "in.txt", "--threads", "1"]), base.clone()).unwrap().threads, Some(1));
         assert_eq!(parse_extract(&sv(&["a.tipiti", "--threads", "4"]), &base).unwrap().threads, Some(4));
@@ -478,8 +495,14 @@ mod tests {
         let (_, _, l) = parse_inspect(&sv(&["clip.avi", "--lossy", "balanced"])).unwrap();
         assert_eq!(l.summary_label(), "q68(scope=all)");
         assert_eq!(algo_label(ALGO_LOSSY), "lossy");
+        assert_eq!(algo_label(ALGO_LF_WT_BWT), "lfwt");
+        assert_eq!(algo_label(ALGO_VOL3D_NLMS), "v3d");
+        assert_eq!(algo_label(ALGO_EC_DAG_REPAIR), "edr");
+        assert_eq!(algo_label(ALGO_CM_NEURAL), "cm4n");
+        assert_eq!(algo_label(ALGO_PIC16_CM), "pc16");
         assert_eq!(transform_label(TRANSFORM_VIDEO_MEDIA), "vid");
         assert_eq!(transform_label(TRANSFORM_IMAGE_MEDIA), "img");
         assert_eq!(transform_label(TRANSFORM_AUDIO_MEDIA), "aud");
+        assert_eq!(transform_label(TRANSFORM_ULTRA_PP), "upp");
     }
 }

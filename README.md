@@ -61,12 +61,14 @@ tipiti --version
 ```
 
 ### Conda (Python / Data / ML Environments)
-The v1 `conda-forge` recipe (`packaging/conda/recipe.yaml`) is validated with `rattler-build 0.82.0` and submitted in [`conda-forge/staged-recipes#36470`](https://github.com/conda-forge/staged-recipes/pull/36470) (*under review*). Once merged, install globally with:
+Install immediately from the [`prefix.dev` (`samuraisatoshi/tap`)](https://prefix.dev/channels/@samuraisatoshi/tap) channel (auto-published on each release tag via `rattler-build`):
 ```sh
-conda install -c conda-forge tipiti
+conda install -c https://prefix.dev/samuraisatoshi/tap -c conda-forge tipiti
+# or with pixi
+pixi global install -c https://prefix.dev/samuraisatoshi/tap -c conda-forge tipiti
 tipiti --version
 ```
-<sub>Until the PR merges, build locally via `rattler-build` — see [`packaging/conda/README.md`](packaging/conda/README.md).</sub>
+<sub>`conda-forge` submission is also under review in [`conda-forge/staged-recipes#36470`](https://github.com/conda-forge/staged-recipes/pull/36470) — once merged, `conda install -c conda-forge tipiti` works without specifying the channel URL. See [`packaging/conda/README.md`](packaging/conda/README.md).</sub>
 
 ### Windows (`x86_64` & `ARM64` — Standalone `.zip`, Zero DLLs)
 Download `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` or `tipiti-v<ver>-aarch64-pc-windows-msvc.zip` from [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest), or use the manifests in [`packaging/`](packaging/):
@@ -77,13 +79,7 @@ Download `tipiti-v<ver>-x86_64-pc-windows-msvc.zip` or `tipiti-v<ver>-aarch64-pc
 ### Prebuilt Binaries (GitHub Releases)
 Download the archive for your platform (`aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, or `aarch64-pc-windows-msvc`) plus `SHA256SUMS` from [**Releases → Latest**](https://github.com/samuraisatoshi/tipiti/releases/latest).
 
-### Build from Source (Cargo)
-Requires Rust `1.88+` and system `libzstd` (`brew install zstd` on macOS, `sudo apt-get install libzstd-dev` on Debian/Ubuntu):
-```sh
-cargo build --release
-cargo test --workspace
-```
-*(The compiled binary is written to `./target/release/tipiti`.)*
+> **Need source builds, Docker/container notes, or OS troubleshooting?** See the [**Setup Guide & Platform Fixes**](docs/SETUP_GUIDE.md).
 
 ---
 
@@ -202,13 +198,17 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 
 | Topic | Document |
 | --- | --- |
-| Research paper & source bundle | [docs/paper/tipiti-preprint-v1.11.0-rev3.pdf](docs/paper/tipiti-preprint-v1.11.0-rev3.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
+| **Setup guide & platform fixes** | [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) *(macOS, Linux, RPi, Windows, Conda/Pixi, Cargo source builds)* |
+| **LLM agent harness guide & isolation** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. project setup, per-harness rules, leak prevention)* |
+| **Best practices & natural-language prompts** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(prompt cookbook using `"tipiti: <request>"`)* |
+| Closed cold archival (`--profile ultra`) | [docs/releases/v1.17.0.md](docs/releases/v1.17.0.md) *(maximum closed lossless compression, non-NFS)* |
+| Research paper & source bundle | [docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf](docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf) · [Zenodo package](docs/paper/zenodo/v1.17.0/) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |
 | Searchable Archives (`.tipiti.idx`) & `random-db` SQLite | [docs/SEARCH_INDEX.md](docs/SEARCH_INDEX.md) |
 | `tipiti.yaml` schema & LLM agent guide | [docs/CONFIG_YAML_SPEC.md](docs/CONFIG_YAML_SPEC.md) |
-| Conda-Forge recipe & packaging guides | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
+| Conda recipes & packaging guides | [packaging/conda/README.md](packaging/conda/README.md) · [packaging/](packaging/) |
 | Brand guidelines, palette & SVG assets | [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
 | Commercial license, support & CLA | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) · [CLA.md](CLA.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -216,7 +216,7 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 
 ## Research Paper & How to Cite
 
-Read the preprint on [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) or locally in [`docs/paper/`](docs/paper/). If you use or reference Tipiti in research:
+Read the preprint on [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) (`v1.17.0`: [`10.5281/zenodo.25906063`](https://doi.org/10.5281/zenodo.25906063)) or locally in [`docs/paper/`](docs/paper/). If you use or reference Tipiti in research:
 
 ```bibtex
 @misc{chagas2026tipiti_paper,

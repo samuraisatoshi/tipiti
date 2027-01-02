@@ -128,3 +128,71 @@ jobs:
             dist/tipiti-*.zip
             dist/SHA256SUMS
           name: Tipiti ${{ inputs.tag || github.ref_name }}
+
+  conda-prefix:
+    name: conda (${{ matrix.target }})
+    needs: build
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-64
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+          - os: macos-15
+            target: osx-arm64
+          - os: windows-latest
+            target: win-64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Setup rattler-build
+        uses: prefix-dev/rattler-build-action@v0.2.39
+        with:
+          setup-only: true
+      - name: Build Conda package (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          export TIPITI_VERSION="${TAG#v}"
+          rattler-build build -r packaging/conda/prefix-recipe.yaml -m packaging/conda/variants.yaml -c conda-forge --output-dir conda-out
+      - name: Build Conda package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          $env:TIPITI_VERSION = $tag -replace '^v', ''
+          rattler-build build -r packaging/conda/prefix-recipe.yaml -m packaging/conda/variants.yaml -c conda-forge --output-dir conda-out
+      - name: Upload to prefix.dev (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          PREFIX_API_KEY: ${{ secrets.PREFIX_API_KEY }}
+        run: |
+          if [[ -z "${PREFIX_API_KEY}" ]]; then
+            echo "PREFIX_API_KEY not set; skipping prefix.dev upload."
+            exit 0
+          fi
+          pkgs=()
+          while IFS= read -r -d '' f; do
+            pkgs+=("$f")
+          done < <(find conda-out -type f -name '*.conda' -print0)
+          rattler-build upload prefix --channel samuraisatoshi/tap --skip-existing "${pkgs[@]}"
+      - name: Upload to prefix.dev (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PREFIX_API_KEY: ${{ secrets.PREFIX_API_KEY }}
+        run: |
+          if (-not $env:PREFIX_API_KEY) {
+            Write-Host "PREFIX_API_KEY not set; skipping prefix.dev upload."
+            exit 0
+          }
+          $pkgs = Get-ChildItem -Path conda-out -Recurse -Filter "*.conda" | ForEach-Object { $_.FullName }
+          rattler-build upload prefix --channel samuraisatoshi/tap --skip-existing @pkgs

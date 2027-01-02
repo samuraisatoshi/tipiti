@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use tipiti_core::{ContentKind, DEFAULT_BLOCK_SIZE, LossyConfig};
 
 pub const MIN_LEVEL: i32 = 1;
-pub const MAX_LEVEL: i32 = 19;
+pub const MAX_LEVEL: i32 = 22;
 pub const MIN_BLOCK_SIZE: usize = 64 * 1024;
 pub const MAX_BLOCK_SIZE: usize = 128 * 1024 * 1024;
 const NDJSON_DEFAULT_BLOCK: usize = 4 * 1024 * 1024;
@@ -75,6 +75,7 @@ pub enum BuiltinProfile {
     MaxStream,
     Archival,
     RandomDb,
+    Ultra,
 }
 
 impl BuiltinProfile {
@@ -85,8 +86,9 @@ impl BuiltinProfile {
             "max-stream" | "max_stream" => Ok(Self::MaxStream),
             "archival" | "max" => Ok(Self::Archival),
             "random-db" | "random_db" | "db" => Ok(Self::RandomDb),
+            "ultra" => Ok(Self::Ultra),
             other => Err(format!(
-                "unknown profile '{other}' (expected fast|balanced|max-stream|archival|random-db)"
+                "unknown profile '{other}' (expected fast|balanced|max-stream|archival|random-db|ultra)"
             )),
         }
     }
@@ -98,6 +100,7 @@ impl BuiltinProfile {
             Self::MaxStream => "max-stream",
             Self::Archival => "archival",
             Self::RandomDb => "random-db",
+            Self::Ultra => "ultra",
         }
     }
 
@@ -108,6 +111,7 @@ impl BuiltinProfile {
             Self::MaxStream => 15,
             Self::Archival => 19,
             Self::RandomDb => 1,
+            Self::Ultra => 22,
         }
     }
 
@@ -118,6 +122,7 @@ impl BuiltinProfile {
             Self::MaxStream => Some(4 * 1024 * 1024),
             Self::Archival => Some(16 * 1024 * 1024),
             Self::RandomDb => Some(MIN_BLOCK_SIZE),
+            Self::Ultra => Some(64 * 1024 * 1024),
         }
     }
 }
@@ -180,6 +185,7 @@ impl ResolvedPolicy {
 pub struct CompressionPolicy {
     pub label: String,
     pub is_custom: bool,
+    pub is_ultra: bool,
     pub base_level: i32,
     pub base_block_size: Option<usize>,
     pub base_lossy: LossyConfig,
@@ -200,6 +206,7 @@ impl CompressionPolicy {
         Self {
             label: p.label().to_string(),
             is_custom: p != BuiltinProfile::Balanced,
+            is_ultra: p == BuiltinProfile::Ultra,
             base_level: p.default_level(),
             base_block_size: p.default_block_size(),
             base_lossy: LossyConfig::lossless(),
@@ -220,7 +227,7 @@ impl CompressionPolicy {
             .cli_block_size
             .or_else(|| rule.and_then(|r| r.block_size))
             .or(self.base_block_size);
-        let lossy = if domain.is_media() {
+        let lossy = if domain.is_media() && !self.is_ultra {
             self.cli_lossy
                 .or_else(|| rule.and_then(|r| r.lossy))
                 .unwrap_or(self.base_lossy)
@@ -231,6 +238,7 @@ impl CompressionPolicy {
     }
 
     pub fn any_lossy_enabled(&self) -> bool {
+        if self.is_ultra { return false; }
         if self.cli_lossy.is_some_and(|l| l.is_enabled()) || self.base_lossy.is_enabled() {
             return true;
         }
@@ -257,3 +265,4 @@ impl CompressionPolicy {
         self.is_custom || self.cli_level.is_some() || self.cli_block_size.is_some()
     }
 }
+

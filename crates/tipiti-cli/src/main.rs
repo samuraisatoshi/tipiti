@@ -1,5 +1,6 @@
 // Tipiti CLI: streaming create (dedup + disk-swap), inspect, list, extract, verify, probe.
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+mod archive_guard;
 mod args;
 mod bin_stream;
 mod config_hash;
@@ -99,6 +100,7 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
     gpu_mem_limit: u64,
     archive_path: &Path,
     headroom: u64,
+    is_ultra: bool,
     first_meta: &mut Option<(u8, u8)>,
     dedup_saved: &mut u64,
     dedup_hits: &mut u64,
@@ -153,8 +155,15 @@ fn split_blocks(buf: &[u8], kind: ContentKind, target_block: usize, is_eof: bool
     let est_needed: u64 = unique_raws.iter().map(|b| b.len() as u64).sum();
     tipiti_hw::check_disk_headroom(archive_path, est_needed, headroom)?;
 
-    let encoded: Vec<Result<EncodedBlock, String>> =
-        tipiti_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, zstd_level));
+    let encoded: Vec<Result<EncodedBlock, String>> = if is_ultra {
+        if unique_raws.len() == 1 {
+            unique_raws.into_iter().map(|raw| tipiti_core::encode_ultra_block_framed(kind, &raw, zstd_level, cores)).collect()
+        } else {
+            tipiti_hw::parallel_map(unique_raws, cores, |raw| tipiti_core::encode_ultra_block_framed(kind, &raw, zstd_level, 1))
+        }
+    } else {
+        tipiti_hw::parallel_map(unique_raws, cores, |raw| encode_block_framed(kind, &raw, zstd_level))
+    };
     let mut enc_slots: Vec<Option<EncodedBlock>> = Vec::with_capacity(encoded.len());
     for r in encoded {
         enc_slots.push(Some(r?));
@@ -256,7 +265,7 @@ fn run_create_streaming(
     let use_gpu = gplan.gpu_allowed && gpu_mem_limit > 0;
     let encrypted = cipher.is_some();
     let idx_cipher = cipher.clone();
-    let mut writer = ArchiveWriter::create_with_cipher(&opts.archive, cipher)?;
+    let mut writer = ArchiveWriter::create_with_options(&opts.archive, cipher, opts.policy.is_ultra)?;
     let mut total_raw = 0u64;
     let mut dedup_saved = 0u64;
     let mut dedup_hits = 0u64;
@@ -270,11 +279,12 @@ fn run_create_streaming(
         let mode = extract_par::file_mode(&meta);
         let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_nanos() as i64).unwrap_or(0);
+        archive_guard::check_precompressed_input(&rel, &full_path, opts.policy.is_ultra, opts.allow_precompressed_archives)?;
         let pending = writer.begin_entry(rel.clone(), mode, mtime_ns)?;
         if let Some((fb, ch, (ft, fa))) = media_stream::try_stream_media(
             &full_path, opts.raw_geom, &opts.policy, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? { writer.finish_entry(pending, fb, ch, ft, fa); total_raw += fb; continue; }
-        if let Some((fb, ch, (ft, fa))) = bin_stream::try_stream_binary(
+        if !opts.policy.is_ultra && let Some((fb, ch, (ft, fa))) = bin_stream::try_stream_binary(
             &full_path, &opts.policy, opts.cfg.page_size, &mut writer, cores, &opts.archive, opts.cfg.disk_headroom,
         )? {
             if lossy_on { lossless_protected += 1; }
@@ -305,23 +315,26 @@ fn run_create_streaming(
             let is_eof = n == 0;
             if n > 0 { hasher.update(&io_buf[..n]); page.extend_from_slice(&io_buf[..n]); file_bytes += n as u64; }
             if kind.is_none() && (page.len() >= 4096 || is_eof) { kind = Some(classify(&rel, &page)); }
-            if let Some(k) = kind && (page.len() >= opts.cfg.page_size || is_eof) {
+            let eff_page = if opts.policy.is_ultra {
+                opts.cfg.page_size.max((64 * 1024 * 1024).min((opts.cfg.memory_limit as usize) / 4)).max(1024 * 1024)
+            } else { opts.cfg.page_size };
+            if let Some(k) = kind && (page.len() >= eff_page || is_eof) {
                 let dom = DomainType::from_content_kind(k);
                 let rp = opts.policy.resolve(dom);
                 if file_bytes == 0 && is_eof {
                     flush_page_blocks(
                         &mut writer, dedup, k, rp.level, vec![Vec::new()], cores, gpu_mem_limit,
-                        &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
+                        &opts.archive, opts.cfg.disk_headroom, opts.policy.is_ultra, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
                     break;
                 }
-                let tgt = rp.effective_block_size(dom, opts.cfg.page_size);
+                let tgt = rp.effective_block_size(dom, eff_page);
                 let (blocks, consumed) = split_blocks(&page, k, tgt, is_eof);
                 if !blocks.is_empty() {
                     flush_page_blocks(
                         &mut writer, dedup, k, rp.level, blocks, cores, gpu_mem_limit,
-                        &opts.archive, opts.cfg.disk_headroom, &mut first_meta,
+                        &opts.archive, opts.cfg.disk_headroom, opts.policy.is_ultra, &mut first_meta,
                         &mut dedup_saved, &mut dedup_hits,
                     )?;
                     page.drain(..consumed);
@@ -337,19 +350,20 @@ fn run_create_streaming(
     let (arch_bytes, nentries) = writer.finish()?;
     let pct = if total_raw > 0 { (arch_bytes as f64 / total_raw as f64) * 100.0 } else { 100.0 };
     let enc_tag = if encrypted { ", encrypted=pqc-hybrid" } else { "" };
+    let non_nfs_tag = if opts.policy.is_ultra { ", non-nfs" } else { "" };
     let prof_tag = if opts.policy.show_profile_tag() { format!(", profile={}", opts.policy.label) } else { String::new() };
     if lossy_on {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}{}{}, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved, lossy={}, protected={}{}{}{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), opts.policy.lossy_summary(), lossless_protected, prof_tag, enc_tag,
+            format_size(dedup_saved), opts.policy.lossy_summary(), lossless_protected, prof_tag, non_nfs_tag, enc_tag,
             format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     } else {
         println!(
-            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved{}{}, page={}, swap={}, {} cores)",
+            "created {} ({} entries, {} B -> {} B, {:.2}%, dedup={} hits / {} saved{}{}{}, page={}, swap={}, {} cores)",
             opts.archive.display(), nentries, total_raw, arch_bytes, pct, dedup_hits,
-            format_size(dedup_saved), prof_tag, enc_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
+            format_size(dedup_saved), prof_tag, non_nfs_tag, enc_tag, format_size(opts.cfg.page_size as u64), opts.cfg.disk_swap, cores
         );
     }
     if opts.build_index {
