@@ -335,3 +335,131 @@ impl OnlineHashLmQ12 {
     }
 }
 
+fn build_exp2_lut257() -> [u32; 257] {
+    let mut lut = [0u32; 257];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let f = (i as f64) / 256.0;
+        *slot = ((2.0f64).powf(-f) * ((1u64 << 24) as f64)).round() as u32;
+    }
+    lut
+}
+
+#[inline(always)]
+fn exp_neg_q24_lut(diff_q12: u32, lut: &[u32; 257]) -> u32 {
+    let d = diff_q12.min(81_920) as u64;
+    let t_q16 = (d * 94_548) >> 12;
+    let k = (t_q16 >> 16) as u32;
+    if k >= 24 { return 1; }
+    let idx = ((t_q16 >> 8) & 255) as usize;
+    let frac = (t_q16 & 255) as u64;
+    let (a, b) = (lut[idx] as u64, lut[idx + 1] as u64);
+    ((a - (((a - b) * frac) >> 8)) >> k).max(1) as u32
+}
+
+/// Pure-integer Q20-EF online Hashed-Context Neural LM (i8 sigma-delta feedback + Q24 exp2 LUT).
+pub(crate) struct OnlineHashLmQ20Ef {
+    emb: Vec<i16>, emb_ef: Vec<i8>,
+    w_out: Vec<i16>, wo_ef: Vec<i8>,
+    b_out: [i32; 256], h: [i16; NN_D],
+    probs_q12: [u16; 256], cdf: [u64; 257],
+    ids: [usize; NN_CTX], lut: [u32; 257],
+}
+
+impl OnlineHashLmQ20Ef {
+    pub(crate) fn new() -> Self {
+        let mut z = 0x434D_345F_4E4E_3031u64;
+        let mut next = || -> i16 {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut x = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            x ^= x >> 31;
+            ((x >> 56) as i16) - 128
+        };
+        let mut emb = vec![0i16; (1 << NN_BITS) * NN_D];
+        for v in &mut emb { *v = next() >> 1; }
+        let mut w_out = vec![0i16; 256 * NN_D];
+        for v in &mut w_out { *v = next(); }
+        Self {
+            emb, emb_ef: vec![0i8; (1 << NN_BITS) * NN_D],
+            w_out, wo_ef: vec![0i8; 256 * NN_D],
+            b_out: [0; 256], h: [0; NN_D],
+            probs_q12: [16; 256], cdf: [0; 257],
+            ids: [0; NN_CTX], lut: build_exp2_lut257(),
+        }
+    }
+
+    pub(crate) fn predict_byte(&mut self, c14: u64, c58: u64, c1: u64, c3: u64, wh: u64) {
+        self.ids = [
+            hash64(c1, 1) as usize & NN_MASK, hash64(c14 & 0xFFFF, 2) as usize & NN_MASK,
+            hash64(c14 & 0xFF_FFFF, 3) as usize & NN_MASK, hash64(c14, 4) as usize & NN_MASK,
+            hash64(c14 ^ ((c58 & 0xFFFF) << 32), 6) as usize & NN_MASK, hash64(c14 ^ (c58 << 32), 8) as usize & NN_MASK,
+            hash64(c1 | (c3 << 8), 7) as usize & NN_MASK, hash64(wh, 9) as usize & NN_MASK,
+        ];
+        let mut acc_h = [0i32; NN_D];
+        for k in 0..NN_CTX {
+            let off = self.ids[k] * NN_D;
+            let wt = WT_Q8[k];
+            for d in 0..NN_D { acc_h[d] += (wt * (self.emb[off + d] as i32)) >> 8; }
+        }
+        for d in 0..NN_D { self.h[d] = tanh_q12(acc_h[d]); }
+        let (mut logits, mut max_l) = ([0i32; 256], i32::MIN);
+        for c in 0..256 {
+            let row = &self.w_out[c * NN_D..(c + 1) * NN_D];
+            let mut acc = self.b_out[c];
+            for d in 0..NN_D { acc += ((row[d] as i32) * (self.h[d] as i32)) >> 12; }
+            logits[c] = acc; if acc > max_l { max_l = acc; }
+        }
+        let (mut e, mut sum) = ([1u32; 256], 0u64);
+        for c in 0..256 {
+            let v = exp_neg_q24_lut(max_l.saturating_sub(logits[c]).max(0) as u32, &self.lut);
+            e[c] = v; sum += v as u64;
+        }
+        let (mut acc, denom) = (0u64, sum.max(1));
+        self.cdf[0] = 0;
+        for c in 0..256 {
+            let v = e[c] as u64;
+            self.probs_q12[c] = ((v << 12) / denom).min(4096) as u16;
+            acc += v; self.cdf[c + 1] = acc;
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn bit_p1(&self, lo: usize, hi: usize) -> u16 {
+        let mid = (lo + hi) >> 1;
+        let tot = self.cdf[hi].saturating_sub(self.cdf[lo]).max(1);
+        ((self.cdf[hi].saturating_sub(self.cdf[mid]) << 12) / tot).clamp(1, 4095) as u16
+    }
+
+    pub(crate) fn update_byte(&mut self, target: u8) {
+        let tgt = target as usize;
+        let mut dh = [0i32; NN_D];
+        for c in 0..256 {
+            let g = (self.probs_q12[c] as i32) - if c == tgt { 4096 } else { 0 };
+            if g == 0 { continue; }
+            self.b_out[c] = (self.b_out[c] - (g >> 4)).clamp(-40_960, 40_960);
+            let base = c * NN_D;
+            for d in 0..NN_D {
+                let ow = self.w_out[base + d] as i32;
+                dh[d] += (g * ow) >> 12;
+                let num = -((g as i64 * self.h[d] as i64) >> 8) + self.wo_ef[base + d] as i64;
+                let step = num >> 8;
+                self.wo_ef[base + d] = (num - (step << 8)).clamp(-127, 127) as i8;
+                self.w_out[base + d] = (ow + step as i32).clamp(-16_384, 16_384) as i16;
+            }
+        }
+        for d in 0..NN_D {
+            let hd = self.h[d] as i32;
+            dh[d] = ((dh[d] as i64 * (4096 - ((hd * hd) >> 12)) as i64) >> 12) as i32;
+        }
+        for k in 0..NN_CTX {
+            let (off, wt) = (self.ids[k] * NN_D, WT_Q8[k] as i64);
+            for d in 0..NN_D {
+                let num = -((dh[d] as i64 * wt) >> 5) + self.emb_ef[off + d] as i64;
+                let step = num >> 8;
+                self.emb_ef[off + d] = (num - (step << 8)).clamp(-127, 127) as i8;
+                self.emb[off + d] = (self.emb[off + d] as i32 + step as i32).clamp(-12_288, 12_288) as i16;
+            }
+        }
+    }
+}
+

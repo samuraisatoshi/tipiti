@@ -423,6 +423,27 @@ pub fn tgr1_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
     crate::ultra_tgr::tar_group_encode(data).map(|v| (PP_TGR1, v))
 }
 
+pub const PP_SLQ2: u8 = 9;
+pub const PP_GOC2: u8 = 10;
+pub const PP_SGM1: u8 = 11;
+pub const PP_PIL2: u8 = 12;
+
+pub fn slq2_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_slq::slq_encode(data).map(|v| (PP_SLQ2, v))
+}
+
+pub fn goc2_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_goc::goc_encode(data).map(|v| (PP_GOC2, v))
+}
+
+pub fn sgm1_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_sgm::sgm_encode(data).map(|v| (PP_SGM1, v))
+}
+
+pub fn pil2_candidate(data: &[u8]) -> Option<(u8, Vec<u8>)> {
+    crate::ultra_pil::pil_encode(data).map(|v| (PP_PIL2, v))
+}
+
 pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     match tag {
         PP_NONE => (buf.len() <= max_out).then(|| buf.to_vec()).ok_or_else(|| "pp none exceeds budget".into()),
@@ -434,6 +455,10 @@ pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, Str
         PP_WRT3 => crate::ultra_wrt3::wrt3_decode(buf, max_out),
         PP_FMT2_INT => crate::ultra_fmt2::fmt2_decode_interleaved(buf, max_out),
         PP_TGR1 => crate::ultra_tgr::tar_group_decode(buf, max_out),
+        PP_SLQ2 => crate::ultra_slq::slq_decode(buf, max_out),
+        PP_GOC2 => crate::ultra_goc::goc_decode(buf, max_out),
+        PP_SGM1 => crate::ultra_sgm::sgm_decode(buf, max_out),
+        PP_PIL2 => crate::ultra_pil::pil_decode(buf, max_out),
         _ => Err(format!("unknown ultra pp tag {tag}")),
     }
 }

@@ -1,7 +1,7 @@
 // Tipiti-CM6: 33-expert pure-integer Q12 Context Mixer (magic CM6\0 under ALGO_CM_NEURAL = 7).
 // Extends CM5 with adaptive 20-21b BH4 tables, WordMatch, O10/O16, punct-word, and 16B match.
 use crate::ultra_cm_nn::{
-    Apm, Bh4Table, MixerBank, OnlineHashLmQ12, StateMap, Tables, build_tables, byte_class, hash64,
+    Apm, Bh4Table, MixerBank, OnlineHashLmQ12, OnlineHashLmQ20Ef, StateMap, Tables, build_tables, byte_class, hash64,
 };
 use crate::ultra_rc::{RcDec, RcEnc};
 
@@ -94,13 +94,34 @@ impl PpmByteMix6 {
     }
 }
 
+enum LmEngine {
+    Q12(OnlineHashLmQ12),
+    Q20Ef(OnlineHashLmQ20Ef),
+}
+
+impl LmEngine {
+    fn predict_byte(&mut self, c14: u64, c58: u64, c1: u64, c3: u64, wh: u64) {
+        match self {
+            Self::Q12(m) => m.predict_byte(c14, c58, c1, c3, wh),
+            Self::Q20Ef(m) => m.predict_byte(c14, c58, c1, c3, wh),
+        }
+    }
+    #[inline(always)]
+    fn bit_p1(&self, lo: usize, hi: usize) -> u16 {
+        match self { Self::Q12(m) => m.bit_p1(lo, hi), Self::Q20Ef(m) => m.bit_p1(lo, hi) }
+    }
+    fn update_byte(&mut self, target: u8) {
+        match self { Self::Q12(m) => m.update_byte(target), Self::Q20Ef(m) => m.update_byte(target) }
+    }
+}
+
 struct Cm6Model {
     tbl: Box<Tables>,
     t_o0: [u8; 256], t_o1: Vec<u8>,
     bh: [Bh4Table; 25],
     icm2_hist: Vec<u16>, icm3_hist: Vec<u16>, icm3_mask: usize,
     sm: [StateMap; 27],
-    nn: OnlineHashLmQ12, ppm: PpmByteMix6, lo: usize, hi: usize,
+    nn: LmEngine, ppm: PpmByteMix6, lo: usize, hi: usize,
     mix: [MixerBank; 6], mix_l2: MixerBank, apm: [Apm; 4],
     buf: Vec<u8>, pos: usize, c0: u32, bpos: usize,
     h10_roll: u64, h12_roll: u64, h16_roll: u64,
@@ -117,7 +138,7 @@ struct Cm6Model {
 }
 
 impl Cm6Model {
-    fn new(max_len: usize) -> Self {
+    fn new_with_lm(max_len: usize, use_q20: bool) -> Self {
         let shift: u32 = if max_len < 256 * 1024 { 3 } else if max_len < 2 * 1024 * 1024 { 1 } else { 0 };
         let tbl = build_tables();
         let sm: [StateMap; 27] = std::array::from_fn(|_| StateMap::new(&tbl));
@@ -141,16 +162,13 @@ impl Cm6Model {
             Apm::new(256 * 8, &tbl.squash), Apm::new(16_384, &tbl.squash),
             Apm::new(16_384, &tbl.squash), Apm::new(16_384, &tbl.squash),
         ];
-        let icm3_sz = 1usize << (20 - shift);
-        let m16_sz = 1usize << (20 - shift);
-        let m12_sz = 1usize << (20 - shift);
-        let m8_sz = 1usize << (21 - shift);
-        let m6_sz = 1usize << (20 - shift);
-        let wm_sz = 1usize << (21 - shift);
+        let (icm3_sz, m16_sz, m12_sz) = (1usize << (20 - shift), 1usize << (20 - shift), 1usize << (20 - shift));
+        let (m8_sz, m6_sz, wm_sz) = (1usize << (21 - shift), 1usize << (20 - shift), 1usize << (21 - shift));
+        let nn = if use_q20 { LmEngine::Q20Ef(OnlineHashLmQ20Ef::new()) } else { LmEngine::Q12(OnlineHashLmQ12::new()) };
         Self {
             tbl, t_o0: [0; 256], t_o1: vec![0; 65_536], bh,
             icm2_hist: vec![0; 65_536], icm3_hist: vec![0; icm3_sz], icm3_mask: icm3_sz - 1,
-            sm, nn: OnlineHashLmQ12::new(), ppm: PpmByteMix6::new(19 - shift), lo: 0, hi: 256,
+            sm, nn, ppm: PpmByteMix6::new(19 - shift), lo: 0, hi: 256,
             mix, mix_l2, apm, buf: Vec::with_capacity(max_len.min(64 * 1024 * 1024)),
             pos: 0, c0: 1, bpos: 0, h10_roll: 0, h12_roll: 0, h16_roll: 0,
             wh: 0, pwh1: 0, pwh2: 0, wlen: 0, last_punct: 0,
@@ -421,10 +439,9 @@ impl Cm6Model {
     }
 }
 
-/// Encodes one block using deterministic integer Tipiti-CM6 (`CM6\0`).
-pub fn compress_cm6(data: &[u8]) -> Result<Vec<u8>, String> {
-    let orig_len = u32::try_from(data.len()).map_err(|_| "cm6 input exceeds 4 GiB")?;
-    let mut m = Cm6Model::new(data.len());
+fn compress_cm_inner(data: &[u8], magic: &[u8; 4], use_q20: bool) -> Result<Vec<u8>, String> {
+    let orig_len = u32::try_from(data.len()).map_err(|_| "cm6/cm7 input exceeds 4 GiB")?;
+    let mut m = Cm6Model::new_with_lm(data.len(), use_q20);
     let mut rc = RcEnc::with_capacity(data.len() / 2 + 64);
     for &b in data {
         for s in (0..8).rev() {
@@ -436,18 +453,33 @@ pub fn compress_cm6(data: &[u8]) -> Result<Vec<u8>, String> {
     }
     let body = rc.finish();
     let mut out = Vec::with_capacity(8 + body.len());
-    out.extend_from_slice(b"CM6\0");
+    out.extend_from_slice(magic);
     out.extend_from_slice(&orig_len.to_le_bytes());
     out.extend_from_slice(&body);
     Ok(out)
 }
 
-/// Decodes a `CM6\0` payload back to the exact original `expected_len` bytes.
+/// Encodes one block using deterministic integer Tipiti-CM6 (`CM6\0`, Q12 LM).
+pub fn compress_cm6(data: &[u8]) -> Result<Vec<u8>, String> {
+    compress_cm_inner(data, b"CM6\0", false)
+}
+
+/// Encodes one block using deterministic integer Tipiti-CM7 (`CM7\0`, Q20-EF LM).
+pub fn compress_cm7(data: &[u8]) -> Result<Vec<u8>, String> {
+    compress_cm_inner(data, b"CM7\0", true)
+}
+
+/// Decodes a `CM6\0` (Q12) or `CM7\0` (Q20-EF) payload back to `expected_len` bytes.
 pub fn decompress_cm6(payload: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
-    if payload.len() < 8 || &payload[..4] != b"CM6\0" { return Err("bad CM6 magic".into()); }
+    if payload.len() < 8 { return Err("bad CM6/CM7 len".into()); }
+    let use_q20 = match &payload[..4] {
+        b"CM6\0" => false,
+        b"CM7\0" => true,
+        _ => return Err("bad CM6/CM7 magic".into()),
+    };
     let orig_len = u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
-    if orig_len != expected_len { return Err("CM6 len mismatch".into()); }
-    let mut m = Cm6Model::new(orig_len);
+    if orig_len != expected_len { return Err("CM6/CM7 len mismatch".into()); }
+    let mut m = Cm6Model::new_with_lm(orig_len, use_q20);
     let mut rc = RcDec::new(&payload[8..]);
     let mut out = Vec::with_capacity(orig_len);
     for _ in 0..orig_len {

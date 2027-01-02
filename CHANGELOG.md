@@ -2,6 +2,13 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.16.0] — 2027-01-02
+
+### Added
+- **Pure-Integer `Tipiti-CM7` (`CM7\0` under `ALGO_CM_NEURAL = 7`):** Upgrades `CM6`'s online hashed neural LM to `Q20-EF` (`i8` sigma-delta error feedback + 257-entry linearly interpolated Q24 `exp2` LUT + lossless zero-gradient skip). Preserves full `CM6\0`/`CM5\0`/`CM4\0` backward-compat decode.
+- **5 New Zero-Crate Bounded Domain Codecs (`crates/tipiti-core`):** `SLQ2` (`PP_SLQ2 = 9`, `sao` `-1.84 MB`), `GOC2` (`PP_GOC2 = 10`, `nci` `-495.6 KB`), `SGM1` (`PP_SGM1 = 11`, `webster` `-350.9 KB`), `PIL2` (`PP_PIL2 = 12`, `ooffice` `-26.6 KB`), and `MT16` (`ALGO_PIC16_CM = 8`, 2D `NL-PGDL` Anscombe, `x-ray` `-49.6 KB`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`22,996,848 B` (`23.00 MB`, `1.2214 bpb`, `-28.66%` vs `xz -9e`, `-2.82 MB` vs `v1.15.0`)**, **9/10 files smaller, 0 regressions**, encode `650.51 s` (`3.00 GiB` RSS), extract `487.17 s` (`693 MiB` RSS), `10/10 SHA-256 OK`. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.16.0.md`](docs/releases/v1.16.0.md).
+
 ## [1.15.0] — 2027-01-01
 
 ### Added

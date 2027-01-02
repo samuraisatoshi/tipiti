@@ -201,7 +201,7 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 | **Setup guide & platform fixes** | [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) *(macOS, Linux, RPi, Windows, Conda/Pixi, Cargo source builds)* |
 | **LLM agent harness guide & isolation** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. project setup, per-harness rules, leak prevention)* |
 | **Best practices & natural-language prompts** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(prompt cookbook using `"tipiti: <request>"`)* |
-| Closed cold archival (`--profile ultra`) | [docs/releases/v1.15.0.md](docs/releases/v1.15.0.md) *(maximum closed lossless compression, non-NFS)* |
+| Closed cold archival (`--profile ultra`) | [docs/releases/v1.16.0.md](docs/releases/v1.16.0.md) *(maximum closed lossless compression, non-NFS)* |
 | Research paper & source bundle | [docs/paper/tipiti-preprint-v1.12.0.pdf](docs/paper/tipiti-preprint-v1.12.0.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
