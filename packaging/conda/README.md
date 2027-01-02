@@ -25,7 +25,7 @@ Every pushed `v*` tag (or manual `workflow_dispatch`) triggers the `conda-prefix
 ## Local Build & Test (`rattler-build`)
 
 ```sh
-TIPITI_VERSION=1.16.0 rattler-build build \
+TIPITI_VERSION=1.17.0 rattler-build build \
   -r packaging/conda/prefix-recipe.yaml \
   -m packaging/conda/variants.yaml \
   -c conda-forge \

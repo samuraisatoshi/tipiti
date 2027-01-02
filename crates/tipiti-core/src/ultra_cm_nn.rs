@@ -358,6 +358,7 @@ fn exp_neg_q24_lut(diff_q12: u32, lut: &[u32; 257]) -> u32 {
 
 /// Pure-integer Q20-EF online Hashed-Context Neural LM (i8 sigma-delta feedback + Q24 exp2 LUT).
 pub(crate) struct OnlineHashLmQ20Ef {
+    nn_mask: usize,
     emb: Vec<i16>, emb_ef: Vec<i8>,
     w_out: Vec<i16>, wo_ef: Vec<i8>,
     b_out: [i32; 256], h: [i16; NN_D],
@@ -366,7 +367,10 @@ pub(crate) struct OnlineHashLmQ20Ef {
 }
 
 impl OnlineHashLmQ20Ef {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new() -> Self { Self::new_with_bits(NN_BITS) }
+
+    pub(crate) fn new_with_bits(bits: usize) -> Self {
+        let sz = 1usize << bits;
         let mut z = 0x434D_345F_4E4E_3031u64;
         let mut next = || -> i16 {
             z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -375,12 +379,13 @@ impl OnlineHashLmQ20Ef {
             x ^= x >> 31;
             ((x >> 56) as i16) - 128
         };
-        let mut emb = vec![0i16; (1 << NN_BITS) * NN_D];
+        let mut emb = vec![0i16; sz * NN_D];
         for v in &mut emb { *v = next() >> 1; }
         let mut w_out = vec![0i16; 256 * NN_D];
         for v in &mut w_out { *v = next(); }
         Self {
-            emb, emb_ef: vec![0i8; (1 << NN_BITS) * NN_D],
+            nn_mask: sz - 1,
+            emb, emb_ef: vec![0i8; sz * NN_D],
             w_out, wo_ef: vec![0i8; 256 * NN_D],
             b_out: [0; 256], h: [0; NN_D],
             probs_q12: [16; 256], cdf: [0; 257],
@@ -389,11 +394,12 @@ impl OnlineHashLmQ20Ef {
     }
 
     pub(crate) fn predict_byte(&mut self, c14: u64, c58: u64, c1: u64, c3: u64, wh: u64) {
+        let m = self.nn_mask;
         self.ids = [
-            hash64(c1, 1) as usize & NN_MASK, hash64(c14 & 0xFFFF, 2) as usize & NN_MASK,
-            hash64(c14 & 0xFF_FFFF, 3) as usize & NN_MASK, hash64(c14, 4) as usize & NN_MASK,
-            hash64(c14 ^ ((c58 & 0xFFFF) << 32), 6) as usize & NN_MASK, hash64(c14 ^ (c58 << 32), 8) as usize & NN_MASK,
-            hash64(c1 | (c3 << 8), 7) as usize & NN_MASK, hash64(wh, 9) as usize & NN_MASK,
+            hash64(c1, 1) as usize & m, hash64(c14 & 0xFFFF, 2) as usize & m,
+            hash64(c14 & 0xFF_FFFF, 3) as usize & m, hash64(c14, 4) as usize & m,
+            hash64(c14 ^ ((c58 & 0xFFFF) << 32), 6) as usize & m, hash64(c14 ^ (c58 << 32), 8) as usize & m,
+            hash64(c1 | (c3 << 8), 7) as usize & m, hash64(wh, 9) as usize & m,
         ];
         let mut acc_h = [0i32; NN_D];
         for k in 0..NN_CTX {

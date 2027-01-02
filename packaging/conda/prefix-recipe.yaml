@@ -1,5 +1,5 @@
 context:
-  version: ${{ env.get("TIPITI_VERSION", default="1.16.0") }}
+  version: ${{ env.get("TIPITI_VERSION", default="1.17.0") }}
 
 package:
   name: tipiti

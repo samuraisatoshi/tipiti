@@ -8,7 +8,7 @@ use crate::format::{
 use crate::router::{self, ContentKind};
 use crate::tensor_codec::PLANE_ENTROPY_STORE_THRESHOLD;
 use crate::ultra_preproc::{self, PP_IMG2D, PP_NONE, PP_X86_BCJ};
-use crate::{ultra_cm4, ultra_cm5, ultra_cm6, ultra_dag_repair, ultra_lf_wt, ultra_mt16, ultra_pic16, ultra_vol3d, zstd_ffi};
+use crate::{ultra_cm4, ultra_cm5, ultra_cm6, ultra_dag_repair, ultra_lf_wt, ultra_mrx, ultra_mt16, ultra_pic16, ultra_vol3d, zstd_ffi};
 
 const MAX_DAG_BLOCK_BYTES: usize = 64 * 1024 * 1024;
 const ULTRA_WINDOW_LOG: i32 = 27;
@@ -124,9 +124,10 @@ pub fn encode_ultra_block_framed(
     let run_pic16 = || -> Option<(u8, u8, Vec<u8>)> {
         let g = pic_geom?;
         let mut best_p = ultra_pic16::compress_pic16(raw, g).ok()?;
-        if !g.is_3d && let Ok(mt) = ultra_mt16::compress_mt16(raw, g) && mt.len() < best_p.len() {
-            best_p = mt;
-        }
+        if !g.is_3d {
+            if let Ok(mt) = ultra_mt16::compress_mt16(raw, g) && mt.len() < best_p.len() { best_p = mt; }
+            if let Ok(m3) = ultra_mrx::compress_mrx3(raw, g) && m3.len() < best_p.len() { best_p = m3; }
+        } else if let Ok(m4) = ultra_mrx::compress_mrx4(raw, g) && m4.len() < best_p.len() { best_p = m4; }
         Some((ALGO_PIC16_CM, TRANSFORM_NONE, best_p))
     };
 
@@ -155,30 +156,30 @@ pub fn encode_ultra_block_framed(
         if raw.starts_with(b"MZ")
             && let Some((p_tag, p_buf)) = ultra_preproc::pil2_candidate(raw)
         {
-            let c = ultra_cm6::compress_cm7(&p_buf).ok()?;
+            let c = ultra_cm6::compress_cm8(&p_buf).ok()?;
             return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(p_tag, p_buf.len(), c).ok()?));
         }
         if pp_tag == PP_X86_BCJ || pp_tag == PP_IMG2D {
-            let c = ultra_cm6::compress_cm7(stream).ok()?;
+            let c = ultra_cm6::compress_cm8(stream).ok()?;
             return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(pp_tag, stream.len(), c).ok()?));
         }
         if kind == ContentKind::Binary && !router::is_ustar_archive(raw) {
             if let Some((s_tag, s_buf)) = ultra_preproc::slq2_candidate(raw) {
-                let c = ultra_cm6::compress_cm7(&s_buf).ok()?;
+                let c = ultra_cm6::compress_cm8(&s_buf).ok()?;
                 return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(s_tag, s_buf.len(), c).ok()?));
             }
             if let Some((f2_tag, f2_buf)) = ultra_preproc::fmt2_int_candidate(raw) {
-                let c = ultra_cm6::compress_cm7(&f2_buf).ok()?;
+                let c = ultra_cm6::compress_cm8(&f2_buf).ok()?;
                 return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(f2_tag, f2_buf.len(), c).ok()?));
             }
         }
         if !router::is_ustar_archive(raw) {
             if let Some((g_tag, g_buf)) = ultra_preproc::goc2_candidate(raw) {
-                let c = ultra_cm6::compress_cm7(&g_buf).ok()?;
+                let c = ultra_cm6::compress_cm8(&g_buf).ok()?;
                 return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(g_tag, g_buf.len(), c).ok()?));
             }
             if let Some((m_tag, m_buf)) = ultra_preproc::sgm1_candidate(raw) {
-                let c = ultra_cm6::compress_cm7(&m_buf).ok()?;
+                let c = ultra_cm6::compress_cm8(&m_buf).ok()?;
                 return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(m_tag, m_buf.len(), c).ok()?));
             }
         }
@@ -186,16 +187,18 @@ pub fn encode_ultra_block_framed(
             && let Some((wt3, w3_buf)) = ultra_preproc::wrt3_candidate(raw)
             && w3_buf.len().saturating_mul(100) < raw.len().saturating_mul(98)
         {
-            let c = ultra_cm6::compress_cm7(&w3_buf).ok()?;
+            let c = ultra_cm6::compress_cm8(&w3_buf).ok()?;
             return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(wt3, w3_buf.len(), c).ok()?));
         }
-        if router::is_ustar_archive(raw) && !is_text_friendly_for_wrt3(kind, raw)
-            && let Some((tg_tag, tg_buf)) = ultra_preproc::tgr1_candidate(raw)
-        {
-            let c = ultra_cm6::compress_cm7(&tg_buf).ok()?;
-            return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(tg_tag, tg_buf.len(), c).ok()?));
+        if router::is_ustar_archive(raw) && !is_text_friendly_for_wrt3(kind, raw) {
+            if let Some((tg_tag, tg_buf)) = ultra_preproc::tgr2_candidate(raw)
+                .or_else(|| ultra_preproc::tgr1_candidate(raw))
+            {
+                let c = ultra_cm6::compress_cm8(&tg_buf).ok()?;
+                return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(tg_tag, tg_buf.len(), c).ok()?));
+            }
         }
-        let c = ultra_cm6::compress_cm7(raw).ok()?;
+        let c = ultra_cm6::compress_cm8(raw).ok()?;
         Some((ALGO_CM_NEURAL, TRANSFORM_NONE, c))
     };
 
@@ -226,7 +229,7 @@ pub fn encode_ultra_block_framed(
 }
 
 fn decode_cm_magic(body: &[u8], expected: usize) -> Result<Vec<u8>, String> {
-    if body.starts_with(b"CM7\0") || body.starts_with(b"CM6\0") {
+    if body.starts_with(b"CM8\0") || body.starts_with(b"CM7\0") || body.starts_with(b"CM6\0") {
         ultra_cm6::decompress_cm6(body, expected)
     } else if body.starts_with(b"CM5\0") {
         ultra_cm5::decompress_cm5(body, expected)
@@ -256,7 +259,11 @@ pub fn decode_ultra_block(rec: &BlockRecord, payload: &[u8]) -> Result<Vec<u8>, 
         }
         (ALGO_VOL3D_NLMS, TRANSFORM_NONE) => ultra_vol3d::decompress_vol3d_rls(payload, expected),
         (ALGO_PIC16_CM, TRANSFORM_NONE) => {
-            if payload.starts_with(b"MT16") {
+            if payload.starts_with(b"MRX4") {
+                ultra_mrx::decompress_mrx4(payload, expected)
+            } else if payload.starts_with(b"MRX3") {
+                ultra_mrx::decompress_mrx3(payload, expected)
+            } else if payload.starts_with(b"MT16") {
                 ultra_mt16::decompress_mt16(payload, expected)
             } else {
                 ultra_pic16::decompress_pic16(payload, expected)
@@ -449,6 +456,38 @@ mod tests {
         let (pil_tag, pil_buf) = ultra_preproc::pil2_candidate(&pe).unwrap();
         assert_eq!(ultra_preproc::undo_ultra_pp(pil_tag, &pil_buf, pe.len()).unwrap(), pe);
         assert!(ultra_preproc::undo_ultra_pp(pil_tag, &pil_buf, pe.len() - 1).is_err());
+
+        let cm8 = ultra_cm6::compress_cm8(&buf[..4096]).unwrap();
+        assert!(cm8.starts_with(b"CM8\0"));
+        assert_eq!(decode_ultra_block(&mk_rec(ALGO_CM_NEURAL, TRANSFORM_NONE, 4096), &cm8).unwrap(), &buf[..4096]);
+        assert!(decode_ultra_block(&mk_rec(ALGO_CM_NEURAL, TRANSFORM_NONE, 64), &cm8).is_err());
+
+        let m3 = ultra_mrx::compress_mrx3(&buf[..8192], pg).unwrap();
+        assert!(m3.starts_with(b"MRX3"));
+        assert_eq!(decode_ultra_block(&mk_rec(ALGO_PIC16_CM, TRANSFORM_NONE, 8192), &m3).unwrap(), &buf[..8192]);
+        assert!(decode_ultra_block(&mk_rec(ALGO_PIC16_CM, TRANSFORM_NONE, 64), &m3).is_err());
+
+        let pg3d = ultra_pic16::Pic16Geom { hdr: 0, w: 32, h_slice: 32, be: false, is_3d: true };
+        let m4 = ultra_mrx::compress_mrx4(&buf[..8192], pg3d).unwrap();
+        assert!(m4.starts_with(b"MRX4"));
+        assert_eq!(decode_ultra_block(&mk_rec(ALGO_PIC16_CM, TRANSFORM_NONE, 8192), &m4).unwrap(), &buf[..8192]);
+        assert!(decode_ultra_block(&mk_rec(ALGO_PIC16_CM, TRANSFORM_NONE, 64), &m4).is_err());
+
+        let mut tar2 = tar.clone();
+        tar2.truncate(tar2.len() - 1024);
+        let mut dup_h = [0u8; 512];
+        dup_h[..6].copy_from_slice(b"dup.tx");
+        dup_h[124..136].copy_from_slice(format!("{:011o}\0", b"hello world notes\n".len()).as_bytes());
+        dup_h[257..262].copy_from_slice(b"ustar");
+        tar2.extend_from_slice(&dup_h);
+        let mut dup_b = vec![0u8; 512];
+        dup_b[..18].copy_from_slice(b"hello world notes\n");
+        tar2.extend_from_slice(&dup_b);
+        tar2.extend_from_slice(&[0u8; 1024]);
+        let (t2_tag, t2_buf) = ultra_preproc::tgr2_candidate(&tar2).unwrap();
+        assert_eq!(t2_tag, ultra_preproc::PP_TGR2);
+        assert_eq!(ultra_preproc::undo_ultra_pp(t2_tag, &t2_buf, tar2.len()).unwrap(), tar2);
+        assert!(ultra_preproc::undo_ultra_pp(t2_tag, &t2_buf, tar2.len() - 1).is_err());
     }
 }
 

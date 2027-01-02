@@ -138,14 +138,15 @@ struct Cm6Model {
 }
 
 impl Cm6Model {
-    fn new_with_lm(max_len: usize, use_q20: bool) -> Self {
+    fn new_with_lm(max_len: usize, ver: u8) -> Self {
         let shift: u32 = if max_len < 256 * 1024 { 3 } else if max_len < 2 * 1024 * 1024 { 1 } else { 0 };
         let tbl = build_tables();
         let sm: [StateMap; 27] = std::array::from_fn(|_| StateMap::new(&tbl));
-        let bh_bits: [u32; 25] = [
-            18, 20, 21, 21, 21, 21, 20, 20, 20, 20, 18, 18, 18,
-            18, 18, 18, 18, 18, 18, 20, 20, 20, 20, 20, 20,
-        ];
+        let bh_bits: [u32; 25] = if ver >= 8 {
+            [18, 21, 22, 22, 22, 22, 21, 21, 21, 21, 18, 18, 18, 18, 18, 18, 18, 18, 18, 20, 20, 20, 21, 21, 21]
+        } else {
+            [18, 20, 21, 21, 21, 21, 20, 20, 20, 20, 18, 18, 18, 18, 18, 18, 18, 18, 18, 20, 20, 20, 20, 20, 20]
+        };
         let bh: [Bh4Table; 25] = std::array::from_fn(|i| Bh4Table::new(bh_bits[i] - shift));
         let init_m = [
             110, 170, 240, 320, 360, 360, 320, 280, 240, 320, 280, 220,
@@ -164,7 +165,11 @@ impl Cm6Model {
         ];
         let (icm3_sz, m16_sz, m12_sz) = (1usize << (20 - shift), 1usize << (20 - shift), 1usize << (20 - shift));
         let (m8_sz, m6_sz, wm_sz) = (1usize << (21 - shift), 1usize << (20 - shift), 1usize << (21 - shift));
-        let nn = if use_q20 { LmEngine::Q20Ef(OnlineHashLmQ20Ef::new()) } else { LmEngine::Q12(OnlineHashLmQ12::new()) };
+        let nn = match ver {
+            8 => LmEngine::Q20Ef(OnlineHashLmQ20Ef::new_with_bits(19 - shift as usize)),
+            7 => LmEngine::Q20Ef(OnlineHashLmQ20Ef::new()),
+            _ => LmEngine::Q12(OnlineHashLmQ12::new()),
+        };
         Self {
             tbl, t_o0: [0; 256], t_o1: vec![0; 65_536], bh,
             icm2_hist: vec![0; 65_536], icm3_hist: vec![0; icm3_sz], icm3_mask: icm3_sz - 1,
@@ -439,9 +444,9 @@ impl Cm6Model {
     }
 }
 
-fn compress_cm_inner(data: &[u8], magic: &[u8; 4], use_q20: bool) -> Result<Vec<u8>, String> {
-    let orig_len = u32::try_from(data.len()).map_err(|_| "cm6/cm7 input exceeds 4 GiB")?;
-    let mut m = Cm6Model::new_with_lm(data.len(), use_q20);
+fn compress_cm_inner(data: &[u8], magic: &[u8; 4], ver: u8) -> Result<Vec<u8>, String> {
+    let orig_len = u32::try_from(data.len()).map_err(|_| "cm6/cm7/cm8 input exceeds 4 GiB")?;
+    let mut m = Cm6Model::new_with_lm(data.len(), ver);
     let mut rc = RcEnc::with_capacity(data.len() / 2 + 64);
     for &b in data {
         for s in (0..8).rev() {
@@ -460,26 +465,24 @@ fn compress_cm_inner(data: &[u8], magic: &[u8; 4], use_q20: bool) -> Result<Vec<
 }
 
 /// Encodes one block using deterministic integer Tipiti-CM6 (`CM6\0`, Q12 LM).
-pub fn compress_cm6(data: &[u8]) -> Result<Vec<u8>, String> {
-    compress_cm_inner(data, b"CM6\0", false)
-}
+pub fn compress_cm6(data: &[u8]) -> Result<Vec<u8>, String> { compress_cm_inner(data, b"CM6\0", 6) }
 
-/// Encodes one block using deterministic integer Tipiti-CM7 (`CM7\0`, Q20-EF LM).
-pub fn compress_cm7(data: &[u8]) -> Result<Vec<u8>, String> {
-    compress_cm_inner(data, b"CM7\0", true)
-}
+/// Encodes one block using deterministic integer Tipiti-CM7 (`CM7\0`, Q20-EF 17b LM).
+pub fn compress_cm7(data: &[u8]) -> Result<Vec<u8>, String> { compress_cm_inner(data, b"CM7\0", 7) }
 
-/// Decodes a `CM6\0` (Q12) or `CM7\0` (Q20-EF) payload back to `expected_len` bytes.
+/// Encodes one block using deterministic integer Tipiti-CM8 (`CM8\0`, Q20-EF 19b LM + BH22).
+pub fn compress_cm8(data: &[u8]) -> Result<Vec<u8>, String> { compress_cm_inner(data, b"CM8\0", 8) }
+
+/// Decodes a `CM6\0`, `CM7\0`, or `CM8\0` payload back to `expected_len` bytes.
 pub fn decompress_cm6(payload: &[u8], expected_len: usize) -> Result<Vec<u8>, String> {
-    if payload.len() < 8 { return Err("bad CM6/CM7 len".into()); }
-    let use_q20 = match &payload[..4] {
-        b"CM6\0" => false,
-        b"CM7\0" => true,
-        _ => return Err("bad CM6/CM7 magic".into()),
+    if payload.len() < 8 { return Err("bad CM6/CM7/CM8 len".into()); }
+    let ver = match &payload[..4] {
+        b"CM6\0" => 6, b"CM7\0" => 7, b"CM8\0" => 8,
+        _ => return Err("bad CM6/CM7/CM8 magic".into()),
     };
     let orig_len = u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]) as usize;
-    if orig_len != expected_len { return Err("CM6/CM7 len mismatch".into()); }
-    let mut m = Cm6Model::new_with_lm(orig_len, use_q20);
+    if orig_len != expected_len { return Err("CM6/CM7/CM8 len mismatch".into()); }
+    let mut m = Cm6Model::new_with_lm(orig_len, ver);
     let mut rc = RcDec::new(&payload[8..]);
     let mut out = Vec::with_capacity(orig_len);
     for _ in 0..orig_len {

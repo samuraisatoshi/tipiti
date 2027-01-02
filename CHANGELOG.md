@@ -2,6 +2,14 @@
 
 All notable changes to **Tipiti** are documented here.
 
+## [1.17.0] — 2027-01-02
+
+### Added
+- **Pure-Integer `Tipiti-CM8` (`CM8\0` under `ALGO_CM_NEURAL = 7`):** Scales `Q20-EF` online hashed LM from `17` to `19` bits (`512K` slots) and primary `BH4` tables to `21/22` bits (adaptive downshift for small blocks). Full `CM7\0`/`CM6\0`/`CM5\0`/`CM4\0` backward-compat decode.
+- **`TGR2/GF2` (`PP_TGR2 = 13`, `ultra_tgr2.rs`):** Columnar TAR headers, `xxh64` + byte-equality duplicate member dedup, 6-group sort, `SGM1` on HTML/SGML, CRLF norm on codepages, and bit-exact verified `GF2` GIF LZW lift (`3`-neighbor 2D palette rank + zero-RLE). `samba`: `3.26 -> 2.95 MB` (`-306.5 KB`).
+- **`MRX3` & `MRX4` (`ALGO_PIC16_CM = 8`, `ultra_mrx.rs` + `ultra_mrx_cm.rs`):** Exact shifted bit-depth medical codecs (`MRX3` 2D 12-bit, `x-ray` `-13.9 KB`; `MRX4` 3D 10-bit structured `is_zero/sign/unary/mantissa` + 24-tap NLMS + 256K CM12, `mr` `-56.0 KB`).
+- **Silesia 10-file production result (Apple M5, 10 cores, `--profile ultra`, 100% CPU):** **`22,536,639 B` (`22.54 MB`, `1.1969 bpb`, `-30.09%` vs `xz -9e`, `-460.2 KB` vs `v1.16.0`)**, **10/10 files smaller, 0 regressions**, encode `630.59 s` (`3.44 GiB` RSS), `10/10 SHA-256 OK`. Verified `EP-024` hybrid causal `TxXL` lab milestone: **`21.70 MB` (`-193.7 KB` below Google Research `arXiv:2612.43157` `21.89 MB`)**. Formally verified via `TipitiUltraProfile.tla` (`tlc-rs`, `2,587,154` states, `7/7` invariants, `0` errors). See [`docs/releases/v1.17.0.md`](docs/releases/v1.17.0.md).
+
 ## [1.16.0] — 2027-01-02
 
 ### Added
