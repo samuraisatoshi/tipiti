@@ -12,24 +12,26 @@ Source and publication package for the Zenodo preprint:
 
 - `main.tex` — Editable LaTeX manuscript (updated for Tipiti `v1.17.0`, Wave 1–3 pure-CPU codecs, and `EP-024` 21.70 MB hybrid milestone).
 - `references.bib` — Complete BibTeX bibliography.
-- `tipiti-preprint-v1.17.0.pdf` — Compiled PDF ready for Zenodo new version upload.
-- `tipiti-preprint-v1.17.0-source.tar.gz` — Reproducible LaTeX source bundle (`main.tex`, `references.bib`).
+- `zenodo/v1.17.0/` — Ready-to-upload Zenodo release package:
+  - `tipiti-preprint-v1.17.0.pdf` — Compiled PDF ready for Zenodo new version upload.
+  - `tipiti-preprint-v1.17.0-source.tar.gz` — Reproducible LaTeX source bundle (`main.tex`, `references.bib`).
+  - `description.md` — Metadata checklist, formatted Markdown description, and Zenodo WYSIWYG copy-paste helper (including TSV tables).
 - `Makefile` — Build and packaging targets (`make pdf`, `make bundle`, `make clean`).
 - `README.md` — Directory overview and build/upload instructions.
 
 ## Uploading Revised Manuscript to Zenodo
 
 1. Open the concept record `25822429` (or latest published version) and click **New version**.
-2. Remove previous PDF/source files, upload **`tipiti-preprint-v1.17.0.pdf`**, and optionally upload **`tipiti-preprint-v1.17.0-source.tar.gz`**.
-3. Update Version to `1.17.0`, update the Description/Abstract with the revised text, and publish (license: `CC BY-NC-ND 4.0`).
+2. Remove previous PDF/source files, upload **`zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf`**, and optionally upload **`zenodo/v1.17.0/tipiti-preprint-v1.17.0-source.tar.gz`**.
+3. Update Version to `1.17.0`, copy the formatted Description/tables from **`zenodo/v1.17.0/description.md`**, and publish (license: `CC BY-NC-ND 4.0`).
 4. After editing `main.tex`, regenerate both deliverables with `make bundle`.
 
 ## Local Compilation
 
 Using [Tectonic](https://tectonic-typesetting.github.io/) (recommended):
 ```sh
-make pdf      # Compile tipiti-preprint-v1.17.0.pdf
-make bundle   # Compile PDF + tipiti-preprint-v1.17.0-source.tar.gz
+make pdf      # Compile zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf
+make bundle   # Compile PDF + zenodo/v1.17.0/tipiti-preprint-v1.17.0-source.tar.gz
 make clean    # Remove temporary build artifacts
 ```
 

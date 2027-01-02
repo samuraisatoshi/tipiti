@@ -202,7 +202,7 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 | **LLM agent harness guide & isolation** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. project setup, per-harness rules, leak prevention)* |
 | **Best practices & natural-language prompts** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(prompt cookbook using `"tipiti: <request>"`)* |
 | Closed cold archival (`--profile ultra`) | [docs/releases/v1.17.0.md](docs/releases/v1.17.0.md) *(maximum closed lossless compression, non-NFS)* |
-| Research paper & source bundle | [docs/paper/tipiti-preprint-v1.17.0.pdf](docs/paper/tipiti-preprint-v1.17.0.pdf) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
+| Research paper & source bundle | [docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf](docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf) · [Zenodo package](docs/paper/zenodo/v1.17.0/) · [Zenodo DOI](https://doi.org/10.5281/zenodo.25822429) |
 | Full benchmark tables & reproducible script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Binary container spec (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | Remote HTTP Range (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |

@@ -202,7 +202,7 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 | **Guia por harness de agentes & isolamento** | [docs/AGENT_HARNESS_GUIDE.md](docs/AGENT_HARNESS_GUIDE.md) *(global vs. projeto, regras por harness, prevenção de vazamento)* |
 | **Boas práticas e prompts em linguagem natural** | [docs/BEST_PRACTICES.md](docs/BEST_PRACTICES.md) *(exemplos usando `"tipiti: <pedido>"`)* |
 | Arquivamento frio máximo (`--profile ultra`) | [docs/releases/v1.17.0.md](docs/releases/v1.17.0.md) *(compressão máxima fechada sem perdas, não-NFS)* |
-| Artigo científico e código-fonte | [docs/paper/tipiti-preprint-v1.17.0.pdf](docs/paper/tipiti-preprint-v1.17.0.pdf) · [DOI Zenodo](https://doi.org/10.5281/zenodo.25822429) |
+| Artigo científico e código-fonte | [docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf](docs/paper/zenodo/v1.17.0/tipiti-preprint-v1.17.0.pdf) · [Pacote Zenodo](docs/paper/zenodo/v1.17.0/) · [DOI Zenodo](https://doi.org/10.5281/zenodo.25822429) |
 | Tabelas completas de benchmark e script | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) · [benchmarks/README.md](benchmarks/README.md) |
 | Especificação binária (`TPTI v1` / `TPQE v1`) | [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md) |
 | HTTP Range Remoto (`https://`, `s3://`, `gs://`) | [docs/REMOTE_HTTP_RANGE.md](docs/REMOTE_HTTP_RANGE.md) |

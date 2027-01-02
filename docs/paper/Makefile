@@ -1,11 +1,14 @@
 .PHONY: pdf bundle clean
 
 MAIN := main
-PDF := tipiti-preprint-v1.17.0.pdf
-BUNDLE := tipiti-preprint-v1.17.0-source.tar.gz
+VERSION := 1.17.0
+ZENODO_DIR := zenodo/v$(VERSION)
+PDF := $(ZENODO_DIR)/tipiti-preprint-v$(VERSION).pdf
+BUNDLE := $(ZENODO_DIR)/tipiti-preprint-v$(VERSION)-source.tar.gz
 TECTONIC ?= $(shell command -v tectonic 2>/dev/null || echo $(HOME)/.local/bin/tectonic)
 
 pdf:
+	@mkdir -p $(ZENODO_DIR)
 	$(TECTONIC) -X compile $(MAIN).tex
 	mv -f $(MAIN).pdf $(PDF)
 	@ls -lh $(PDF)
