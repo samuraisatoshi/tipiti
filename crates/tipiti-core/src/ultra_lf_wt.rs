@@ -9,13 +9,13 @@ struct WtLuts { stretch: [i16; 4096], squash: [u16; 4096] }
 
 fn build_luts() -> Box<WtLuts> {
     let mut l = Box::new(WtLuts { stretch: [0; 4096], squash: [0; 4096] });
-    for p in 0..4096usize {
+    for (p, slot) in l.stretch.iter_mut().enumerate() {
         let pf = (p.clamp(1, 4095) as f64) / 4096.0;
-        l.stretch[p] = (((pf / (1.0 - pf)).ln() * 256.0).round() as i32).clamp(-2047, 2047) as i16;
+        *slot = (((pf / (1.0 - pf)).ln() * 256.0).round() as i32).clamp(-2047, 2047) as i16;
     }
-    for x in 0..4096usize {
+    for (x, slot) in l.squash.iter_mut().enumerate() {
         let xf = ((x as i32) - 2048) as f64 / 256.0;
-        l.squash[x] = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
+        *slot = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
     }
     l
 }
@@ -135,8 +135,7 @@ fn build_cooc_tree(lcol: &[u8], counts: &[u32; 256]) -> (Vec<WtNode>, u16) {
         for ii in 0..live_ids.len() {
             let a = live_ids[ii];
             let wa = u128::from(nodes[a].weight);
-            for jj in (ii + 1)..live_ids.len() {
-                let b = live_ids[jj];
+            for (off, &b) in live_ids[(ii + 1)..].iter().enumerate() {
                 let wb = u128::from(nodes[b].weight);
                 let mut wab = 0u64;
                 for &sa in &groups[a] {
@@ -147,7 +146,7 @@ fn build_cooc_tree(lcol: &[u8], counts: &[u32; 256]) -> (Vec<WtNode>, u16) {
                 }
                 let wmin = wa.min(wb) + 16;
                 let cost = ((wa + wb) * wmin * 1024) / (wmin + 4 * u128::from(wab));
-                if cost < best_cost { best_cost = cost; best_ij = (ii, jj); }
+                if cost < best_cost { best_cost = cost; best_ij = (ii, ii + 1 + off); }
             }
         }
         let (ii, jj) = best_ij;

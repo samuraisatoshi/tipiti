@@ -87,8 +87,8 @@ fn best_mode_cost(data: &[u8], hdr: usize, stride: usize, col: usize, k: Kind, n
         }
         let nf = tot.max(1) as f64;
         let mut bits_sum = 0.0f64;
-        for lane in 0..w {
-            for &c in &hists[lane] {
+        for hist in hists.iter().take(w) {
+            for &c in hist {
                 if c > 0 { let cf = c as f64; bits_sum += cf * (nf / cf).log2(); }
             }
         }
@@ -98,6 +98,7 @@ fn best_mode_cost(data: &[u8], hdr: usize, stride: usize, col: usize, k: Kind, n
     best
 }
 
+#[allow(clippy::type_complexity)]
 pub fn fmt2_probe(data: &[u8]) -> Option<(usize, usize, Vec<(Kind, u8)>)> {
     let (hdr, stride) = detect_struct(data)?;
     if stride < 8 || hdr >= data.len() { return None; }

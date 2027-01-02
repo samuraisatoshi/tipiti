@@ -7,13 +7,13 @@ struct WtLuts { stretch: [i16; 4096], squash: [u16; 4096] }
 
 fn build_luts() -> Box<WtLuts> {
     let mut l = Box::new(WtLuts { stretch: [0; 4096], squash: [0; 4096] });
-    for p in 0..4096usize {
+    for (p, slot) in l.stretch.iter_mut().enumerate() {
         let pf = (p.clamp(1, 4095) as f64) / 4096.0;
-        l.stretch[p] = (((pf / (1.0 - pf)).ln() * 256.0).round() as i32).clamp(-2047, 2047) as i16;
+        *slot = (((pf / (1.0 - pf)).ln() * 256.0).round() as i32).clamp(-2047, 2047) as i16;
     }
-    for x in 0..4096usize {
+    for (x, slot) in l.squash.iter_mut().enumerate() {
         let xf = ((x as i32) - 2048) as f64 / 256.0;
-        l.squash[x] = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
+        *slot = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
     }
     l
 }

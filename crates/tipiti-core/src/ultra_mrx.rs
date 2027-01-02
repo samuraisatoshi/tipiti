@@ -18,6 +18,7 @@ struct Header {
     be: bool, is_3d: bool, bit_depth: u8, mn: u16, mx: u16, alpha_q8: u32, sig2_q4: u32,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_hdr(out: &mut Vec<u8>, magic: &[u8; 4], orig_len: usize, g: Pic16Geom, h_tot: usize, h_sl: usize, bd: u8, mn: u16, mx: u16, a: u32, s2: u32) -> Result<(), String> {
     let ol = u32::try_from(orig_len).map_err(|_| "MRX len ovf")?;
     let hl = u32::try_from(g.hdr).map_err(|_| "MRX hdr ovf")?;
@@ -39,6 +40,7 @@ fn write_hdr(out: &mut Vec<u8>, magic: &[u8; 4], orig_len: usize, g: Pic16Geom, 
     Ok(())
 }
 
+#[allow(clippy::type_complexity)]
 fn parse_hdr<'a>(blob: &'a [u8], magic: &[u8; 4], max_out: usize) -> Result<(Header, &'a [u8], &'a [u8], &'a [u8]), String> {
     if blob.len() < 36 || &blob[..4] != magic { return Err("bad MRX magic".into()); }
     let orig_len = u32::from_le_bytes([blob[4], blob[5], blob[6], blob[7]]) as usize;
@@ -53,7 +55,7 @@ fn parse_hdr<'a>(blob: &'a [u8], magic: &[u8; 4], max_out: usize) -> Result<(Hea
     let mx = u16::from_le_bytes([blob[22], blob[23]]);
     let alpha_q8 = u32::from_le_bytes([blob[24], blob[25], blob[26], blob[27]]);
     let sig2_q4 = u32::from_le_bytes([blob[28], blob[29], blob[30], blob[31]]);
-    if orig_len > max_out || hdr_len > orig_len || w == 0 || h_tot == 0 || h_sl == 0 || h_tot % h_sl != 0 || mn > mx || !(1..=16).contains(&bit_depth) {
+    if orig_len > max_out || hdr_len > orig_len || w == 0 || h_tot == 0 || h_sl == 0 || !h_tot.is_multiple_of(h_sl) || mn > mx || !(1..=16).contains(&bit_depth) {
         return Err("MRX header bounds".into());
     }
     let npix = w.checked_mul(h_tot).ok_or("MRX npix ovf")?;
@@ -70,6 +72,7 @@ fn parse_hdr<'a>(blob: &'a [u8], magic: &[u8; 4], max_out: usize) -> Result<(Hea
     Ok((Header { orig_len, w, h_tot, h_sl, be, is_3d, bit_depth, mn, mx, alpha_q8, sig2_q4 }, hdr, body, tail))
 }
 
+#[allow(clippy::type_complexity)]
 fn prep_shifted(data: &[u8], g: Pic16Geom) -> Result<(usize, usize, usize, u8, u16, u16, Vec<u16>), String> {
     if g.w == 0 || g.hdr >= data.len() { return Err("MRX invalid geom".into()); }
     let n = (data.len() - g.hdr) / 2;
@@ -193,7 +196,7 @@ impl Eng3 {
         if sum > 1e-12 {
             for k in 0..3 { self.ens_w[reg][k] = (inv[k] / sum * 0.996 + 0.004 / 3.0).max(0.02); }
             let s2: f64 = self.ens_w[reg].iter().sum();
-            for k in 0..3 { self.ens_w[reg][k] /= s2; }
+            for w in &mut self.ens_w[reg] { *w /= s2; }
         }
         let ew = self.ens_w[reg];
         let base_e = vf - (ew[0] * preds[0] + ew[1] * preds[1] + ew[2] * preds[2]);
@@ -381,7 +384,7 @@ impl Eng4 {
         if sum > 1e-12 {
             for k in 0..4 { self.ens_w[reg][k] = (inv[k] / sum * 0.996 + 0.004 / 4.0).max(0.015); }
             let s2: f64 = self.ens_w[reg].iter().sum();
-            for k in 0..4 { self.ens_w[reg][k] /= s2; }
+            for w in &mut self.ens_w[reg] { *w /= s2; }
         }
         let ew = self.ens_w[reg];
         let base_e = vf - (ew[0] * preds[0] + ew[1] * preds[1] + ew[2] * preds[2] + ew[3] * preds[3]);
@@ -391,6 +394,7 @@ impl Eng4 {
         self.bias_acc[bi] = (self.bias_acc[bi] + alpha * (se - self.bias_acc[bi])).clamp(-128.0, 128.0);
     }
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     fn ctx12(tag: usize, act: usize, ebn: usize, ebz: usize, sgn: usize, aux: usize, c0: usize, ph_hi: usize) -> ([usize; 12], usize, usize, usize, usize) {
         let (ew, en) = (ebn >> 3, ebn & 7);
         let c = [

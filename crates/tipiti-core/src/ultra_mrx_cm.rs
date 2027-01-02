@@ -21,15 +21,15 @@ pub(crate) fn build_tables() -> Box<Tables> {
         stretch: [0; 4096], squash: [0; 4096], next_st: [[0; 2]; 256],
         n0: [0; 256], n1: [0; 256], dt: [0; 1024],
     });
-    for p in 0..4096usize {
-        let pf = (p.max(1).min(4095) as f64) / 4096.0;
-        t.stretch[p] = ((pf / (1.0 - pf)).ln() * 256.0).round().clamp(-2047.0, 2047.0) as i16;
+    for (p, slot) in t.stretch.iter_mut().enumerate() {
+        let pf = (p.clamp(1, 4095) as f64) / 4096.0;
+        *slot = ((pf / (1.0 - pf)).ln() * 256.0).round().clamp(-2047.0, 2047.0) as i16;
     }
-    for x in 0..4096usize {
+    for (x, slot) in t.squash.iter_mut().enumerate() {
         let xf = ((x as i32) - 2048) as f64 / 256.0;
-        t.squash[x] = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
+        *slot = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
     }
-    for i in 0..1024usize { t.dt[i] = (16_384 / (i + i + 3)).max(12) as u16; }
+    for (i, slot) in t.dt.iter_mut().enumerate() { *slot = (16_384 / (i + i + 3)).max(12) as u16; }
     for s in 0..256usize {
         let (a, b) = ((s & 15) as u8, (s >> 4) as u8);
         t.n0[s] = a; t.n1[s] = b;
@@ -65,7 +65,7 @@ impl StateMap {
         if cnt < 1023 { self.c[i] = (cnt + 1) as u16; }
         let tgt = if bit != 0 { (1i32 << 20) - 1 } else { 0 };
         let cur = self.p[i] as i32;
-        self.p[i] = (cur + (((tgt - cur) >> 6) * (t.dt[cnt] as i32) >> 8)).clamp(1, (1 << 20) - 1) as u32;
+        self.p[i] = (cur + ((((tgt - cur) >> 6) * (t.dt[cnt] as i32)) >> 8)).clamp(1, (1 << 20) - 1) as u32;
     }
 }
 
@@ -93,8 +93,8 @@ impl Apm {
     #[inline(always)]
     pub(crate) fn update(&mut self, idx: usize, w: u32, bit: u32, rate: i32) {
         let tgt = if bit != 0 { 4095i32 } else { 0i32 };
-        self.t[idx] = (self.t[idx] as i32 + ((tgt - self.t[idx] as i32) * (128 - w as i32) >> (7 + rate))).clamp(1, 4095) as u16;
-        self.t[idx + 1] = (self.t[idx + 1] as i32 + ((tgt - self.t[idx + 1] as i32) * (w as i32) >> (7 + rate))).clamp(1, 4095) as u16;
+        self.t[idx] = (self.t[idx] as i32 + (((tgt - self.t[idx] as i32) * (128 - w as i32)) >> (7 + rate))).clamp(1, 4095) as u16;
+        self.t[idx + 1] = (self.t[idx + 1] as i32 + (((tgt - self.t[idx + 1] as i32) * (w as i32)) >> (7 + rate))).clamp(1, 4095) as u16;
     }
 }
 

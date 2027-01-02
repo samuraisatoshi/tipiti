@@ -81,19 +81,20 @@ impl PpmByteMix6 {
             for j in 0..4 {
                 if sl.cnts[j] > 0 && sl.syms[j] == byte {
                     sl.cnts[j] = sl.cnts[j].saturating_add(1);
-                    if sl.cnts[j] == 255 { for m in 0..4 { sl.cnts[m] >>= 1; } }
+                    if sl.cnts[j] == 255 { for c in &mut sl.cnts { *c >>= 1; } }
                     found = true; break;
                 }
             }
             if !found {
                 let (mut ev, mut mc) = (0usize, sl.cnts[0]);
-                for j in 1..4 { if sl.cnts[j] < mc { mc = sl.cnts[j]; ev = j; } }
+                for (j, &c) in sl.cnts.iter().enumerate().skip(1) { if c < mc { mc = c; ev = j; } }
                 sl.syms[ev] = byte; sl.cnts[ev] = 1;
             }
         }
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum LmEngine {
     Q12(OnlineHashLmQ12),
     Q20Ef(OnlineHashLmQ20Ef),
@@ -260,7 +261,7 @@ impl Cm6Model {
                     self.rec_votes[d] = self.rec_votes[d].saturating_add(1);
                     if (self.pos & 0x3FF) == 0 {
                         let (mut bs, mut bv) = (1usize, 8u32);
-                        for s in 4..=64 { if self.rec_votes[s] > bv { bv = self.rec_votes[s]; bs = s; } self.rec_votes[s] >>= 1; }
+                        for (s, v) in self.rec_votes.iter_mut().enumerate().take(65).skip(4) { if *v > bv { bv = *v; bs = s; } *v >>= 1; }
                         self.rec_stride = bs;
                     }
                 }
@@ -298,7 +299,7 @@ impl Cm6Model {
                     if c == u32::MAX { continue; }
                     let cp = c as usize; if cp >= p || cp < 6 { continue; }
                     let mut m = 0usize;
-                    while m < 256 && cp >= m + 1 && p >= m + 1 && self.buf[cp - m - 1] == self.buf[p - m - 1] { m += 1; }
+                    while m < 256 && cp > m && p > m && self.buf[cp - m - 1] == self.buf[p - m - 1] { m += 1; }
                     if m >= 5 && best.is_none_or(|b| m > b.1) { best = Some((cp, m)); }
                 }
                 if let Some((cp, ml)) = best { self.match_pos = cp; self.match_len = ml; }

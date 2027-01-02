@@ -115,9 +115,9 @@ impl Cm4Model {
                     self.rec_votes[d] = self.rec_votes[d].saturating_add(1);
                     if (self.pos & 0x3FF) == 0 {
                         let (mut bs, mut bv) = (1usize, 8u32);
-                        for s in 4..=64 {
-                            if self.rec_votes[s] > bv { bv = self.rec_votes[s]; bs = s; }
-                            self.rec_votes[s] >>= 1;
+                        for (s, v) in self.rec_votes.iter_mut().enumerate().take(65).skip(4) {
+                            if *v > bv { bv = *v; bs = s; }
+                            *v >>= 1;
                         }
                         self.rec_stride = bs;
                     }
@@ -151,7 +151,7 @@ impl Cm4Model {
                     let cp = c as usize;
                     if cp >= p || cp < 6 { continue; }
                     let mut m = 0usize;
-                    while m < 64 && cp >= m + 1 && p >= m + 1 && self.buf[cp - m - 1] == self.buf[p - m - 1] {
+                    while m < 64 && cp > m && p > m && self.buf[cp - m - 1] == self.buf[p - m - 1] {
                         m += 1;
                     }
                     if m >= 5 && best.is_none_or(|b| m > b.1) { best = Some((cp, m)); }

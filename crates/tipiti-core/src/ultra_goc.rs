@@ -181,7 +181,7 @@ impl<'a> StrDict<'a> {
     }
 }
 
-fn load_dict<'a>(src: &'a [u8]) -> Result<Vec<&'a [u8]>, String> {
+fn load_dict(src: &[u8]) -> Result<Vec<&[u8]>, String> {
     let mut p = 0usize;
     let n = get_u32v(src, &mut p)? as usize;
     if n > 255 { return Err("GOC2 dict too large".into()); }

@@ -51,10 +51,10 @@ pub(crate) fn sais(s: &[u32], k: usize) -> Vec<u32> {
     let mut sa = vec![u32::MAX; n];
     let mut t = tails.clone();
     let mut lms_pos = Vec::new();
-    for i in 1..n {
+    for (i, &ch) in s.iter().enumerate().take(n).skip(1) {
         if is_lms(i) {
             lms_pos.push(i as u32);
-            let c = s[i] as usize;
+            let c = ch as usize;
             t[c] -= 1;
             sa[t[c]] = i as u32;
         }

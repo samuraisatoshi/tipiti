@@ -190,13 +190,13 @@ pub fn encode_ultra_block_framed(
             let c = ultra_cm6::compress_cm8(&w3_buf).ok()?;
             return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(wt3, w3_buf.len(), c).ok()?));
         }
-        if router::is_ustar_archive(raw) && !is_text_friendly_for_wrt3(kind, raw) {
-            if let Some((tg_tag, tg_buf)) = ultra_preproc::tgr2_candidate(raw)
+        if router::is_ustar_archive(raw)
+            && !is_text_friendly_for_wrt3(kind, raw)
+            && let Some((tg_tag, tg_buf)) = ultra_preproc::tgr2_candidate(raw)
                 .or_else(|| ultra_preproc::tgr1_candidate(raw))
-            {
-                let c = ultra_cm6::compress_cm8(&tg_buf).ok()?;
-                return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(tg_tag, tg_buf.len(), c).ok()?));
-            }
+        {
+            let c = ultra_cm6::compress_cm8(&tg_buf).ok()?;
+            return Some((ALGO_CM_NEURAL, TRANSFORM_ULTRA_PP, wrap_pp(tg_tag, tg_buf.len(), c).ok()?));
         }
         let c = ultra_cm6::compress_cm8(raw).ok()?;
         Some((ALGO_CM_NEURAL, TRANSFORM_NONE, c))

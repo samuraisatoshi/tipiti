@@ -244,6 +244,7 @@ impl PicEngine {
         let tot = (i0 + i1 + i2).max(1);
         ((i0 * p[0] as i64 + i1 * p[1] as i64 + i2 * p[2] as i64) / tot) as i32
     }
+    #[allow(clippy::type_complexity)]
     fn predict_px(&self, z: usize, y: usize, x: usize) -> (i32, [i32; NT], i32, [i32; 3], usize, usize, usize, usize, usize, usize, bool) {
         let w = self.px(z, y, x, 0, 0, -1);
         let n = self.px(z, y, x, 0, -1, 0);
@@ -318,6 +319,7 @@ impl PicEngine {
     }
 
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     fn ctx_pack(&self, stage: usize, act: usize, ebn: usize, ebz: usize, sgn: usize, ph_hi: usize, extra: usize) -> ([usize; 10], usize, usize, usize, usize) {
         let (ew, en) = (ebn >> 3, ebn & 7);
         let c = [
@@ -336,6 +338,7 @@ impl PicEngine {
          (stage << 9) | (act << 5) | (extra & 31), (stage << 9) | (ebn << 3) | (extra & 7))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn code_res_enc(&mut self, rc: &mut RcEnc, r: i16, act: usize, ebn: usize, ebz: usize, sgn: usize, ph_hi: usize) {
         let (c, r0, r1, a0, a1) = self.ctx_pack(0, act, ebn, ebz, sgn, ph_hi, 0);
         let p0 = (4096 - self.cm.predict(c, r0, r1, a0, a1) as u32).clamp(1, 4095) as u16;
@@ -360,7 +363,7 @@ impl PicEngine {
         if msb >= 2 {
             let rem = msb - 1; let mut partial = 1usize;
             for bp in (0..rem).rev() {
-                let bit = ((mag >> bp) & 1) as u32;
+                let bit = (mag >> bp) & 1;
                 let stg = if rem - bp <= 4 { 3 } else { 4 };
                 let (c, r0, r1, a0, a1) = self.ctx_pack(stg, act, ebn, ebz, sgn, ph_hi, (msb << 4) | (bp << 1) | (partial & 1));
                 let p0 = (4096 - self.cm.predict(c, r0, r1, a0, a1) as u32).clamp(1, 4095) as u16;

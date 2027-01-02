@@ -63,8 +63,8 @@ impl Bh4Table {
             }
         }
         let (mut ev, mut min_a) = (0usize, b.ages[0]);
-        for s in 1..4 {
-            if b.ages[s] < min_a { min_a = b.ages[s]; ev = s; }
+        for (s, &age) in b.ages.iter().enumerate().skip(1) {
+            if age < min_a { min_a = age; ev = s; }
         }
         b.tags[ev] = tag; b.states[ev] = 0; b.ages[ev] = 1;
         (bidx, ev, 0)
@@ -90,15 +90,15 @@ pub(crate) fn build_tables() -> Box<Tables> {
         next_state: [[0u8; 2]; 256], n0_of: [0u8; 256], n1_of: [0u8; 256], dt: [0u16; 1024],
     });
     // One-time LUT initialization; hot loop is 100% integer math.
-    for p in 0..4096usize {
-        let pf = (p.max(1).min(4095) as f64) / 4096.0;
-        t.stretch[p] = ((pf / (1.0 - pf)).ln() * 256.0).round().clamp(-2047.0, 2047.0) as i16;
+    for (p, slot) in t.stretch.iter_mut().enumerate() {
+        let pf = (p.clamp(1, 4095) as f64) / 4096.0;
+        *slot = ((pf / (1.0 - pf)).ln() * 256.0).round().clamp(-2047.0, 2047.0) as i16;
     }
-    for x in 0..4096usize {
+    for (x, slot) in t.squash.iter_mut().enumerate() {
         let xf = ((x as i32) - 2048) as f64 / 256.0;
-        t.squash[x] = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
+        *slot = (4096.0 / (1.0 + (-xf).exp())).round().clamp(1.0, 4095.0) as u16;
     }
-    for i in 0..1024usize { t.dt[i] = (16_384 / (i + i + 3)).max(12) as u16; }
+    for (i, slot) in t.dt.iter_mut().enumerate() { *slot = (16_384 / (i + i + 3)).max(12) as u16; }
     for s in 0..256usize {
         let (n0, n1) = ((s & 15) as u8, (s >> 4) as u8);
         t.n0_of[s] = n0; t.n1_of[s] = n1;
@@ -134,7 +134,7 @@ impl StateMap {
         if cnt < 1023 { self.c[i] = (cnt + 1) as u16; }
         let tgt = if bit != 0 { (1i32 << 20) - 1 } else { 0 };
         let cur = self.p[i] as i32;
-        self.p[i] = (cur + (((tgt - cur) >> 6) * (t.dt[cnt] as i32) >> 8)).clamp(1, (1 << 20) - 1) as u32;
+        self.p[i] = (cur + ((((tgt - cur) >> 6) * (t.dt[cnt] as i32)) >> 8)).clamp(1, (1 << 20) - 1) as u32;
     }
 }
 
@@ -162,9 +162,9 @@ impl Apm {
     #[inline(always)]
     pub(crate) fn update(&mut self, idx: usize, w: u32, bit: u32, rate: i32) {
         let tgt = if bit != 0 { 4095i32 } else { 0i32 };
-        let g0 = (tgt - self.t[idx] as i32) * (128 - w as i32) >> (7 + rate);
+        let g0 = ((tgt - self.t[idx] as i32) * (128 - w as i32)) >> (7 + rate);
         self.t[idx] = (self.t[idx] as i32 + g0).clamp(1, 4095) as u16;
-        let g1 = (tgt - self.t[idx + 1] as i32) * (w as i32) >> (7 + rate);
+        let g1 = ((tgt - self.t[idx + 1] as i32) * (w as i32)) >> (7 + rate);
         self.t[idx + 1] = (self.t[idx + 1] as i32 + g1).clamp(1, 4095) as u16;
     }
 }
@@ -235,7 +235,7 @@ impl OnlineHashLmQ12 {
             let mut x = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
             x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
             x ^= x >> 31;
-            (((x >> 56) as i16) - 128) * 1 // [-128..127] ~ [-0.031..+0.031] in Q12
+            ((x >> 56) as i16) - 128 // [-128..127] ~ [-0.031..+0.031] in Q12
         };
         let mut emb = vec![0i16; (1 << NN_BITS) * NN_D];
         for v in &mut emb { *v = next() >> 1; }
@@ -351,7 +351,7 @@ fn exp_neg_q24_lut(diff_q12: u32, lut: &[u32; 257]) -> u32 {
     let k = (t_q16 >> 16) as u32;
     if k >= 24 { return 1; }
     let idx = ((t_q16 >> 8) & 255) as usize;
-    let frac = (t_q16 & 255) as u64;
+    let frac = t_q16 & 255;
     let (a, b) = (lut[idx] as u64, lut[idx + 1] as u64);
     ((a - (((a - b) * frac) >> 8)) >> k).max(1) as u32
 }

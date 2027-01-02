@@ -76,8 +76,8 @@ fn field_cost(data: &[u8], hdr: usize, stride: usize, col: usize, kind: FieldKin
     }
     let nf = total.max(1) as f64;
     let mut bits_sum = 0.0f64;
-    for lane in 0..w {
-        for &c in &hists[lane] {
+    for hist in hists.iter().take(w) {
+        for &c in hist {
             if c > 0 { let cf = c as f64; bits_sum += cf * (nf / cf).log2(); }
         }
     }

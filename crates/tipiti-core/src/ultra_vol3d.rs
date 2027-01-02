@@ -179,7 +179,7 @@ impl VolRc {
         rc.enc_bit_adapt(&mut self.p_sign[c_sig * 3 + s_ctx], 5, e < 0);
         let mag = e.unsigned_abs();
         let m = (31 - mag.leading_zeros()) as usize;
-        for k in 0..max_bits { let gt = m > k; rc.enc_bit_adapt(&mut self.p_msb[c_sig][k], 5, gt); if !gt { break; } }
+        for (k, p) in self.p_msb[c_sig].iter_mut().enumerate().take(max_bits) { let gt = m > k; rc.enc_bit_adapt(p, 5, gt); if !gt { break; } }
         let mut node = 1usize;
         for bi in (0..m).rev() {
             let bit = ((mag >> bi) & 1) != 0;
@@ -256,7 +256,7 @@ pub fn compress_vol3d_rls(data: &[u8], g: VolGeom) -> Vec<u8> {
             let enw = if x > 0 && y > 0 { errs[idx - g.w - 1] } else { 0 };
             let ene = if y > 0 && x + 1 < g.w { errs[idx - g.w + 1] } else { 0 };
             let ez = if g.is_3d && idx >= z_stride { errs[idx - z_stride] } else { 0 };
-            let sig = ((2 * ew.unsigned_abs() + 2 * en.unsigned_abs() + enw.unsigned_abs() + ene.unsigned_abs() + ez.unsigned_abs()) >> 3) as u32;
+            let sig = (2 * ew.unsigned_abs() + 2 * en.unsigned_abs() + enw.unsigned_abs() + ene.unsigned_abs() + ez.unsigned_abs()) >> 3;
             let (c_sig, z_ctx) = (log2_u32(1 + sig).min(15), (usize::from(ew == 0) << 1) | usize::from(en == 0));
             let s_ctx = if ew + en < 0 { 0 } else if ew + en == 0 { 1 } else { 2 };
             let e = wrap_res(px[idx], pred, g.bits);
@@ -311,7 +311,7 @@ pub fn decompress_vol3d_rls(blob: &[u8], expected_raw_len: usize) -> Result<Vec<
             let enw = if x > 0 && y > 0 { errs[idx - w - 1] } else { 0 };
             let ene = if y > 0 && x + 1 < w { errs[idx - w + 1] } else { 0 };
             let ez = if is_3d && idx >= z_stride { errs[idx - z_stride] } else { 0 };
-            let sig = ((2 * ew.unsigned_abs() + 2 * en.unsigned_abs() + enw.unsigned_abs() + ene.unsigned_abs() + ez.unsigned_abs()) >> 3) as u32;
+            let sig = (2 * ew.unsigned_abs() + 2 * en.unsigned_abs() + enw.unsigned_abs() + ene.unsigned_abs() + ez.unsigned_abs()) >> 3;
             let (c_sig, z_ctx) = (log2_u32(1 + sig).min(15), (usize::from(ew == 0) << 1) | usize::from(en == 0));
             let s_ctx = if ew + en < 0 { 0 } else if ew + en == 0 { 1 } else { 2 };
             let e = vrc.dec(&mut dec, c_sig, z_ctx, s_ctx, max_bits);
@@ -323,7 +323,7 @@ pub fn decompress_vol3d_rls(blob: &[u8], expected_raw_len: usize) -> Result<Vec<
     }
     let mut out = vec![0u8; total];
     out[..hdr].copy_from_slice(&blob[26..26 + hdr]);
-    for i in 0..n { write_px(&mut out, hdr + i * bpp, px[i], bits, be); }
+    for (i, &v) in px.iter().enumerate().take(n) { write_px(&mut out, hdr + i * bpp, v, bits, be); }
     out[hdr + pix_bytes..].copy_from_slice(&blob[26 + hdr..p_off]);
     Ok(out)
 }

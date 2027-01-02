@@ -469,6 +469,7 @@ pub fn undo_ultra_pp(tag: u8, buf: &[u8], max_out: usize) -> Result<Vec<u8>, Str
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn best_pp_candidates(data: &[u8]) -> ((u8, Vec<u8>), Option<(u8, Vec<u8>)>) {
     let mut best_len = zstd_ffi::compress(data, 3).map(|v| v.len()).unwrap_or(data.len());
     let mut best_non_wrt = (PP_NONE, Vec::new());

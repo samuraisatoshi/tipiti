@@ -127,7 +127,7 @@ pub fn wrt3_encode(data: &[u8]) -> Option<Vec<u8>> {
         })
         .collect();
     if ranked.len() < 32 { return None; }
-    ranked.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    ranked.sort_unstable_by_key(|b| std::cmp::Reverse(b.0));
     ranked.truncate(max_dict);
 
     let mut dict: Vec<Vec<u8>> = Vec::with_capacity(ranked.len());

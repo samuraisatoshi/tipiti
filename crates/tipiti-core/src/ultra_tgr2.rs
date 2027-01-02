@@ -472,6 +472,7 @@ pub fn tgr2_decode(blob: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     }
     if g1_sgm { g_slices[1] = sgm_decode(&g_slices[1], orig_len)?; }
     let mut headers = vec![[0u8; 512]; n];
+    #[allow(clippy::needless_range_loop)]
     for col in 0..512 {
         let base = col * n;
         for i in 0..n { headers[i][col] = hdr_trans[base + i]; }
