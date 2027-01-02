@@ -216,7 +216,7 @@ Everything technical lives cleanly in the [**Tipiti GitHub Wiki**](https://githu
 
 ## Research Paper & How to Cite
 
-Read the preprint on [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) or locally in [`docs/paper/`](docs/paper/). If you use or reference Tipiti in research:
+Read the preprint on [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) (`v1.17.0`: [`10.5281/zenodo.25906063`](https://doi.org/10.5281/zenodo.25906063)) or locally in [`docs/paper/`](docs/paper/). If you use or reference Tipiti in research:
 
 ```bibtex
 @misc{chagas2026tipiti_paper,

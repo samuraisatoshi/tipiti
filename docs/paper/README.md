@@ -6,7 +6,7 @@ Source and publication package for the Zenodo preprint:
 >
 > **Author:** Júlio Fábio de Oliveira Chagas (Independent Researcher) · `contact@juliofabio.com` · [ORCID `0009-0000-3007-5829`](https://orcid.org/0009-0000-3007-5829)
 >
-> **Zenodo DOIs:** v1 (`https://doi.org/10.5281/zenodo.25822430`) · Concept DOI (`https://doi.org/10.5281/zenodo.25822429`)
+> **Zenodo DOIs:** v1.17.0 ([`10.5281/zenodo.25906063`](https://doi.org/10.5281/zenodo.25906063)) · v1 (`https://doi.org/10.5281/zenodo.25822430`) · Concept DOI ([`10.5281/zenodo.25822429`](https://doi.org/10.5281/zenodo.25822429))
 
 ## Contents
 

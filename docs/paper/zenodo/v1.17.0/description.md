@@ -4,6 +4,7 @@ Pacote completo da **Nova Versão** do Zenodo (registro conceito `25822429`) com
 
 **Checklist de Metadados (Zenodo):**
 - **Record (Conceito):** `25822429` (`https://doi.org/10.5281/zenodo.25822429`)
+- **Version DOI (`v1.17.0`):** `10.5281/zenodo.25906063` (`https://doi.org/10.5281/zenodo.25906063`)
 - **Files:** remover `tipiti-preprint-v1.12.0.*` e subir **`tipiti-preprint-v1.17.0.pdf`** + **`tipiti-preprint-v1.17.0-source.tar.gz`** (ambos nesta pasta)
 - **Version:** `1.17.0`
 - **Publication date:** `2027-01-02`

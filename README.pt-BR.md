@@ -216,7 +216,7 @@ Todo o aprofundamento técnico está organizado na [**Wiki do Tipiti no GitHub**
 
 ## Artigo Científico e Como Citar
 
-Leia o preprint no [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) ou localmente em [`docs/paper/`](docs/paper/). Para citar o Tipiti em pesquisas:
+Leia o preprint no [**Zenodo (`10.5281/zenodo.25822429`)**](https://doi.org/10.5281/zenodo.25822429) (`v1.17.0`: [`10.5281/zenodo.25906063`](https://doi.org/10.5281/zenodo.25906063)) ou localmente em [`docs/paper/`](docs/paper/). Para citar o Tipiti em pesquisas:
 
 ```bibtex
 @misc{chagas2026tipiti_paper,
